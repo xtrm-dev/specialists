@@ -269,6 +269,62 @@ prerequisite, and delivery is only ever marked on a real receipt. Answering
 returns the reply as the outstanding tool call's result, so the same session
 continues with its context intact.
 
+## Operator control channel
+
+A native activation runs inside its dispatcher's process. That is the design, and it
+leaves the operator with no handle on the thing they can see: the Fleet is a projection,
+and the only way to stop a child was the dispatcher's next model turn. Reconstructing
+state from transcripts is worse than weak — a stop issued from the extension UI leaves no
+transcript entry, so an outside reader keeps showing a row the host already disposed of.
+
+Each host process therefore serves one unix socket, and `sp control` (plus any frontend
+that speaks the same protocol) reaches the host directly:
+
+```
+$XDG_STATE_HOME/specialists/control/<pid>.sock   socket, mode 0600
+$XDG_STATE_HOME/specialists/control/<pid>.json   {v, pid, proc_start, cwd, started_at, package_version, socket}
+```
+
+`$SPECIALISTS_CONTROL_DIR` overrides the directory; `SPECIALISTS_CONTROL=0` disables the
+channel for a frontend. The directory is created mode 0700 and the socket 0600, so the
+filesystem is the authorization boundary — the same posture as an `xt` tmux socket. There
+is no token: anything that can open the socket is already the same user, and a fake
+credential store would suggest a guarantee this runtime cannot make.
+
+**Protocol.** One request per connection, newline-delimited JSON, versioned envelope:
+
+```json
+{"v":1,"op":"status"}
+{"v":1,"op":"stop","activation_id":"act:9a61d0c4-341","reason":"operator: wrong issue"}
+{"v":1,"op":"resume","activation_id":"act:9a61d0c4-341","prompt":"finish the gate"}
+{"v":1,"op":"retry","activation_id":"act:9a61d0c4-341","model_override":"claude-opus-4"}
+{"v":1,"op":"reply","message_id":"msg:612982c6-5b7","body":"use the 5199 preview"}
+```
+
+The answer is `{"ok":true,"op":…,"data":…}` or `{"ok":false,"error":{"code":…,"message":…}}`
+with the codes `bad_request`, `unknown_op`, `unsupported_version`, `not_found`,
+`invalid_state`, `busy`, `internal`. `status` returns
+`{activations:[{activation_id, specialist, state, access, issue_ref, issue_id,
+issue_revision, attempt_id, pi_session_id, worktree, model, thinking_level, turn_count,
+token_usage, started_at, last_activity_at, purpose}], asks:[{message_id, activation_id,
+attempt_id, kind, asked_at, body}]}` — the runtime's own vocabulary, so a caller never
+invents a second one, and `token_usage` under the same counter names `specialist_status`
+uses.
+
+**Semantics that matter.** `stop` is the same call the Fleet's stop makes: it cancels the
+outstanding asks, aborts the run, disposes the session and records the reason. `resume`
+and `retry` are the host's own resume/retry, so their state rules are unchanged (a
+`resume` needs a settled or waiting activation and a prompt). `reply` is correlated by
+`message_id` only; there is no "answer the latest ask". Mutating verbs are serialized per
+host so two resumes of one activation cannot race the state machine; `status` and `ping`
+answer while a mutation runs. A read is authoritative: this is the host's live registry,
+not a reconstruction.
+
+The channel never keeps the process alive (`unref`), and it unlinks its socket and record
+on close and on `exit`. Stale cleanup at start removes only `<pid>.sock`/`<pid>.json` pairs
+whose PID is dead or whose `proc_start` no longer matches, so a live host is never
+unlinked.
+
 ## Results and projections
 
 `ActivationResult` is the validated outcome (`completed` / `failed` /

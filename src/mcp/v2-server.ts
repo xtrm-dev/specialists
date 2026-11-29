@@ -135,6 +135,10 @@ export function buildV2Server(ctx?: McpRequestContext, options?: BuildV2ServerOp
         (activationId): ChannelDetail => snapshotDetail(host.inspect(activationId)),
       ),
   });
+  // Operator control channel (XTRM-1062): one unix socket for this host process, so an
+  // operator (or the pi-viewer) can list, stop, resume, retry and reply without a model
+  // turn. Fire-and-forget: a host that cannot open the socket still serves its tools.
+  void host.startControlChannel().catch(() => { /* channel unavailable; tools are unaffected */ });
   const getHost = () => host;
 
   const pusher = new RuntimeEventPusher({

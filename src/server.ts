@@ -168,6 +168,8 @@ export class SpecialistsServer {
         this.eventPusher.pushCompletion(result.activationId).catch(() => { /* degraded to polling */ });
       },
     });
+    // Operator control channel (XTRM-1062); see src/activation/control/server.ts.
+    void this.activationHost.startControlChannel().catch(() => { /* channel unavailable */ });
     const getHost = () => this.activationHost;
 
     this.eventPusher = new RuntimeEventPusher({

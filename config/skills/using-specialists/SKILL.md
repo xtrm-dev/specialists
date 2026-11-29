@@ -139,8 +139,9 @@ activation ids and pending asks, then hand off. Inter-agent messaging → `/mult
 The CLI is for humans, scripts, debugging, and the legacy `sp run`/Supervisor
 compatibility path. An agent that has the native tools does not use it to dispatch or
 monitor. Legitimate operator commands include `specialists doctor`, `specialists lease
-list|reconcile`, `sp config show <name> --resolved`, and the advanced surfaces below; read
-`sp help` for exact syntax.
+list|reconcile`, `sp control status|stop|resume|retry|reply` (the operator control channel
+to a live activation host — see `references/monitoring.md`), `sp config show <name>
+--resolved`, and the advanced surfaces below; read `sp help` for exact syntax.
 
 ## Advanced surfaces are references, not separate skills
 

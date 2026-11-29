@@ -3,7 +3,7 @@
 /**
  * Specialists MCP Server — entry point
  * Subcommands: install, version, list, view, models, init, db, validate, edit, config, run,
- *              chat, console, status, ps, result, feed, log, forensic, integration, metrics, clean, merge, epic, end, stop, attach, quickstart, setup, serve, script, release, help
+ *              chat, console, status, ps, result, feed, log, forensic, integration, metrics, clean, merge, epic, end, control, stop, attach, quickstart, setup, serve, script, release, help
  */
 
 // Suppress EBADF errors from bun's internal fd handling on named pipes.
@@ -1243,6 +1243,16 @@ async function run() {
       return;
     }
     const { run: handler } = await import('./cli/end.js');
+    return handler();
+  }
+
+  if (sub === 'control') {
+    if (wantsHelp()) {
+      const { CONTROL_USAGE } = await import('./cli/control.js');
+      console.log(`\n${CONTROL_USAGE}\n`);
+      return;
+    }
+    const { run: handler } = await import('./cli/control.js');
     return handler();
   }
 

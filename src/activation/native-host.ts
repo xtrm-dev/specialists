@@ -143,6 +143,8 @@ import {
 } from './workspace-lease.js';
 import { createGuardedTools } from './guarded-tools.js';
 import { createAskTools, ASK_TOOL, ESCALATE_TOOL } from './ask-tool.js';
+import { startControlServer, type ControlServerHandle } from './control/server.js';
+import type { ControlHostMeta } from './control/protocol.js';
 import { loadPiSdk, type PiSdk, type PiAgentSessionLike, type PiAgentSessionEvent, type PiModelRuntimeLike, type PiResourceLoaderLike } from './pi-sdk.js';
 import { nativeSessionTokenUsage, nativeEventTokenUsage, isNativeUsageEvent, accumulateTokenUsage, captureNativeSessionStats, resultContent } from '../specialist/native-activation-observability.js';
 import { SESSION_STATS_TIMEOUT_MS } from '../specialist/session-metrics-contract.js';
@@ -1257,6 +1259,9 @@ export class NativeActivationHost {
   private readonly env: Record<string, string | undefined>;
 
   private readonly registry = new FleetRegistry();
+
+  /** The operator control socket, created on first {@link startControlChannel} (XTRM-1062). */
+  private controlServer?: Promise<ControlServerHandle | null>;
 
   /**
    * Fleet-change watch (SPECIALISTS-4218): a monotonic epoch bumped on every forensic
@@ -4130,6 +4135,38 @@ export class NativeActivationHost {
   /** Monotonic Fleet-change epoch; see {@link waitForFleetChange}. */
   fleetChangeEpoch(): number {
     return this.fleetEpoch;
+  }
+
+  /**
+   * The operator control socket for this process, started at most once (XTRM-1062).
+   *
+   * Called by the frontends after they construct the host — never from the constructor: a
+   * test that builds a host must not write into the user's home directory, and an embedder
+   * that does not want a control surface must not get one by accident. `SPECIALISTS_CONTROL=0`
+   * disables it even for a frontend.
+   *
+   * Returns the host's advertisement (pid, proc_start, socket) so the caller can report where
+   * the channel is; `null` when disabled or when the socket could not be created.
+   */
+  async startControlChannel(options: { dir?: string } = {}): Promise<ControlHostMeta | null> {
+    if (this.env.SPECIALISTS_CONTROL === '0') return null;
+    this.controlServer ??= startControlServer({
+      target: this,
+      ...(options.dir ? { dir: options.dir } : {}),
+      env: this.env,
+      now: this.now,
+    }).catch(() => null);
+    const handle = await this.controlServer;
+    return handle?.meta ?? null;
+  }
+
+  /** Close and unlink the control socket. Safe to call when it was never started. */
+  async closeControlChannel(): Promise<void> {
+    const pending = this.controlServer;
+    this.controlServer = undefined;
+    if (!pending) return;
+    const handle = await pending;
+    await handle?.close();
   }
 
   /**
