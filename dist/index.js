@@ -59410,7 +59410,13 @@ function classify(error) {
   const name = error instanceof Error ? error.name : "";
   const reason = error?.reason;
   if (name === "DispatchRejectedError" && typeof reason === "string") {
-    return controlError(STATE_REFUSAL_REASONS.has(reason) ? "invalid_state" : "bad_request", message);
+    if (NOT_FOUND_REASONS.has(reason))
+      return controlError("not_found", message);
+    if (STATE_REFUSAL_REASONS.has(reason))
+      return controlError("invalid_state", message);
+    if (BAD_REQUEST_REASONS.has(reason))
+      return controlError("bad_request", message);
+    return controlError("internal", message);
   }
   if (/not found|unknown activation|no such|no activation/i.test(message)) {
     return controlError("not_found", message);
@@ -59627,19 +59633,18 @@ async function startControlServer(options) {
     }
   };
 }
-var OPTIONAL_STRING_FIELDS, STATE_REFUSAL_REASONS;
+var OPTIONAL_STRING_FIELDS, NOT_FOUND_REASONS, STATE_REFUSAL_REASONS, BAD_REQUEST_REASONS;
 var init_server = __esm(() => {
   init_protocol();
   OPTIONAL_STRING_FIELDS = ["activation_id", "reason", "prompt", "model_override", "message_id", "body"];
+  NOT_FOUND_REASONS = new Set(["unknown_activation"]);
   STATE_REFUSAL_REASONS = new Set([
     "not_resumable",
-    "not_retryable",
-    "not_stoppable",
-    "not_running",
-    "not_waiting",
-    "already_settled",
-    "workspace_busy"
+    "not_steerable",
+    "workspace_lease_uncertain",
+    "workspace_lease_not_held_by_caller"
   ]);
+  BAD_REQUEST_REASONS = new Set(["model_unavailable", "claude_bridge_route_model_mismatch"]);
 });
 
 // src/activation/control/client.ts

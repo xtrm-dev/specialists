@@ -24056,7 +24056,13 @@ function classify(error) {
   const name = error instanceof Error ? error.name : "";
   const reason = error?.reason;
   if (name === "DispatchRejectedError" && typeof reason === "string") {
-    return controlError(STATE_REFUSAL_REASONS.has(reason) ? "invalid_state" : "bad_request", message);
+    if (NOT_FOUND_REASONS.has(reason))
+      return controlError("not_found", message);
+    if (STATE_REFUSAL_REASONS.has(reason))
+      return controlError("invalid_state", message);
+    if (BAD_REQUEST_REASONS.has(reason))
+      return controlError("bad_request", message);
+    return controlError("internal", message);
   }
   if (/not found|unknown activation|no such|no activation/i.test(message)) {
     return controlError("not_found", message);
@@ -24066,15 +24072,14 @@ function classify(error) {
   }
   return controlError("internal", message);
 }
+var NOT_FOUND_REASONS = new Set(["unknown_activation"]);
 var STATE_REFUSAL_REASONS = new Set([
   "not_resumable",
-  "not_retryable",
-  "not_stoppable",
-  "not_running",
-  "not_waiting",
-  "already_settled",
-  "workspace_busy"
+  "not_steerable",
+  "workspace_lease_uncertain",
+  "workspace_lease_not_held_by_caller"
 ]);
+var BAD_REQUEST_REASONS = new Set(["model_unavailable", "claude_bridge_route_model_mismatch"]);
 function requireActivation(request) {
   const id = request.activation_id?.trim();
   return id ? id : null;
