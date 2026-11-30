@@ -24056,12 +24056,9 @@ function classify(error) {
   const name = error instanceof Error ? error.name : "";
   const reason = error?.reason;
   if (name === "DispatchRejectedError" && typeof reason === "string") {
-    if (NOT_FOUND_REASONS.has(reason))
-      return controlError("not_found", message);
-    if (STATE_REFUSAL_REASONS.has(reason))
-      return controlError("invalid_state", message);
-    if (BAD_REQUEST_REASONS.has(reason))
-      return controlError("bad_request", message);
+    const code = dispatchReasonCode(reason);
+    if (code)
+      return controlError(code, message);
     return controlError("internal", message);
   }
   if (/not found|unknown activation|no such|no activation/i.test(message)) {
@@ -24072,14 +24069,21 @@ function classify(error) {
   }
   return controlError("internal", message);
 }
-var NOT_FOUND_REASONS = new Set(["unknown_activation"]);
-var STATE_REFUSAL_REASONS = new Set([
-  "not_resumable",
-  "not_steerable",
-  "workspace_lease_uncertain",
-  "workspace_lease_not_held_by_caller"
-]);
-var BAD_REQUEST_REASONS = new Set(["model_unavailable", "claude_bridge_route_model_mismatch"]);
+var DISPATCH_REASON_CODES = {
+  unknown_activation: "not_found",
+  not_resumable: "invalid_state",
+  not_steerable: "invalid_state",
+  workspace_lease_uncertain: "invalid_state",
+  workspace_lease_not_held_by_caller: "invalid_state",
+  model_unavailable: "bad_request",
+  claude_bridge_route_model_mismatch: "bad_request",
+  workspace_isolation_unavailable: "internal",
+  tool_contract_unsatisfied: "internal",
+  system_prompt_not_applied: "internal"
+};
+function dispatchReasonCode(reason) {
+  return Object.prototype.hasOwnProperty.call(DISPATCH_REASON_CODES, reason) ? DISPATCH_REASON_CODES[reason] : undefined;
+}
 function requireActivation(request) {
   const id = request.activation_id?.trim();
   return id ? id : null;

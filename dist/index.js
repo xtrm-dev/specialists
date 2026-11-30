@@ -59410,12 +59410,9 @@ function classify(error) {
   const name = error instanceof Error ? error.name : "";
   const reason = error?.reason;
   if (name === "DispatchRejectedError" && typeof reason === "string") {
-    if (NOT_FOUND_REASONS.has(reason))
-      return controlError("not_found", message);
-    if (STATE_REFUSAL_REASONS.has(reason))
-      return controlError("invalid_state", message);
-    if (BAD_REQUEST_REASONS.has(reason))
-      return controlError("bad_request", message);
+    const code = dispatchReasonCode(reason);
+    if (code)
+      return controlError(code, message);
     return controlError("internal", message);
   }
   if (/not found|unknown activation|no such|no activation/i.test(message)) {
@@ -59425,6 +59422,9 @@ function classify(error) {
     return controlError("invalid_state", message);
   }
   return controlError("internal", message);
+}
+function dispatchReasonCode(reason) {
+  return Object.prototype.hasOwnProperty.call(DISPATCH_REASON_CODES, reason) ? DISPATCH_REASON_CODES[reason] : undefined;
 }
 function requireActivation(request) {
   const id = request.activation_id?.trim();
@@ -59633,18 +59633,22 @@ async function startControlServer(options) {
     }
   };
 }
-var OPTIONAL_STRING_FIELDS, NOT_FOUND_REASONS, STATE_REFUSAL_REASONS, BAD_REQUEST_REASONS;
+var OPTIONAL_STRING_FIELDS, DISPATCH_REASON_CODES;
 var init_server = __esm(() => {
   init_protocol();
   OPTIONAL_STRING_FIELDS = ["activation_id", "reason", "prompt", "model_override", "message_id", "body"];
-  NOT_FOUND_REASONS = new Set(["unknown_activation"]);
-  STATE_REFUSAL_REASONS = new Set([
-    "not_resumable",
-    "not_steerable",
-    "workspace_lease_uncertain",
-    "workspace_lease_not_held_by_caller"
-  ]);
-  BAD_REQUEST_REASONS = new Set(["model_unavailable", "claude_bridge_route_model_mismatch"]);
+  DISPATCH_REASON_CODES = {
+    unknown_activation: "not_found",
+    not_resumable: "invalid_state",
+    not_steerable: "invalid_state",
+    workspace_lease_uncertain: "invalid_state",
+    workspace_lease_not_held_by_caller: "invalid_state",
+    model_unavailable: "bad_request",
+    claude_bridge_route_model_mismatch: "bad_request",
+    workspace_isolation_unavailable: "internal",
+    tool_contract_unsatisfied: "internal",
+    system_prompt_not_applied: "internal"
+  };
 });
 
 // src/activation/control/client.ts

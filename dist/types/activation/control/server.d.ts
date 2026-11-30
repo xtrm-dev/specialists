@@ -22,7 +22,7 @@
 import type { ActivationId, ActivationSnapshot } from '../types.js';
 import type { MessageId, PendingAsk } from '../interaction.js';
 import type { ActivationStopOutcome } from '../native-host.js';
-import { type ControlHostMeta, type ControlRequest, type ControlResponse } from './protocol.js';
+import { type ControlErrorCode, type ControlHostMeta, type ControlRequest, type ControlResponse } from './protocol.js';
 /**
  * The host operations the channel exposes. Narrow on purpose: the socket must not become a
  * second runtime API that can outrun the tools the dispatcher already has.
@@ -61,6 +61,11 @@ export declare function procStartOf(pid: number): number;
  * control directory, with the naming this module owns.
  */
 export declare function reapStaleControlFiles(dir: string): string[];
+/**
+ * The code for a structured dispatch reason, or undefined when no throw site uses it.
+ * Exported for the totality test: every literal under src/activation/ must answer here.
+ */
+export declare function dispatchReasonCode(reason: string): ControlErrorCode | undefined;
 /**
  * Handle one parsed request. Exported for tests: the socket path is trivial, the verbs are
  * the part worth pinning.
