@@ -274,18 +274,22 @@ describe('control channel — discovery and lifetime', () => {
     expect(statSync(handle.path).mode & 0o777).toBe(0o600);
   });
 
-  it('keeps a live foreign host pair whose record cannot be read', async () => {
+  it('keeps a live foreign host pair whose record cannot be read, and touches nothing else', async () => {
     const recorded = { stopped: [], resumed: [], retried: [], answered: [] };
-    const { dir } = await start(recorded);
+    const { dir, handle } = await start(recorded);
     // The test runner's parent is alive and foreign to this process: the case where the old
-    // reaper unlinked a live host's socket because its <pid>.json was truncated.
+    // reaper unlinked a live host's socket because its <pid>.json was truncated. Both halves
+    // matter — the unreadable foreign pair survives, AND the reaper's own live pair is not
+    // collateral, which a rule that merely stops after any live PID could still get wrong.
     const foreign = process.ppid;
     writeFileSync(join(dir, `${foreign}.json`), '{ not json');
     writeFileSync(join(dir, `${foreign}.sock`), '');
     const removed = reapStaleControlFiles(dir);
-    expect(removed).not.toContain(join(dir, `${foreign}.sock`));
-    expect(removed).not.toContain(join(dir, `${foreign}.json`));
+    expect(removed).toEqual([]);
     expect(existsSync(join(dir, `${foreign}.json`))).toBe(true);
+    expect(existsSync(join(dir, `${foreign}.sock`))).toBe(true);
+    expect(existsSync(join(dir, `${process.pid}.json`))).toBe(true);
+    expect(existsSync(handle.path)).toBe(true);
   });
 
   it('reaps records of dead pids and leaves a live one alone', async () => {
