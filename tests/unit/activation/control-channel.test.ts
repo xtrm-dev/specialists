@@ -14,6 +14,7 @@ import {
 } from '../../../src/activation/control/client.js';
 import {
   controlDir,
+  dispatchReasonCode,
   handleControlRequest,
   procStartOf,
   reapStaleControlFiles,
@@ -232,25 +233,32 @@ describe('control channel — verbs', () => {
     expect(recorded.stopped).toEqual([]);
   });
 
+  // Every literal thrown by `new DispatchRejectedError('…')` under src/activation/, with the
+  // throw sites the seconder demanded be visible and the code the operator should see. The
+  // totality test below re-reads the sources: a literal added there and not added here fails
+  // this file, and a recorded site whose line no longer names that literal fails too, so the
+  // justification cannot rot into a guess one round later.
+  const DISPATCH_REFUSALS: Array<[reason: string, code: string, sites: string[]]> = [
+    ['unknown_activation', 'not_found', ['native-host.ts:3798', 'native-host.ts:4362', 'native-host.ts:4419']],
+    ['not_resumable', 'invalid_state', ['native-host.ts:3805', 'native-host.ts:4422']],
+    ['not_steerable', 'invalid_state', ['native-host.ts:4371']],
+    ['workspace_lease_uncertain', 'invalid_state', ['workspace-lease.ts:623']],
+    ['workspace_lease_not_held_by_caller', 'invalid_state', ['workspace-lease.ts:631']],
+    ['model_unavailable', 'bad_request', [
+      'native-host.ts:2558',
+      'native-host.ts:2581',
+      'native-host.ts:2600',
+      'native-host.ts:2634',
+      'native-host.ts:3840',
+    ]],
+    ['claude_bridge_route_model_mismatch', 'bad_request', ['native-host.ts:3825']],
+    ['workspace_isolation_unavailable', 'internal', ['workspace-lease.ts:212']],
+    ['tool_contract_unsatisfied', 'internal', ['native-host.ts:2520']],
+    ['system_prompt_not_applied', 'internal', ['native-host.ts:2660']],
+  ];
+
   it('classifies the host’s structured dispatch refusals by what the request can fix', async () => {
-    // Every reason here is a literal at a real throw site: src/activation/native-host.ts
-    // (unknown_activation, not_resumable, model_unavailable,
-    // claude_bridge_route_model_mismatch) and src/activation/workspace-lease.ts
-    // (workspace_lease_uncertain, workspace_lease_not_held_by_caller). The old classify only
-    // regexed prose, so a structured refusal came back `internal` or, worse, `bad_request`.
-    const cases: Array<[string, string]> = [
-      ['unknown_activation', 'not_found'],
-      ['not_resumable', 'invalid_state'],
-      ['workspace_lease_not_held_by_caller', 'invalid_state'],
-      ['workspace_lease_uncertain', 'invalid_state'],
-      ['model_unavailable', 'bad_request'],
-      ['claude_bridge_route_model_mismatch', 'bad_request'],
-      // A host fault, and an unknown future reason: both answer `internal`, never a
-      // refusal that blames the caller's envelope.
-      ['workspace_isolation_unavailable', 'internal'],
-      ['a_reason_no_throw_site_uses', 'internal'],
-    ];
-    for (const [reason, code] of cases) {
+    for (const [reason, code] of DISPATCH_REFUSALS) {
       const recorded = { stopped: [], resumed: [], retried: [], answered: [] };
       const target = fakeTarget(recorded);
       target.resume = async () => {
@@ -264,6 +272,49 @@ describe('control channel — verbs', () => {
         expect(response.error.message).toContain(reason);
       }
       void handle;
+    }
+    // An unknown reason is a host fault, never a refusal that blames the caller's envelope.
+    const recorded = { stopped: [], resumed: [], retried: [], answered: [] };
+    const target = fakeTarget(recorded);
+    target.resume = async () => {
+      throw new DispatchRejectedError('a_reason_no_throw_site_uses', { activationId: ACTIVATION });
+    };
+    const { handle } = await startWithTarget(target);
+    const unknown = await callControl(handle.path, { op: 'resume', activation_id: ACTIVATION, prompt: 'again' });
+    expect(unknown).toMatchObject({ ok: false, error: { code: 'internal' } });
+    void handle;
+  });
+
+  it('maps every dispatch refusal literal thrown under src/activation', () => {
+    const activationSrc = fileURLToPath(new URL('../../../src/activation/', import.meta.url));
+    const thrown = new Map<string, string[]>();
+    for (const entry of readdirSync(activationSrc, { recursive: true }) as string[]) {
+      if (!entry.endsWith('.ts')) continue;
+      const text = readFileSync(join(activationSrc, entry), 'utf8');
+      for (const match of text.matchAll(/new DispatchRejectedError\(\s*'([^']+)'/g)) {
+        const line = text.slice(0, match.index).split('\n').length;
+        const sites = thrown.get(match[1]) ?? [];
+        sites.push(`${entry}:${line}`);
+        thrown.set(match[1], sites);
+      }
+    }
+    // Guard the guard: an empty scan would make every assertion below vacuous.
+    expect(thrown.size).toBeGreaterThan(5);
+    const declared = new Map(DISPATCH_REFUSALS.map(([reason, code, sites]) => [reason, { code, sites }]));
+    for (const [reason, sites] of thrown) {
+      // A literal that falls through to the unclassified default is exactly the seconder's
+      // finding: the operator would be told the host failed, not what the request must change.
+      const entry = declared.get(reason);
+      expect({ reason, mapped: dispatchReasonCode(reason) }).toEqual({ reason, mapped: entry?.code });
+      expect({ reason, sites: entry?.sites }).toEqual({ reason, sites });
+    }
+    for (const [reason, , sites] of DISPATCH_REFUSALS) {
+      expect(thrown.has(reason)).toBe(true);
+      for (const site of sites) {
+        const [file, lineText] = site.split(':');
+        const line = readFileSync(join(activationSrc, file), 'utf8').split('\n')[Number(lineText) - 1] ?? '';
+        expect({ site, namesReason: line.includes(`DispatchRejectedError('${reason}'`) }).toEqual({ site, namesReason: true });
+      }
     }
   });
 

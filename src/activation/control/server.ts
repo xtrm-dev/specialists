@@ -34,6 +34,7 @@ import {
   controlError,
   type ControlActivation,
   type ControlAsk,
+  type ControlErrorCode,
   type ControlHostMeta,
   type ControlOp,
   type ControlRequest,
@@ -224,12 +225,12 @@ function classify(error: unknown): ControlResponse {
   const name = error instanceof Error ? error.name : '';
   const reason = (error as { reason?: unknown } | null)?.reason;
   if (name === 'DispatchRejectedError' && typeof reason === 'string') {
-    if (NOT_FOUND_REASONS.has(reason)) return controlError('not_found', message);
-    if (STATE_REFUSAL_REASONS.has(reason)) return controlError('invalid_state', message);
-    if (BAD_REQUEST_REASONS.has(reason)) return controlError('bad_request', message);
+    const code = dispatchReasonCode(reason);
+    if (code) return controlError(code, message);
     // An unclassified dispatch reason is a host-side failure of a request the envelope
     // accepted; `internal` is the honest answer, and it keeps a new reason from silently
-    // telling an operator their correctly formed request was malformed.
+    // telling an operator their correctly formed request was malformed. The totality test
+    // below is what keeps this default rare.
     return controlError('internal', message);
   }
   if (/not found|unknown activation|no such|no activation/i.test(message)) {
@@ -241,28 +242,38 @@ function classify(error: unknown): ControlResponse {
   return controlError('internal', message);
 }
 
-// Every reason below is a literal thrown by `new DispatchRejectedError(...)` in src/ — see
-// the throw sites in src/activation/native-host.ts and src/activation/workspace-lease.ts.
+// Every reason below is a literal thrown by `new DispatchRejectedError(...)` under
+// src/activation/ — see the throw sites in native-host.ts and workspace-lease.ts.
 // Do not guess: a reason that is not thrown anywhere is a mapping that can never fire, and
 // one that is thrown but unmapped reaches the operator as the wrong class of refusal.
+// `dispatchReasonCode` is exported so tests/unit/activation/control-channel.test.ts can read
+// every literal out of the sources and fail when one is missing here; that guard, not this
+// comment, is what keeps the map total when a new reason lands.
+const DISPATCH_REASON_CODES: Readonly<Record<string, ControlErrorCode>> = {
+  unknown_activation: 'not_found', // the request itself is fine; the host does not know the id
+  // The host knows the activation, but its current state forbids the verb.
+  not_resumable: 'invalid_state', // resume and retry, any non-resumable/non-retryable state
+  not_steerable: 'invalid_state',
+  workspace_lease_uncertain: 'invalid_state',
+  workspace_lease_not_held_by_caller: 'invalid_state',
+  // The request names something the host cannot serve.
+  model_unavailable: 'bad_request',
+  claude_bridge_route_model_mismatch: 'bad_request',
+  // Host faults: answer `internal`, never a refusal that blames the caller's envelope.
+  workspace_isolation_unavailable: 'internal',
+  tool_contract_unsatisfied: 'internal',
+  system_prompt_not_applied: 'internal',
+};
 
-/** The host does not know this activation; the request itself is fine. */
-const NOT_FOUND_REASONS = new Set(['unknown_activation']);
-
-/** The host knows the activation, but its current state forbids the verb. */
-const STATE_REFUSAL_REASONS = new Set([
-  'not_resumable', // resume and retry, any non-resumable/non-retryable state
-  'not_steerable',
-  'workspace_lease_uncertain',
-  'workspace_lease_not_held_by_caller',
-]);
-
-/** The request names something the host cannot serve: a model, a route. */
-const BAD_REQUEST_REASONS = new Set(['model_unavailable', 'claude_bridge_route_model_mismatch']);
-
-// Deliberately unmapped to a refusal: `workspace_isolation_unavailable`,
-// `tool_contract_unsatisfied` and `system_prompt_not_applied` are host faults, so they
-// answer `internal` through the default above.
+/**
+ * The code for a structured dispatch reason, or undefined when no throw site uses it.
+ * Exported for the totality test: every literal under src/activation/ must answer here.
+ */
+export function dispatchReasonCode(reason: string): ControlErrorCode | undefined {
+  return Object.prototype.hasOwnProperty.call(DISPATCH_REASON_CODES, reason)
+    ? DISPATCH_REASON_CODES[reason]
+    : undefined;
+}
 
 function requireActivation(request: ControlRequest): ActivationId | null {
   const id = request.activation_id?.trim();
