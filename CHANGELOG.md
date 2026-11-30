@@ -68,6 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Assert the reap guard on both halves ([87227b5](https://github.com/xtrm-dev/specialists/commit/87227b58ff7b3748382a21b86693e325c0a9f699))
 - Rebuild with the pinned bun 1.4.2 ([94d4ebf](https://github.com/xtrm-dev/specialists/commit/94d4ebf54dc643537e9a66219cbe12fd4ae222a7))
 - Rebuild with the pinned bun 1.4.2 ([c350335](https://github.com/xtrm-dev/specialists/commit/c35033531d47f80e3dab25a1a9fa0e2933173f22))
+- Prove the refusal map covers every thrown reason ([c417101](https://github.com/xtrm-dev/specialists/commit/c4171012968de212d915c655efb3f4d3199f5a1f))
+- Rebuild with the pinned bun 1.4.2 ([3826327](https://github.com/xtrm-dev/specialists/commit/382632772eb87eb2589322de071a4ba72543fae0))
 
 ## [4.2.0] - 2026-11-11
 
