@@ -63,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Register the control-channel scratch dirs through tempDir ([c612fe9](https://github.com/xtrm-dev/specialists/commit/c612fe97d6321d4116c9b08ab791d3c561ac129f))
 - Rebuild with the pinned bun 1.4.2 ([453f81d](https://github.com/xtrm-dev/specialists/commit/453f81d2441ecdd9ab3b004a87865a1a63cb7aa2))
 - Rebuild with the pinned bun 1.4.2 ([544fd3b](https://github.com/xtrm-dev/specialists/commit/544fd3b40db1bd3d560da26c9e261976cfba0ad2))
+- Assert the reap guard on both halves ([87227b5](https://github.com/xtrm-dev/specialists/commit/87227b58ff7b3748382a21b86693e325c0a9f699))
 
 ## [4.2.0] - 2026-11-11
 
