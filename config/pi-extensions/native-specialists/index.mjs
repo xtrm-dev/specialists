@@ -2217,6 +2217,10 @@ export default function nativeSpecialistsExtension(pi, options = {}) {
       host = options.createHost
         ? options.createHost({ wrapSink })
         : createCoordinatorHost({ wrapSink });
+      // Operator control channel (XTRM-1062): the host serves one unix socket per process so
+      // `sp control …` and the pi-viewer can reach it directly. Never awaited here — a turn
+      // must not wait on a socket — and a failure is not the dispatcher's problem to see.
+      Promise.resolve(host.startControlChannel?.()).catch(() => {});
       announceWake();
       // A host now exists where none did: park the fleet watcher so the widget
       // above the prompt follows every later transition. Idempotent when parked.

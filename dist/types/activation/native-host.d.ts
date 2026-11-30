@@ -48,6 +48,7 @@ import { type SpecialistWorkItemBoundary } from './workitem-store.js';
 import { type InteractionMessage, type PendingAsk } from './interaction.js';
 import { PeerAdapter, type TransportForensicEvent } from './transport/peer-adapter.js';
 import { type ProvisionedWorkspace } from './workspace-lease.js';
+import type { ControlHostMeta } from './control/protocol.js';
 import { type PiSdk, type PiAgentSessionLike, type PiAgentSessionEvent, type PiResourceLoaderLike } from './pi-sdk.js';
 import { type SettlementStore } from './settlement-store.js';
 import { type AuthorityWriter } from './authority-store.js';
@@ -595,6 +596,8 @@ export declare class NativeActivationHost {
     private republished;
     private readonly env;
     private readonly registry;
+    /** The operator control socket, created on first {@link startControlChannel} (XTRM-1062). */
+    private controlServer?;
     /**
      * Fleet-change watch (SPECIALISTS-4218): a monotonic epoch bumped on every forensic
      * emit and every answered ask, plus the waiters parked on the next bump. Every mutation
@@ -922,6 +925,22 @@ export declare class NativeActivationHost {
     list(): ActivationSnapshot[];
     /** Monotonic Fleet-change epoch; see {@link waitForFleetChange}. */
     fleetChangeEpoch(): number;
+    /**
+     * The operator control socket for this process, started at most once (XTRM-1062).
+     *
+     * Called by the frontends after they construct the host — never from the constructor: a
+     * test that builds a host must not write into the user's home directory, and an embedder
+     * that does not want a control surface must not get one by accident. `SPECIALISTS_CONTROL=0`
+     * disables it even for a frontend.
+     *
+     * Returns the host's advertisement (pid, proc_start, socket) so the caller can report where
+     * the channel is; `null` when disabled or when the socket could not be created.
+     */
+    startControlChannel(options?: {
+        dir?: string;
+    }): Promise<ControlHostMeta | null>;
+    /** Close and unlink the control socket. Safe to call when it was never started. */
+    closeControlChannel(): Promise<void>;
     /**
      * Park until the Fleet epoch passes `sinceEpoch` — or, when it already has, resolve
      * immediately — and return 'change'; 'timeout' after `timeoutMs` (SPECIALISTS-4218).

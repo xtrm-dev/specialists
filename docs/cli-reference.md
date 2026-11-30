@@ -56,6 +56,7 @@ source_of_truth_for:
 | [`specialists attach`](#specialists-attach) | Legacy tmux attach for jobs with `tmux_session` |
 | [`specialists resume`](#specialists-resume) | No flags |
 | [`specialists steer`](#specialists-steer) | No flags |
+| [`specialists control`](#specialists-control) | `status`/`stop`/`resume`/`retry`/`reply` against a live host socket |
 | [`specialists stop`](#specialists-stop) | No flags |
 | [`specialists list`](#specialists-list) | `--category <name>`: Filter by category tag |
 | [`specialists models`](#specialists-models) | `--provider <name>`: Provider substring filter |
@@ -725,6 +726,65 @@ Refuses if no reviewer in the chain has a PASS verdict, or if all chain members 
 
 - `0`: Chain finalized (one or more members transitioned waiting → done).
 - `1`: Chain not eligible (no reviewer with PASS verdict, no waiting members, or job not found).
+
+---
+
+## `specialists control`
+
+### Synopsis
+
+```bash
+specialists control status [--json] [--host <pid>] [--socket <path>]
+specialists control stop <activation-id> [--reason <text>]
+specialists control resume <activation-id> <prompt>
+specialists control retry <activation-id> [--model <name>] [--prompt <text>]
+specialists control reply <message-id> <body>
+```
+
+### Flags
+
+| Flag | Description |
+|------|-------------|
+| `--json` | Machine-readable output (`status` only) |
+| `--host <pid>` | Talk to one host process (default: the single live host) |
+| `--socket <path>` | Talk to an explicit control socket |
+| `--reason <text>` | Reason recorded on a stop |
+| `--model <name>` | Model for the retried attempt |
+| `--prompt <text>` | Prompt for `retry` or `resume` as a flag instead of a positional |
+
+### Behavior
+
+`control` talks to the operator control socket of a running native activation host
+(`$XDG_STATE_HOME/specialists/control/<pid>.sock`, override with
+`$SPECIALISTS_CONTROL_DIR`). It reaches the host's live registry directly, so the state it
+reports is authoritative rather than reconstructed from transcripts. `status` lists every
+live host and its activations using the same display strings as `specialist_status`.
+
+The channel answers verbs the native tools also perform: `stop` (cancel asks, abort,
+dispose), `resume` (settled/waiting activation plus a prompt), `retry` (failed activation,
+optional model), and `reply` (one outstanding ask, correlated by `message_id`). Mutating
+verbs are serialized per host; `status` answers while they run.
+
+### Examples
+
+```bash
+specialists control status
+specialists control stop act:9a61d0c4-341 --reason "operator: wrong issue"
+specialists control reply msg:612982c6-5b7 "use the 5199 preview"
+```
+
+### Exit codes
+
+- `0`: the host accepted the verb.
+- `1`: the host refused it (`bad_request`, `not_found`, `invalid_state`, `internal`).
+- `2`: usage error, no live host, or more than one live host without `--host`.
+
+### Notes
+
+- This is the operator path for native activations. The legacy `specialists stop` above
+  signals a `sp run` job's PID and is a different pipeline.
+- A host started without the channel (for example `SPECIALISTS_CONTROL=0`) answers nothing;
+  `status` reports its record as stale once the process is gone.
 
 ---
 

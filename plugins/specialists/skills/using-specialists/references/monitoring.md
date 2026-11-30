@@ -16,6 +16,26 @@ lines, the failing model and error, or the ask body). The brief helps you decide
 - a missed wake degrades to reading `specialist_status` late, never to a different answer.
   On Claude Code the wake-watch hook is the fallback wake.
 
+## Operator control channel
+
+An operator — or a frontend such as the pi-viewer — can reach a live host directly instead
+of waiting for the dispatcher's next turn:
+
+```bash
+sp control status                      # live hosts and their activations
+sp control stop act:… --reason "…"     # cancel asks, abort, dispose
+sp control resume act:… "next task"    # settled/waiting activation
+sp control retry act:… --model <name>  # failed activation
+sp control reply msg:… "answer"        # one outstanding ask, by message_id
+```
+
+The channel is one unix socket per host process
+(`$XDG_STATE_HOME/specialists/control/<pid>.sock`, mode 0600; `$SPECIALISTS_CONTROL_DIR`
+overrides it). It reads the host's live registry, so its state is authoritative — unlike a
+transcript reconstruction, a stop issued here disappears from the Fleet immediately.
+Agents keep using `specialist_status`/`specialist_result`; `sp control` exists for the
+human, and for a UI that needs a handle the model does not own.
+
 Stable semantics:
 
 - `running` means work is active, not successful;

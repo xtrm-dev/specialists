@@ -42,6 +42,7 @@ const CORE_COMMANDS: CommandEntry[] = [
   ['resume', 'Resume a waiting keep-alive session with a next-turn prompt (retains full context)'],
   ['retry', 'Re-dispatch an error/cancelled job, optionally on a named model (--model)'],
   ['stop', 'Stop a running job'],
+  ['control', 'Reach a live activation host: status / stop / resume / retry / reply (operator channel)'],
   ['attach', 'Legacy tmux attach for jobs with tmux_session; chat-style attach is planned separately'],
   ['status', 'Show health, MCP state, and active jobs'],
   ['ps', 'Show actionable dashboard (active + unresolved terminal problems); --json, --all, --follow, --active, --health, --include-terminal, --include-cleaned'],
