@@ -72,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Prove the refusal map covers every thrown reason ([c417101](https://github.com/xtrm-dev/specialists/commit/c4171012968de212d915c655efb3f4d3199f5a1f))
 - Rebuild with the pinned bun 1.4.2 ([3826327](https://github.com/xtrm-dev/specialists/commit/382632772eb87eb2589322de071a4ba72543fae0))
 - Rebuild with the pinned bun 1.4.2 ([8096528](https://github.com/xtrm-dev/specialists/commit/8096528b76363f5acc015aaf717993dd71ffb099))
+- Name the totality scan's blind spots in the test ([6b8f343](https://github.com/xtrm-dev/specialists/commit/6b8f343aac85e2ceeb86c49ac9c241035dd0e788))
 
 ## [4.2.0] - 2026-11-11
 
