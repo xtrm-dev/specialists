@@ -59641,6 +59641,7 @@ var init_server = __esm(() => {
     unknown_activation: "not_found",
     not_resumable: "invalid_state",
     not_steerable: "invalid_state",
+    workspace_held_by_another_writer: "invalid_state",
     workspace_lease_uncertain: "invalid_state",
     workspace_lease_not_held_by_caller: "invalid_state",
     model_unavailable: "bad_request",
