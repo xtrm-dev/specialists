@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep a live host addressable and honour the contract ([a4c2a36](https://github.com/xtrm-dev/specialists/commit/a4c2a36c29c80077ec42ea6464f01832e56ac1cf))
 - Answer every verb, and read the host's state refusal ([77aa1c3](https://github.com/xtrm-dev/specialists/commit/77aa1c3651fa6b453d894ff7ee37dce54c7e42de))
 - Classify only the dispatch reasons the host actually throws ([1206c6a](https://github.com/xtrm-dev/specialists/commit/1206c6ab963129604d6e83ed8632bde1d14d6016))
+- Map workspace_held_by_another_writer, scan refusal() literals ([57c71eb](https://github.com/xtrm-dev/specialists/commit/57c71ebbcbd83b6682a92bedf569558cef634939))
 
 ### Project maintenance
 - Make the NODE_ENV assertion prove the override (SPECIALISTS-4429) (#543) ([21be15b](https://github.com/xtrm-dev/specialists/commit/21be15b78a1e6eda9640dea37c350832012b1781))
@@ -70,6 +71,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rebuild with the pinned bun 1.4.2 ([c350335](https://github.com/xtrm-dev/specialists/commit/c35033531d47f80e3dab25a1a9fa0e2933173f22))
 - Prove the refusal map covers every thrown reason ([c417101](https://github.com/xtrm-dev/specialists/commit/c4171012968de212d915c655efb3f4d3199f5a1f))
 - Rebuild with the pinned bun 1.4.2 ([3826327](https://github.com/xtrm-dev/specialists/commit/382632772eb87eb2589322de071a4ba72543fae0))
+- Rebuild with the pinned bun 1.4.2 ([8096528](https://github.com/xtrm-dev/specialists/commit/8096528b76363f5acc015aaf717993dd71ffb099))
 
 ## [4.2.0] - 2026-11-11
 
