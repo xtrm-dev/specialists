@@ -232,20 +232,38 @@ describe('control channel — verbs', () => {
     expect(recorded.stopped).toEqual([]);
   });
 
-  it('maps the host\u2019s own state refusal to invalid_state, not internal', async () => {
-    const recorded = { stopped: [], resumed: [], retried: [], answered: [] };
-    const target = fakeTarget(recorded);
-    // The real host throws this for a resume of an activation that is not settled. The old
-    // classify only regexed prose, so the structured refusal came back as `internal`.
-    target.resume = async () => {
-      throw new DispatchRejectedError('not_resumable', { activationId: ACTIVATION });
-    };
-    const { handle } = await startWithTarget(target);
-    const response = await callControl(handle.path, { op: 'resume', activation_id: ACTIVATION, prompt: 'again' });
-    expect(response.ok).toBe(false);
-    if (!response.ok) {
-      expect(response.error.code).toBe('invalid_state');
-      expect(response.error.message).toContain('not_resumable');
+  it('classifies the host’s structured dispatch refusals by what the request can fix', async () => {
+    // Every reason here is a literal at a real throw site: src/activation/native-host.ts
+    // (unknown_activation, not_resumable, model_unavailable,
+    // claude_bridge_route_model_mismatch) and src/activation/workspace-lease.ts
+    // (workspace_lease_uncertain, workspace_lease_not_held_by_caller). The old classify only
+    // regexed prose, so a structured refusal came back `internal` or, worse, `bad_request`.
+    const cases: Array<[string, string]> = [
+      ['unknown_activation', 'not_found'],
+      ['not_resumable', 'invalid_state'],
+      ['workspace_lease_not_held_by_caller', 'invalid_state'],
+      ['workspace_lease_uncertain', 'invalid_state'],
+      ['model_unavailable', 'bad_request'],
+      ['claude_bridge_route_model_mismatch', 'bad_request'],
+      // A host fault, and an unknown future reason: both answer `internal`, never a
+      // refusal that blames the caller's envelope.
+      ['workspace_isolation_unavailable', 'internal'],
+      ['a_reason_no_throw_site_uses', 'internal'],
+    ];
+    for (const [reason, code] of cases) {
+      const recorded = { stopped: [], resumed: [], retried: [], answered: [] };
+      const target = fakeTarget(recorded);
+      target.resume = async () => {
+        throw new DispatchRejectedError(reason, { activationId: ACTIVATION });
+      };
+      const { handle } = await startWithTarget(target);
+      const response = await callControl(handle.path, { op: 'resume', activation_id: ACTIVATION, prompt: 'again' });
+      expect({ reason, ok: response.ok }).toEqual({ reason, ok: false });
+      if (!response.ok) {
+        expect({ reason, code: response.error.code }).toEqual({ reason, code });
+        expect(response.error.message).toContain(reason);
+      }
+      void handle;
     }
   });
 

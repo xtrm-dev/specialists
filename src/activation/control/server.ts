@@ -224,7 +224,13 @@ function classify(error: unknown): ControlResponse {
   const name = error instanceof Error ? error.name : '';
   const reason = (error as { reason?: unknown } | null)?.reason;
   if (name === 'DispatchRejectedError' && typeof reason === 'string') {
-    return controlError(STATE_REFUSAL_REASONS.has(reason) ? 'invalid_state' : 'bad_request', message);
+    if (NOT_FOUND_REASONS.has(reason)) return controlError('not_found', message);
+    if (STATE_REFUSAL_REASONS.has(reason)) return controlError('invalid_state', message);
+    if (BAD_REQUEST_REASONS.has(reason)) return controlError('bad_request', message);
+    // An unclassified dispatch reason is a host-side failure of a request the envelope
+    // accepted; `internal` is the honest answer, and it keeps a new reason from silently
+    // telling an operator their correctly formed request was malformed.
+    return controlError('internal', message);
   }
   if (/not found|unknown activation|no such|no activation/i.test(message)) {
     return controlError('not_found', message);
@@ -235,16 +241,28 @@ function classify(error: unknown): ControlResponse {
   return controlError('internal', message);
 }
 
-/** Dispatch refusal reasons that mean "the host knows it, but its state forbids this". */
+// Every reason below is a literal thrown by `new DispatchRejectedError(...)` in src/ — see
+// the throw sites in src/activation/native-host.ts and src/activation/workspace-lease.ts.
+// Do not guess: a reason that is not thrown anywhere is a mapping that can never fire, and
+// one that is thrown but unmapped reaches the operator as the wrong class of refusal.
+
+/** The host does not know this activation; the request itself is fine. */
+const NOT_FOUND_REASONS = new Set(['unknown_activation']);
+
+/** The host knows the activation, but its current state forbids the verb. */
 const STATE_REFUSAL_REASONS = new Set([
-  'not_resumable',
-  'not_retryable',
-  'not_stoppable',
-  'not_running',
-  'not_waiting',
-  'already_settled',
-  'workspace_busy',
+  'not_resumable', // resume and retry, any non-resumable/non-retryable state
+  'not_steerable',
+  'workspace_lease_uncertain',
+  'workspace_lease_not_held_by_caller',
 ]);
+
+/** The request names something the host cannot serve: a model, a route. */
+const BAD_REQUEST_REASONS = new Set(['model_unavailable', 'claude_bridge_route_model_mismatch']);
+
+// Deliberately unmapped to a refusal: `workspace_isolation_unavailable`,
+// `tool_contract_unsatisfied` and `system_prompt_not_applied` are host faults, so they
+// answer `internal` through the default above.
 
 function requireActivation(request: ControlRequest): ActivationId | null {
   const id = request.activation_id?.trim();
