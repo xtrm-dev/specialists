@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { tempDir } from '../../utils/temp-dir.js';
 
 import {
   callControl,
@@ -102,12 +103,9 @@ function fakeTarget(recorded: Recorded, activation: ActivationSnapshot = snapsho
 }
 
 const handles: ControlServerHandle[] = [];
-const dirs: string[] = [];
 
 function tempControlDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'specialists-control-'));
-  dirs.push(dir);
-  return dir;
+  return tempDir('specialists-control-');
 }
 
 async function start(recorded: Recorded, activation?: ActivationSnapshot) {
@@ -119,7 +117,6 @@ async function start(recorded: Recorded, activation?: ActivationSnapshot) {
 
 afterEach(async () => {
   for (const handle of handles.splice(0)) await handle.close();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 describe('control channel — verbs', () => {
