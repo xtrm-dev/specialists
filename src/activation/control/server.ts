@@ -25,6 +25,7 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import type { DispatchRefusalReason } from '../rejection.js';
 import type { ActivationId, ActivationSnapshot } from '../types.js';
 import type { MessageId, PendingAsk } from '../interaction.js';
 import type { ActivationStopOutcome } from '../native-host.js';
@@ -242,31 +243,57 @@ function classify(error: unknown): ControlResponse {
   return controlError('internal', message);
 }
 
-// Every reason below is a literal at a throw site under src/activation/ — either a
-// DispatchRejectedError constructor call or a call to refusal(), which is
-// workspace-lease.ts's wrapper around the same error. The guard below scans both forms.
-// Do not guess: a reason that is not thrown anywhere is a mapping that can never fire, and
-// one that is thrown but unmapped reaches the operator as the wrong class of refusal.
-// `dispatchReasonCode` is exported so tests/unit/activation/control-channel.test.ts can read
-// every literal out of the sources — both throw forms — and fail when one is missing here;
-// that guard, not this comment, is what keeps the map total when a new reason lands. Round 3
-// proved why: a reason thrown through the refusal() wrapper was invisible to a
-// constructor-only scan.
-const DISPATCH_REASON_CODES: Readonly<Record<string, ControlErrorCode>> = {
-  unknown_activation: 'not_found', // the request itself is fine; the host does not know the id
-  // The host knows the activation, but its current state forbids the verb.
-  not_resumable: 'invalid_state', // resume and retry, any non-resumable/non-retryable state
-  not_steerable: 'invalid_state',
-  workspace_held_by_another_writer: 'invalid_state', // acquire lost the lease race or found a holder
-  workspace_lease_uncertain: 'invalid_state',
-  workspace_lease_not_held_by_caller: 'invalid_state',
-  // The request names something the host cannot serve.
+// One code for every wire refusal reason, keyed by the canonical union in ../rejection.ts.
+// The compiler proves totality: add a reason to DISPATCH_REFUSAL_REASONS and this file fails
+// to typecheck until the reason has a code. Do not go back to a hand-written subset — four
+// review rounds found this map incomplete exactly that way (a guessed set, then a missed
+// workspace_held_by_another_writer, then two throw wrappers the scan could not see).
+//
+// Most reasons are dispatch-time refusals that a control verb never produces; they still
+// need an answer because resume/retry re-enter dispatch. The grouping is what the request
+// can fix: a malformed or unserviceable request is bad_request, a state or lease conflict is
+// invalid_state, a missing work item is not_found, and a host fault is internal.
+export const DISPATCH_REASON_CODES: Readonly<Record<DispatchRefusalReason, ControlErrorCode>> = {
+  unknown_specialist: 'not_found',
+  work_item_store_unavailable: 'internal',
+  parent_ref_and_ref: 'bad_request',
+  kind_and_ref: 'bad_request',
+  parent_ref_without_contract: 'bad_request',
+  kind_without_contract: 'bad_request',
+  contract_and_ref: 'bad_request',
+  unknown_kind: 'bad_request',
+  parent_unresolvable: 'not_found',
+  parent_terminal: 'invalid_state',
+  issue_not_dispatchable: 'invalid_state',
+  no_work_ref: 'bad_request',
+  issue_unresolvable: 'not_found',
+  issue_revision_diverged: 'invalid_state',
+  empty_tool_contract: 'bad_request',
+  required_pre_script_failed: 'internal',
+  pi_sdk_resource_loader_unavailable: 'internal',
+  invalid_thinking_override: 'bad_request',
+  no_model_configured: 'bad_request',
   model_unavailable: 'bad_request',
+  claude_bridge_unavailable: 'bad_request',
   claude_bridge_route_model_mismatch: 'bad_request',
-  // Host faults: answer `internal`, never a refusal that blames the caller's envelope.
-  workspace_isolation_unavailable: 'internal',
+  extension_tool_shadowed: 'internal',
+  extension_discovery_failed: 'internal',
+  context_unresolvable: 'not_found',
+  mandatory_rules_unavailable: 'internal',
+  preflight_failed: 'internal',
+  unguardable_mutating_tools: 'internal',
+  permission_guard_unavailable: 'internal',
   tool_contract_unsatisfied: 'internal',
   system_prompt_not_applied: 'internal',
+  issue_binding_failed: 'internal',
+  context_changed: 'invalid_state',
+  workspace_isolation_unavailable: 'internal',
+  workspace_held_by_another_writer: 'invalid_state',
+  workspace_lease_uncertain: 'invalid_state',
+  workspace_lease_not_held_by_caller: 'invalid_state',
+  unknown_activation: 'not_found',
+  not_resumable: 'invalid_state',
+  not_steerable: 'invalid_state',
 };
 
 /**
@@ -275,7 +302,7 @@ const DISPATCH_REASON_CODES: Readonly<Record<string, ControlErrorCode>> = {
  */
 export function dispatchReasonCode(reason: string): ControlErrorCode | undefined {
   return Object.prototype.hasOwnProperty.call(DISPATCH_REASON_CODES, reason)
-    ? DISPATCH_REASON_CODES[reason]
+    ? DISPATCH_REASON_CODES[reason as DispatchRefusalReason]
     : undefined;
 }
 

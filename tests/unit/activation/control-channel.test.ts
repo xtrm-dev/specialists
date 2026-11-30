@@ -14,6 +14,7 @@ import {
 } from '../../../src/activation/control/client.js';
 import {
   controlDir,
+  DISPATCH_REASON_CODES,
   dispatchReasonCode,
   handleControlRequest,
   procStartOf,
@@ -24,6 +25,7 @@ import {
 } from '../../../src/activation/control/server.js';
 import type { ActivationSnapshot } from '../../../src/activation/types.js';
 import { DispatchRejectedError } from '../../../src/activation/types.js';
+import { DISPATCH_REFUSAL_REASONS } from '../../../src/activation/rejection.js';
 import type { PendingAsk } from '../../../src/activation/interaction.js';
 
 /**
@@ -233,18 +235,23 @@ describe('control channel — verbs', () => {
     expect(recorded.stopped).toEqual([]);
   });
 
-  // Every literal thrown by `new DispatchRejectedError('…')` or `refusal('…')` under
-  // src/activation/, with the
-  // throw sites the seconder demanded be visible and the code the operator should see. The
-  // totality test below re-reads the sources: a literal added there and not added here fails
-  // this file, and a recorded site whose line no longer names that literal fails too, so the
-  // justification cannot rot into a guess one round later.
-  // This guard is a heuristic over source text. Its three known blind spots, kept here
-  // because the next reader reads this file: (1) dynamic rethrows — the constructor calls
-  // at src/activation/native-host.ts:1473 and :2042 carry a variable, not a literal;
-  // (2) reasons constructed outside src/activation/; (3) a future wrapper that does not use
-  // the word `refusal`. The durable fix is to type the reason as DispatchRefusalReason and
-  // key the map by it (SPECIALISTS-4536); until then this scan is the drift alarm.
+  // The control-reachable refusals, with the throw sites on record and the code the operator
+  // should see. This table is the operator-facing subset, not the totality claim: the
+  // canonical anchor is DISPATCH_REFUSAL_REASONS in src/activation/rejection.ts, and
+  // DISPATCH_REASON_CODES is a Record over that union, so the compiler refuses a build when a
+  // reason has no code. The scan below closes the other half — every reason literal at a
+  // throw site belongs to the union — so this file cannot rot into a hand-curated guess.
+  //
+  // Four review rounds got here by hand-curation and each one missed a throw form
+  // (`refusal()` in workspace-lease.ts, the found-a-holder and lost-publish-race lease
+  // sites, then `reject()` in native-host.ts). Remaining blind spots, kept where the next
+  // reader reads: the scan knows three wrapper names, so a fourth wrapper or an alias is
+  // invisible; dynamic rethrows (constructor call with a variable at
+  // src/activation/native-host.ts:1473 and :2042, `reject(error.reason, …)` at :1719) are
+  // invisible but carry reasons the union already holds; a reason built outside
+  // src/activation/ is invisible. The union and the Record are the defence; the scan is the
+  // drift alarm.
+
   const DISPATCH_REFUSALS: Array<[reason: string, code: string, sites: string[]]> = [
     ['unknown_activation', 'not_found', ['native-host.ts:3798', 'native-host.ts:4362', 'native-host.ts:4419']],
     ['not_resumable', 'invalid_state', ['native-host.ts:3805', 'native-host.ts:4422']],
@@ -293,38 +300,50 @@ describe('control channel — verbs', () => {
     void handle;
   });
 
-  it('maps every dispatch refusal literal thrown under src/activation', () => {
+  it('keeps the canonical union, the code map and every throw-site literal in agreement', () => {
     const activationSrc = fileURLToPath(new URL('../../../src/activation/', import.meta.url));
     const thrown = new Map<string, string[]>();
     for (const entry of readdirSync(activationSrc, { recursive: true }) as string[]) {
       if (!entry.endsWith('.ts')) continue;
       const text = readFileSync(join(activationSrc, entry), 'utf8');
-      // Both forms count: `refusal()` is workspace-lease.ts's wrapper and its literals are
-      // exactly as real as a constructor call. A constructor-only scan let a live reason
-      // (`workspace_held_by_another_writer`) hide while every table row passed.
-      for (const match of text.matchAll(/(?:new DispatchRejectedError|refusal)\(\s*'([^']+)'/g)) {
+      // Three forms: the constructor, workspace-lease.ts's `refusal()` wrapper, and
+      // native-host.ts's `reject()` wrapper (41 call sites). A two-form scan let a live
+      // reason hide while every table row passed.
+      for (const match of text.matchAll(/(?:new DispatchRejectedError|refusal|reject)\(\s*'([^']+)'/g)) {
         const line = text.slice(0, match.index).split('\n').length;
         const sites = thrown.get(match[1]) ?? [];
         sites.push(`${entry}:${line}`);
         thrown.set(match[1], sites);
       }
     }
-    // Guard the guard: an empty scan would make every assertion below vacuous.
-    expect(thrown.size).toBeGreaterThan(5);
-    const declared = new Map(DISPATCH_REFUSALS.map(([reason, code, sites]) => [reason, { code, sites }]));
+    // Guard the guard: an empty or shrunken scan would make the agreement below vacuous.
+    expect(thrown.size).toBeGreaterThan(30);
+
+    const union: ReadonlySet<string> = new Set(DISPATCH_REFUSAL_REASONS);
     for (const [reason, sites] of thrown) {
-      // A literal that falls through to the unclassified default is exactly the seconder's
-      // finding: the operator would be told the host failed, not what the request must change.
-      const entry = declared.get(reason);
-      expect({ reason, mapped: dispatchReasonCode(reason) }).toEqual({ reason, mapped: entry?.code });
-      expect({ reason, sites: entry?.sites }).toEqual({ reason, sites });
+      // A literal outside the union is the defect class four rounds chased: the operator
+      // would be told the host failed, not what the request must change.
+      expect({ reason, inUnion: union.has(reason) }).toEqual({ reason, inUnion: true });
+      expect({ reason, code: dispatchReasonCode(reason) }).toEqual({
+        reason,
+        code: DISPATCH_REASON_CODES[reason as keyof typeof DISPATCH_REASON_CODES],
+      });
     }
-    for (const [reason, , sites] of DISPATCH_REFUSALS) {
+    // Both directions: a union member with no throw site is dead weight the map still pays for.
+    for (const reason of union) expect({ reason, thrown: thrown.has(reason) }).toEqual({ reason, thrown: true });
+    // The compiler proves this Record is total; this catches a cast or an edit that dodges it.
+    expect(Object.keys(DISPATCH_REASON_CODES).sort()).toEqual([...union].sort());
+
+    // The control-reachable subset keeps its exact throw sites on record.
+    for (const [reason, expected, sites] of DISPATCH_REFUSALS) {
+      expect({ reason, code: dispatchReasonCode(reason) }).toEqual({ reason, code: expected });
       expect(thrown.has(reason)).toBe(true);
       for (const site of sites) {
         const [file, lineText] = site.split(':');
         const line = readFileSync(join(activationSrc, file), 'utf8').split('\n')[Number(lineText) - 1] ?? '';
-        const namesReason = line.includes(`DispatchRejectedError('${reason}'`) || line.includes(`refusal('${reason}'`);
+        const namesReason = line.includes(`DispatchRejectedError('${reason}'`)
+          || line.includes(`refusal('${reason}'`)
+          || line.includes(`reject('${reason}'`);
         expect({ site, namesReason }).toEqual({ site, namesReason: true });
       }
     }
