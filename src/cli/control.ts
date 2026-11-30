@@ -180,7 +180,8 @@ export async function run(): Promise<void> {
         return;
       }
       console.error(`${red(response.error.code)} ${response.error.message}`);
-      process.exit(1);
+      // A dead or unresponsive socket is "no live host", not a refusal by the host.
+      process.exit(response.error.transport ? 2 : 1);
     };
 
     if (args.verb === 'stop') {

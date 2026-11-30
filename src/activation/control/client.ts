@@ -78,7 +78,7 @@ export function callControl(
       resolve(response);
     };
     const timer = setTimeout(() => {
-      finish({ ok: false, op: request.op, error: { code: 'internal', message: `control call timed out after ${timeoutMs} ms` } });
+      finish({ ok: false, op: request.op, error: { code: 'internal', transport: true, message: `control call timed out after ${timeoutMs} ms` } });
     }, timeoutMs);
     timer.unref?.();
 
@@ -89,17 +89,17 @@ export function callControl(
     socket.on('end', () => {
       const text = buffer.trim();
       if (!text) {
-        finish({ ok: false, op: request.op, error: { code: 'internal', message: 'control host closed without a response' } });
+        finish({ ok: false, op: request.op, error: { code: 'internal', transport: true, message: 'control host closed without a response' } });
         return;
       }
       try {
         finish(JSON.parse(text) as ControlResponse);
       } catch {
-        finish({ ok: false, op: request.op, error: { code: 'internal', message: 'control host returned malformed JSON' } });
+        finish({ ok: false, op: request.op, error: { code: 'internal', transport: true, message: 'control host returned malformed JSON' } });
       }
     });
     socket.on('error', (error: Error) => {
-      finish({ ok: false, op: request.op, error: { code: 'internal', message: error.message } });
+      finish({ ok: false, op: request.op, error: { code: 'internal', transport: true, message: error.message } });
     });
   });
 }

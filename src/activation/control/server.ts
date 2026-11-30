@@ -197,12 +197,20 @@ function projectAsk(ask: PendingAsk): ControlAsk {
  * Accept a parsed request only when the envelope is the versioned shape the protocol
  * declares. Anything else is refused as `bad_request` before a handler sees it: an
  * unchecked cast would let a non-string activation_id or a non-numeric v reach the verbs.
+ * Optional fields are checked too, because every verb calls `.trim()` on them outside its
+ * own try; a wrong-typed field would otherwise reject the request promise unobserved.
  */
+const OPTIONAL_STRING_FIELDS = ['activation_id', 'reason', 'prompt', 'model_override', 'message_id', 'body'] as const;
+
 function toControlRequest(value: unknown): ControlRequest | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-  const { v, op } = value as { v?: unknown; op?: unknown };
-  if (typeof v !== 'number' || typeof op !== 'string' || op.length === 0) return null;
-  return value as ControlRequest;
+  const record = value as Record<string, unknown>;
+  if (typeof record.v !== 'number' || typeof record.op !== 'string' || record.op.length === 0) return null;
+  for (const field of OPTIONAL_STRING_FIELDS) {
+    const fieldValue = record[field];
+    if (fieldValue !== undefined && typeof fieldValue !== 'string') return null;
+  }
+  return record as unknown as ControlRequest;
 }
 
 /**
@@ -211,6 +219,13 @@ function toControlRequest(value: unknown): ControlRequest | null {
  */
 function classify(error: unknown): ControlResponse {
   const message = error instanceof Error ? error.message : String(error);
+  // The host's own dispatch refusal is the real wrong-state answer for resume/retry; the
+  // message is prose, so classify by the structured reason, not by a regex over it.
+  const name = error instanceof Error ? error.name : '';
+  const reason = (error as { reason?: unknown } | null)?.reason;
+  if (name === 'DispatchRejectedError' && typeof reason === 'string') {
+    return controlError(STATE_REFUSAL_REASONS.has(reason) ? 'invalid_state' : 'bad_request', message);
+  }
   if (/not found|unknown activation|no such|no activation/i.test(message)) {
     return controlError('not_found', message);
   }
@@ -219,6 +234,17 @@ function classify(error: unknown): ControlResponse {
   }
   return controlError('internal', message);
 }
+
+/** Dispatch refusal reasons that mean "the host knows it, but its state forbids this". */
+const STATE_REFUSAL_REASONS = new Set([
+  'not_resumable',
+  'not_retryable',
+  'not_stoppable',
+  'not_running',
+  'not_waiting',
+  'already_settled',
+  'workspace_busy',
+]);
 
 function requireActivation(request: ControlRequest): ActivationId | null {
   const id = request.activation_id?.trim();
@@ -396,7 +422,7 @@ export async function startControlServer(options: ControlServerOptions): Promise
       try {
         const parsed = toControlRequest(await readRequest(socket));
         if (!parsed) {
-          throw Object.assign(new Error('request must carry a numeric v and a string op'), { code: 'bad_request' });
+          throw Object.assign(new Error('request must carry a numeric v, a string op, and string fields'), { code: 'bad_request' });
         }
         request = parsed;
       } catch (error) {
@@ -404,11 +430,18 @@ export async function startControlServer(options: ControlServerOptions): Promise
         socket.end(JSON.stringify(controlError(code, error instanceof Error ? error.message : String(error))) + '\n');
         return;
       }
-      const op = (request as { op?: ControlOp }).op;
-      const run = () => handleControlRequest(options.target, request);
-      const response = op && op !== 'status' && op !== 'ping'
-        ? await (mutations = mutations.then(run, run))
-        : await run();
+      // Nothing below may reject unobserved: a stray throw here would kill the host process
+      // (and every activation in it), and the peer would wait for a reply that never comes.
+      let response: ControlResponse;
+      try {
+        const op = (request as { op?: ControlOp }).op;
+        const run = () => handleControlRequest(options.target, request);
+        response = op && op !== 'status' && op !== 'ping'
+          ? await (mutations = mutations.then(run, run))
+          : await run();
+      } catch (error) {
+        response = controlError('internal', error instanceof Error ? error.message : String(error));
+      }
       socket.end(JSON.stringify(response) + '\n');
     })();
   });

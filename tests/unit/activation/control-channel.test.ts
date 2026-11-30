@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
+import { spawn, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { tempDir } from '../../utils/temp-dir.js';
 
@@ -20,6 +22,7 @@ import {
   type ControlTarget,
 } from '../../../src/activation/control/server.js';
 import type { ActivationSnapshot } from '../../../src/activation/types.js';
+import { DispatchRejectedError } from '../../../src/activation/types.js';
 import type { PendingAsk } from '../../../src/activation/interaction.js';
 
 /**
@@ -213,6 +216,37 @@ describe('control channel — verbs', () => {
     expect(badVersion).toMatchObject({ ok: false, error: { code: 'bad_request' } });
     const nonStringOp = JSON.parse(await sendRaw(handle.path, JSON.stringify({ v: 1, op: 5 }) + '\n'));
     expect(nonStringOp).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+    // Every verb calls `.trim()` on its optional fields outside its own try. A wrong-typed
+    // field used to reject the request promise unobserved — the host died and the peer got
+    // no reply. It is refused at the envelope now, before a handler or a mutation sees it.
+    for (const bad of [
+      { v: 1, op: 'resume', activation_id: 123, prompt: 'x' },
+      { v: 1, op: 'reply', message_id: 'msg:9', body: 5 },
+      { v: 1, op: 'stop', activation_id: ACTIVATION, reason: 7 },
+      { v: 1, op: 'retry', activation_id: ACTIVATION, model_override: false },
+    ]) {
+      const refused = JSON.parse(await sendRaw(handle.path, JSON.stringify(bad) + '\n'));
+      expect(refused).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+    }
+    expect(recorded.resumed).toEqual([]);
+    expect(recorded.stopped).toEqual([]);
+  });
+
+  it('maps the host\u2019s own state refusal to invalid_state, not internal', async () => {
+    const recorded = { stopped: [], resumed: [], retried: [], answered: [] };
+    const target = fakeTarget(recorded);
+    // The real host throws this for a resume of an activation that is not settled. The old
+    // classify only regexed prose, so the structured refusal came back as `internal`.
+    target.resume = async () => {
+      throw new DispatchRejectedError('not_resumable', { activationId: ACTIVATION });
+    };
+    const { handle } = await startWithTarget(target);
+    const response = await callControl(handle.path, { op: 'resume', activation_id: ACTIVATION, prompt: 'again' });
+    expect(response.ok).toBe(false);
+    if (!response.ok) {
+      expect(response.error.code).toBe('invalid_state');
+      expect(response.error.message).toContain('not_resumable');
+    }
   });
 
   it('answers status while a mutation runs and queues the next mutation behind it', async () => {
@@ -310,5 +344,72 @@ describe('control channel — discovery and lifetime', () => {
   it('defaults the directory to the state dir, with an env override', () => {
     expect(controlDir({ SPECIALISTS_CONTROL_DIR: '/tmp/x' })).toBe('/tmp/x');
     expect(controlDir({ XDG_STATE_HOME: '/tmp/state' })).toBe('/tmp/state/specialists/control');
+  });
+});
+
+const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+
+/**
+ * Run the real CLI in a child so the exit code is the thing under test, not a mock. Async,
+ * not spawnSync: the host under test lives in THIS process, so a blocking wait would starve
+ * the event loop and the host could never answer its own child.
+ */
+function runControlCli(args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['src/index.ts', 'control', ...args], { cwd: REPO_ROOT });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
+    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
+    child.on('error', reject);
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+  });
+}
+
+describe('control CLI and transport failures', () => {
+  it('marks an unreachable socket as a transport failure, not a host refusal', async () => {
+    const response = await callControl(join(tempControlDir(), 'dead.sock'), { op: 'ping' }, 500);
+    expect(response.ok).toBe(false);
+    if (!response.ok) expect(response.error.transport).toBe(true);
+  });
+
+  it('exits 2 when the socket is dead', async () => {
+    const result = await runControlCli(['stop', ACTIVATION, '--socket', join(tempControlDir(), 'dead.sock')]);
+    expect(result.status).toBe(2);
+  });
+
+  it('exits 0 when the host accepts, and 1 when the host refuses', async () => {
+    const recorded = { stopped: [], resumed: [], retried: [], answered: [] };
+    const { handle } = await start(recorded);
+    const accepted = await runControlCli(['stop', ACTIVATION, '--socket', handle.path, '--reason', 'test']);
+    expect(accepted.status).toBe(0);
+    const refused = await runControlCli(['stop', 'act:00000000-0000', '--socket', handle.path]);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain('not_found');
+  });
+
+  it('removes its socket and record when the host exits without close()', () => {
+    const dir = tempControlDir();
+    const script = join(tempControlDir(), 'host.ts');
+    writeFileSync(
+      script,
+      [
+        `import { startControlServer } from ${JSON.stringify(join(REPO_ROOT, 'src/activation/control/server.ts'))};`,
+        'const target = {',
+        '  list: () => [],',
+        '  inspect: () => undefined,',
+        '  pendingAsks: () => [],',
+        '  stop: async () => ({ cancelledAskIds: [], abortTimedOut: false }),',
+        "  resume: async () => ({}), retry: async () => ({}), answer: async () => ({})",
+        '};',
+        `await startControlServer({ target, dir: ${JSON.stringify(dir)} });`,
+        'process.exit(0);',
+        '',
+      ].join('\n'),
+    );
+    const result = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 30_000 });
+    expect(result.status).toBe(0);
+    // The exit hook unlinks both files; only the script (written elsewhere) is not in dir.
+    expect(readdirSync(dir)).toHaveLength(0);
   });
 });
