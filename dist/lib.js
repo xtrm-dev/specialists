@@ -21750,7 +21750,7 @@ function contractToMarkdown(contract) {
 }
 
 // src/activation/native-host.ts
-import { existsSync as existsSync21 } from "node:fs";
+import { existsSync as existsSync22 } from "node:fs";
 
 // src/activation/activation-bash-env.ts
 import { delimiter as platformPathDelimiter } from "node:path";
@@ -23920,9 +23920,338 @@ function createAskTools(sdk, ctx) {
   ];
 }
 
-// src/activation/pi-sdk.ts
-import { existsSync as existsSync20 } from "node:fs";
+// src/activation/control/server.ts
+import { chmodSync as chmodSync2, existsSync as existsSync20, mkdirSync as mkdirSync8, readdirSync as readdirSync5, readFileSync as readFileSync13, unlinkSync as unlinkSync3, writeFileSync as writeFileSync6 } from "node:fs";
+import { createServer as createServer2 } from "node:net";
+import { homedir as homedir10 } from "node:os";
 import { join as join19 } from "node:path";
+
+// src/activation/control/protocol.ts
+var CONTROL_PROTOCOL_VERSION = 1;
+var CONTROL_MAX_REQUEST_BYTES = 64 * 1024;
+function controlError(code, message) {
+  return { ok: false, error: { code, message } };
+}
+
+// src/activation/control/server.ts
+function controlDir(env = process.env) {
+  if (env.SPECIALISTS_CONTROL_DIR)
+    return env.SPECIALISTS_CONTROL_DIR;
+  const stateHome = env.XDG_STATE_HOME ?? join19(homedir10(), ".local", "state");
+  return join19(stateHome, "specialists", "control");
+}
+function procStartOf(pid) {
+  try {
+    const stat = readFileSync13(`/proc/${pid}/stat`, "utf8");
+    const tail = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    const start = Number(tail[19]);
+    return Number.isFinite(start) ? start : 0;
+  } catch {
+    return 0;
+  }
+}
+function packageVersion() {
+  try {
+    const parsed = JSON.parse(readFileSync13(new URL("../../../package.json", import.meta.url), "utf8"));
+    return typeof parsed.version === "string" ? parsed.version : "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
+function socketPathFor(dir, pid) {
+  return join19(dir, `${pid}.sock`);
+}
+function metaPathFor(dir, pid) {
+  return join19(dir, `${pid}.json`);
+}
+function reapStaleControlFiles(dir) {
+  const removed = [];
+  let names;
+  try {
+    names = readdirSync5(dir);
+  } catch {
+    return removed;
+  }
+  for (const name of names) {
+    if (!name.endsWith(".sock") && !name.endsWith(".json"))
+      continue;
+    const pid = Number(name.replace(/\.(sock|json)$/, ""));
+    if (!Number.isInteger(pid) || pid <= 0)
+      continue;
+    const socket = socketPathFor(dir, pid);
+    const meta = metaPathFor(dir, pid);
+    const alive = procStartOf(pid) !== 0;
+    let matches = alive;
+    if (alive) {
+      try {
+        const recorded = JSON.parse(readFileSync13(meta, "utf8"));
+        matches = recorded.proc_start === procStartOf(pid);
+      } catch {
+        matches = existsSync20(socket) && startedThisProcess(pid);
+      }
+    }
+    if (matches)
+      continue;
+    for (const file of [socket, meta]) {
+      try {
+        unlinkSync3(file);
+        removed.push(file);
+      } catch {}
+    }
+  }
+  return removed;
+}
+function startedThisProcess(pid) {
+  return pid === process.pid || procStartOf(pid) === 0;
+}
+function projectActivation(snapshot) {
+  return {
+    activation_id: snapshot.activationId,
+    specialist: snapshot.specialist,
+    state: snapshot.state,
+    access: snapshot.access,
+    issue_ref: snapshot.issueRef,
+    issue_id: snapshot.issueId,
+    issue_revision: snapshot.issueRevision,
+    attempt_id: snapshot.attemptId,
+    pi_session_id: snapshot.piSessionId ?? null,
+    worktree: snapshot.workspace.worktreePath,
+    model: snapshot.resolvedModel,
+    thinking_level: snapshot.thinkingLevel ?? null,
+    turn_count: snapshot.turnCount ?? 0,
+    token_usage: snapshot.tokenUsage ? {
+      input_tokens: snapshot.tokenUsage.input_tokens ?? 0,
+      output_tokens: snapshot.tokenUsage.output_tokens ?? 0,
+      cache_creation_tokens: snapshot.tokenUsage.cache_creation_tokens ?? 0,
+      cache_read_tokens: snapshot.tokenUsage.cache_read_tokens ?? 0
+    } : null,
+    started_at: snapshot.startedAt,
+    last_activity_at: snapshot.lastActivityAt,
+    purpose: snapshot.purpose ?? null
+  };
+}
+function projectAsk(ask) {
+  return {
+    message_id: ask.message.messageId,
+    activation_id: ask.message.activationId,
+    attempt_id: ask.message.attemptId,
+    kind: ask.message.kind,
+    asked_at: ask.askedAt,
+    body: ask.message.body
+  };
+}
+function classify(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/not found|unknown activation|no such|no activation/i.test(message)) {
+    return controlError("not_found", message);
+  }
+  if (/not (settled|waiting|running|resumable)|already|cannot|only .* (can|may)/i.test(message)) {
+    return controlError("invalid_state", message);
+  }
+  return controlError("internal", message);
+}
+function requireActivation(request) {
+  const id = request.activation_id?.trim();
+  return id ? id : null;
+}
+async function handleControlRequest(target, request) {
+  if (request.v !== CONTROL_PROTOCOL_VERSION) {
+    return controlError("unsupported_version", `protocol version ${String(request.v)} is not ${CONTROL_PROTOCOL_VERSION}`);
+  }
+  const op = request.op;
+  if (!op)
+    return controlError("bad_request", "op is required");
+  switch (op) {
+    case "ping":
+      return { ok: true, op, data: { pong: true } };
+    case "status": {
+      const asks = target.pendingAsks();
+      return {
+        ok: true,
+        op,
+        data: { activations: target.list().map(projectActivation), asks: asks.map(projectAsk) }
+      };
+    }
+    case "stop": {
+      const id = requireActivation(request);
+      if (!id)
+        return controlError("bad_request", "activation_id is required for stop");
+      if (target.inspect(id) === undefined)
+        return controlError("not_found", `no activation ${id}`);
+      try {
+        const outcome = await target.stop(id, request.reason?.trim() || "operator request");
+        return { ok: true, op, data: { activation_id: id, cancelled_asks: outcome.cancelledAskIds, abort_timed_out: outcome.abortTimedOut } };
+      } catch (error) {
+        return classify(error);
+      }
+    }
+    case "resume": {
+      const id = requireActivation(request);
+      if (!id)
+        return controlError("bad_request", "activation_id is required for resume");
+      const prompt = request.prompt?.trim();
+      if (!prompt)
+        return controlError("bad_request", "prompt is required for resume");
+      if (target.inspect(id) === undefined)
+        return controlError("not_found", `no activation ${id}`);
+      try {
+        await target.resume(id, prompt);
+        return { ok: true, op, data: { activation_id: id } };
+      } catch (error) {
+        return classify(error);
+      }
+    }
+    case "retry": {
+      const id = requireActivation(request);
+      if (!id)
+        return controlError("bad_request", "activation_id is required for retry");
+      if (target.inspect(id) === undefined)
+        return controlError("not_found", `no activation ${id}`);
+      try {
+        await target.retry(id, {
+          modelOverride: request.model_override?.trim() || undefined,
+          prompt: request.prompt?.trim() || undefined
+        });
+        return { ok: true, op, data: { activation_id: id } };
+      } catch (error) {
+        return classify(error);
+      }
+    }
+    case "reply": {
+      const messageId = request.message_id?.trim();
+      const body = request.body?.trim();
+      if (!messageId)
+        return controlError("bad_request", "message_id is required for reply");
+      if (!body)
+        return controlError("bad_request", "body is required for reply");
+      try {
+        const answered = await target.answer(messageId, body);
+        if (!answered)
+          return controlError("not_found", `no outstanding ask ${messageId}`);
+        return { ok: true, op, data: { message_id: messageId } };
+      } catch (error) {
+        return classify(error);
+      }
+    }
+    default:
+      return controlError("unknown_op", `unknown op ${String(op)}`);
+  }
+}
+function readRequest(socket) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    let pending = "";
+    let done = false;
+    const settle = (result) => {
+      if (done)
+        return;
+      done = true;
+      if (result.ok)
+        resolve(result.value);
+      else
+        reject(Object.assign(new Error(result.message), { code: "bad_request" }));
+    };
+    const parse = (text) => {
+      const trimmed = text.trim();
+      if (!trimmed)
+        return settle({ ok: false, message: "empty request" });
+      try {
+        settle({ ok: true, value: JSON.parse(trimmed) });
+      } catch {
+        settle({ ok: false, message: "request is not JSON" });
+      }
+    };
+    socket.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > CONTROL_MAX_REQUEST_BYTES) {
+        settle({ ok: false, message: "request too large" });
+        socket.destroy();
+        return;
+      }
+      pending += chunk.toString("utf8");
+      const newline = pending.indexOf(`
+`);
+      if (newline >= 0 && !done)
+        parse(pending.slice(0, newline));
+    });
+    socket.on("end", () => {
+      if (!done)
+        parse(pending);
+    });
+    socket.on("error", reject);
+  });
+}
+async function startControlServer(options) {
+  const now = options.now ?? (() => Date.now());
+  const env = options.env ?? process.env;
+  const dir = options.dir ?? controlDir(env);
+  mkdirSync8(dir, { recursive: true, mode: 448 });
+  try {
+    chmodSync2(dir, 448);
+  } catch {}
+  reapStaleControlFiles(dir);
+  const pid = process.pid;
+  const path = socketPathFor(dir, pid);
+  const meta = {
+    v: CONTROL_PROTOCOL_VERSION,
+    pid,
+    proc_start: procStartOf(pid),
+    cwd: process.cwd(),
+    started_at: now(),
+    package_version: options.packageVersion ?? packageVersion(),
+    socket: path
+  };
+  let mutations = Promise.resolve();
+  const server = createServer2((socket) => {
+    (async () => {
+      let request;
+      try {
+        request = await readRequest(socket);
+      } catch (error) {
+        const code = error.code === "bad_request" ? "bad_request" : "internal";
+        socket.end(JSON.stringify(controlError(code, error instanceof Error ? error.message : String(error))) + `
+`);
+        return;
+      }
+      const op = request.op;
+      const run = () => handleControlRequest(options.target, request);
+      const response = op && op !== "status" && op !== "ping" ? await (mutations = mutations.then(run, run)) : await run();
+      socket.end(JSON.stringify(response) + `
+`);
+    })();
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(path, () => resolve());
+  });
+  try {
+    chmodSync2(path, 384);
+  } catch {}
+  writeFileSync6(metaPathFor(dir, pid), JSON.stringify(meta, null, 2) + `
+`, { mode: 384 });
+  server.unref();
+  const cleanup = () => {
+    for (const file of [path, metaPathFor(dir, pid)]) {
+      try {
+        unlinkSync3(file);
+      } catch {}
+    }
+  };
+  process.once("exit", cleanup);
+  return {
+    meta,
+    path,
+    async close() {
+      process.removeListener("exit", cleanup);
+      await new Promise((resolve) => server.close(() => resolve()));
+      cleanup();
+    }
+  };
+}
+
+// src/activation/pi-sdk.ts
+import { existsSync as existsSync21 } from "node:fs";
+import { join as join20 } from "node:path";
 import { pathToFileURL as pathToFileURL2 } from "node:url";
 var PI_SDK_PACKAGE = "@earendil-works/pi-coding-agent";
 var REQUIRED_EXPORTS = [
@@ -23950,10 +24279,10 @@ ${attempted.map((p) => `  • ${p}`).join(`
 }
 var cached5;
 function piSdkCandidates(deps = {}) {
-  const exists = deps.exists ?? existsSync20;
+  const exists = deps.exists ?? existsSync21;
   const candidates = [PI_SDK_PACKAGE];
   for (const root of resolveGlobalNodeModulesDirs(deps)) {
-    const entry = join19(root, PI_SDK_PACKAGE, "dist", "index.js");
+    const entry = join20(root, PI_SDK_PACKAGE, "dist", "index.js");
     if (exists(entry))
       candidates.push(pathToFileURL2(entry).href);
   }
@@ -24558,7 +24887,7 @@ var RESUMABLE_STATES = new Set(["settled", "waiting", "needs_reply", "escalated"
 var RETRYABLE_STATES = new Set(["failed"]);
 
 // src/activation/settlement-lease.ts
-import { unlinkSync as unlinkSync3 } from "node:fs";
+import { unlinkSync as unlinkSync4 } from "node:fs";
 import { randomUUID as randomUUID3 } from "node:crypto";
 function exclusionWorkspace(subject) {
   return {
@@ -24625,7 +24954,7 @@ function reclaimIfHolderGone(subject, workspace, probe) {
     const status = inspect(workspace, probe);
     if (status.state !== "uncertain" || status.uncertainReason !== "holder_process_gone")
       return false;
-    unlinkSync3(leasePath(workspace));
+    unlinkSync4(leasePath(workspace));
     return true;
   } catch {
     return false;
@@ -25054,8 +25383,8 @@ function saveState(store, record, state, note, links = {}, refusal) {
 }
 
 // src/activation/settlement-store.ts
-import { mkdirSync as mkdirSync8, readFileSync as readFileSync13, readdirSync as readdirSync5, writeFileSync as writeFileSync6 } from "node:fs";
-import { join as join20 } from "node:path";
+import { mkdirSync as mkdirSync9, readFileSync as readFileSync14, readdirSync as readdirSync6, writeFileSync as writeFileSync7 } from "node:fs";
+import { join as join21 } from "node:path";
 function safeSegment(id) {
   const safe = id.replace(/[^A-Za-z0-9.:_-]/g, "_");
   if (!safe || safe === "." || safe === "..")
@@ -25076,17 +25405,17 @@ function publicationStateOf(record) {
   return record.publication?.state === "refused" ? "refused" : "pending";
 }
 function createFileSettlementStore(root) {
-  const pathFor = (activationId, attemptId) => join20(root, safeSegment(activationId), `${safeSegment(attemptId)}.json`);
+  const pathFor = (activationId, attemptId) => join21(root, safeSegment(activationId), `${safeSegment(attemptId)}.json`);
   return {
     save(record) {
       const path = pathFor(record.activationId, record.attemptId);
-      mkdirSync8(join20(root, safeSegment(record.activationId)), { recursive: true });
-      writeFileSync6(path, JSON.stringify(record), "utf8");
+      mkdirSync9(join21(root, safeSegment(record.activationId)), { recursive: true });
+      writeFileSync7(path, JSON.stringify(record), "utf8");
       return `${safeSegment(record.activationId)}/${safeSegment(record.attemptId)}.json`;
     },
     get(activationId, attemptId) {
       try {
-        return JSON.parse(readFileSync13(pathFor(activationId, attemptId), "utf8"));
+        return JSON.parse(readFileSync14(pathFor(activationId, attemptId), "utf8"));
       } catch {
         return;
       }
@@ -25094,14 +25423,14 @@ function createFileSettlementStore(root) {
     listAttempts(activationId) {
       let files;
       try {
-        files = readdirSync5(join20(root, safeSegment(activationId)));
+        files = readdirSync6(join21(root, safeSegment(activationId)));
       } catch {
         return [];
       }
       const out = [];
       for (const file of files.filter((f) => f.endsWith(".json")).sort()) {
         try {
-          out.push(JSON.parse(readFileSync13(join20(root, safeSegment(activationId), file), "utf8")));
+          out.push(JSON.parse(readFileSync14(join21(root, safeSegment(activationId), file), "utf8")));
         } catch {}
       }
       return out;
@@ -25116,7 +25445,7 @@ function createFileSettlementStore(root) {
   function readAll() {
     let activations;
     try {
-      activations = readdirSync5(root);
+      activations = readdirSync6(root);
     } catch {
       return [];
     }
@@ -25130,14 +25459,14 @@ function createFileSettlementStore(root) {
   function readActivationDir(activation) {
     let files;
     try {
-      files = readdirSync5(join20(root, activation));
+      files = readdirSync6(join21(root, activation));
     } catch {
       return [];
     }
     const out = [];
     for (const file of files.filter((f) => f.endsWith(".json")).sort()) {
       try {
-        out.push(JSON.parse(readFileSync13(join20(root, activation, file), "utf8")));
+        out.push(JSON.parse(readFileSync14(join21(root, activation, file), "utf8")));
       } catch {}
     }
     return out;
@@ -25145,7 +25474,7 @@ function createFileSettlementStore(root) {
 }
 
 // src/activation/native-host.ts
-import { join as join21 } from "node:path";
+import { join as join22 } from "node:path";
 var HOST_ENV_SPAWNING_TOOLS = ["python"];
 function uncoveredHostEnvSpawns(toolsList) {
   return HOST_ENV_SPAWNING_TOOLS.filter((tool) => toolsList.includes(tool));
@@ -25198,7 +25527,7 @@ function isNonLocalExtensionSource(source) {
 }
 var defaultExtensionSourceResolutionEnv = {
   globalNodeModulesDirs: resolveGlobalNodeModulesDirs,
-  manifestExists: (packagePath) => existsSync21(join21(packagePath, "package.json")),
+  manifestExists: (packagePath) => existsSync22(join22(packagePath, "package.json")),
   piAgentDir: () => {
     return;
   }
@@ -25207,7 +25536,7 @@ function resolveNpmExtensionSource(source, env = defaultExtensionSourceResolutio
   const packageName = parseNpmSourceName(source);
   if (!packageName)
     return null;
-  return env.globalNodeModulesDirs().map((root) => join21(root, packageName)).find(env.manifestExists) ?? null;
+  return env.globalNodeModulesDirs().map((root) => join22(root, packageName)).find(env.manifestExists) ?? null;
 }
 function resolveGitExtensionSource(source, env = defaultExtensionSourceResolutionEnv) {
   if (!source.startsWith("git:"))
@@ -25220,7 +25549,7 @@ function resolveGitExtensionSource(source, env = defaultExtensionSourceResolutio
   const agentDir = env.piAgentDir?.();
   if (!agentDir)
     return null;
-  const checkoutPath = join21(agentDir, "git", spec);
+  const checkoutPath = join22(agentDir, "git", spec);
   return env.manifestExists(checkoutPath) ? checkoutPath : null;
 }
 function expectedRemoteExtensionLabels(declaredSources, skippedSources) {
@@ -25474,6 +25803,7 @@ class NativeActivationHost {
   republished = false;
   env;
   registry = new FleetRegistry;
+  controlServer;
   fleetEpoch = 0;
   fleetWaiters = new Set;
   lastUsageSeen = new WeakMap;
@@ -25500,7 +25830,7 @@ class NativeActivationHost {
     this.stopAbortTimeoutMs = deps.stopAbortTimeoutMs;
     this.piVersion = deps.piVersion;
     this.authority = deps.authority ?? NULL_AUTHORITY_WRITER;
-    this.settlements = deps.settlements ?? createFileSettlementStore(join21(this.cwd, ".specialists", "settlements"));
+    this.settlements = deps.settlements ?? createFileSettlementStore(join22(this.cwd, ".specialists", "settlements"));
     this.admission = deps.admission ?? ((candidate, tier, contract) => validateBeforeRun(candidate, tier, contract));
     this.toolDurationWarnMs = normalizeToolDurationWarnMs(deps.stallDetection?.tool_duration_warn_ms) ?? STALL_DETECTION_DEFAULTS.tool_duration_warn_ms;
     this.toolDurationWarnMsByDep = normalizeToolDurationWarnMs(deps.stallDetection?.tool_duration_warn_ms);
@@ -26370,7 +26700,7 @@ class NativeActivationHost {
     if (this.workItemsDefault)
       return this.workItemsDefault;
     const selection = await selectWorkItemStore();
-    if (selection.kind === "local" && !existsSync21(selection.dbPath)) {
+    if (selection.kind === "local" && !existsSync22(selection.dbPath)) {
       throw new Error(`no Substrate work store at ${selection.dbPath} (set SUBSTRATE_DB (or the legacy XTRM_STATE_DB) or initialize it via xt init / sb)`);
     }
     this.workItemsDefault = await openWorkItemBoundary(selection.kind === "local" ? { dbPath: selection.dbPath } : {});
@@ -27206,6 +27536,26 @@ class NativeActivationHost {
   fleetChangeEpoch() {
     return this.fleetEpoch;
   }
+  async startControlChannel(options = {}) {
+    if (this.env.SPECIALISTS_CONTROL === "0")
+      return null;
+    this.controlServer ??= startControlServer({
+      target: this,
+      ...options.dir ? { dir: options.dir } : {},
+      env: this.env,
+      now: this.now
+    }).catch(() => null);
+    const handle = await this.controlServer;
+    return handle?.meta ?? null;
+  }
+  async closeControlChannel() {
+    const pending = this.controlServer;
+    this.controlServer = undefined;
+    if (!pending)
+      return;
+    const handle = await pending;
+    await handle?.close();
+  }
   waitForFleetChange(timeoutMs, sinceEpoch = this.fleetEpoch) {
     if (this.fleetEpoch > sinceEpoch)
       return Promise.resolve("change");
@@ -27510,16 +27860,16 @@ var AGENT_ROLES = {
 };
 
 // src/tools/specialist/activation.tool.ts
-import { existsSync as existsSync22 } from "node:fs";
+import { existsSync as existsSync23 } from "node:fs";
 import { fileURLToPath as fileURLToPath6 } from "node:url";
 
 // src/activation/build-identity.ts
 import { createHash as createHash6 } from "node:crypto";
-import { readFileSync as readFileSync14 } from "node:fs";
+import { readFileSync as readFileSync15 } from "node:fs";
 var BUILD_ID_BYTES = 12;
 var UNKNOWN_BUILD_ID = "unknown";
 function hashFileBytes(path) {
-  return createHash6("sha256").update(readFileSync14(path)).digest("hex");
+  return createHash6("sha256").update(readFileSync15(path)).digest("hex");
 }
 function shortBuildId(hash) {
   return hash.slice(0, BUILD_ID_BYTES);
@@ -27917,7 +28267,7 @@ function toActivationResultView(result) {
 var DIST_LIB_PATH = (() => {
   for (const candidate of ["./lib.js", "../../../dist/lib.js"]) {
     const path = fileURLToPath6(new URL(candidate, import.meta.url));
-    if (existsSync22(path))
+    if (existsSync23(path))
       return path;
   }
   return fileURLToPath6(new URL("../../../dist/lib.js", import.meta.url));
@@ -29360,9 +29710,9 @@ async function verifyExactLineCitation(evidence, claim) {
 import { resolve as resolve12 } from "node:path";
 
 // src/activation/workspace-reconcile.ts
-import { appendFileSync as appendFileSync3, existsSync as existsSync23, mkdirSync as mkdirSync9, readdirSync as readdirSync6, readFileSync as readFileSync15, unlinkSync as unlinkSync4 } from "node:fs";
+import { appendFileSync as appendFileSync3, existsSync as existsSync24, mkdirSync as mkdirSync10, readdirSync as readdirSync7, readFileSync as readFileSync16, unlinkSync as unlinkSync5 } from "node:fs";
 import { userInfo } from "node:os";
-import { join as join22 } from "node:path";
+import { join as join23 } from "node:path";
 var PERMITTED = {
   holder_process_gone: new Set(["safe_free", "superseded", "manual_attention_required"]),
   holder_start_mismatch: new Set(["safe_free", "superseded", "manual_attention_required"]),
@@ -29422,7 +29772,7 @@ function decide(workspace, request, status, decidedAtMs) {
 }
 function removeLease(workspace) {
   try {
-    unlinkSync4(leasePath(workspace));
+    unlinkSync5(leasePath(workspace));
   } catch (err) {
     if (err.code !== "ENOENT")
       throw err;
@@ -29439,15 +29789,15 @@ function reconciliationLogPath(workspace) {
   return `${leasePath(workspace).slice(0, -".json".length)}.reconcile.jsonl`;
 }
 function appendRecord(workspace, record) {
-  mkdirSync9(leaseDir(workspace), { recursive: true, mode: 448 });
+  mkdirSync10(leaseDir(workspace), { recursive: true, mode: 448 });
   appendFileSync3(reconciliationLogPath(workspace), `${JSON.stringify(record)}
 `, { mode: 384 });
 }
 function readLogAt(path) {
-  if (!existsSync23(path))
+  if (!existsSync24(path))
     return [];
   const out = [];
-  for (const line of readFileSync15(path, "utf-8").split(`
+  for (const line of readFileSync16(path, "utf-8").split(`
 `)) {
     if (!line.trim())
       continue;
@@ -29492,18 +29842,18 @@ function leaseScopeFor(cwd) {
 }
 function projectUncertainWorkspaces(scope, probe = procLeaseProbe()) {
   const dir = leaseDir(scope);
-  if (!existsSync23(dir))
+  if (!existsSync24(dir))
     return [];
   const out = [];
-  for (const entry of readdirSync6(dir)) {
+  for (const entry of readdirSync7(dir)) {
     if (!entry.endsWith(".json"))
       continue;
     const key = entry.slice(0, -".json".length);
-    const lease = readLeaseFile(join22(dir, entry));
+    const lease = readLeaseFile(join23(dir, entry));
     const status = lease ? inspect({ ...scope, worktreePath: lease.worktreePath }, probe) : { state: "uncertain", uncertainReason: "unreadable_record" };
     if (status.state !== "uncertain")
       continue;
-    const log = readLogAt(join22(dir, `${key}.reconcile.jsonl`));
+    const log = readLogAt(join23(dir, `${key}.reconcile.jsonl`));
     const last = log[log.length - 1];
     out.push({
       workspace_key: key,
@@ -29529,7 +29879,7 @@ function projectUncertainWorkspaces(scope, probe = procLeaseProbe()) {
 }
 function readLeaseFile(path) {
   try {
-    const lease = JSON.parse(readFileSync15(path, "utf-8"));
+    const lease = JSON.parse(readFileSync16(path, "utf-8"));
     return typeof lease?.holder?.pid === "number" && typeof lease.worktreePath === "string" ? lease : undefined;
   } catch {
     return;
