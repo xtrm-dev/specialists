@@ -24037,16 +24037,27 @@ function projectAsk(ask) {
     body: ask.message.body
   };
 }
+var OPTIONAL_STRING_FIELDS = ["activation_id", "reason", "prompt", "model_override", "message_id", "body"];
 function toControlRequest(value) {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return null;
-  const { v, op } = value;
-  if (typeof v !== "number" || typeof op !== "string" || op.length === 0)
+  const record = value;
+  if (typeof record.v !== "number" || typeof record.op !== "string" || record.op.length === 0)
     return null;
-  return value;
+  for (const field of OPTIONAL_STRING_FIELDS) {
+    const fieldValue = record[field];
+    if (fieldValue !== undefined && typeof fieldValue !== "string")
+      return null;
+  }
+  return record;
 }
 function classify(error) {
   const message = error instanceof Error ? error.message : String(error);
+  const name = error instanceof Error ? error.name : "";
+  const reason = error?.reason;
+  if (name === "DispatchRejectedError" && typeof reason === "string") {
+    return controlError(STATE_REFUSAL_REASONS.has(reason) ? "invalid_state" : "bad_request", message);
+  }
   if (/not found|unknown activation|no such|no activation/i.test(message)) {
     return controlError("not_found", message);
   }
@@ -24055,6 +24066,15 @@ function classify(error) {
   }
   return controlError("internal", message);
 }
+var STATE_REFUSAL_REASONS = new Set([
+  "not_resumable",
+  "not_retryable",
+  "not_stoppable",
+  "not_running",
+  "not_waiting",
+  "already_settled",
+  "workspace_busy"
+]);
 function requireActivation(request) {
   const id = request.activation_id?.trim();
   return id ? id : null;
@@ -24213,7 +24233,7 @@ async function startControlServer(options) {
       try {
         const parsed = toControlRequest(await readRequest(socket));
         if (!parsed) {
-          throw Object.assign(new Error("request must carry a numeric v and a string op"), { code: "bad_request" });
+          throw Object.assign(new Error("request must carry a numeric v, a string op, and string fields"), { code: "bad_request" });
         }
         request = parsed;
       } catch (error) {
@@ -24222,9 +24242,14 @@ async function startControlServer(options) {
 `);
         return;
       }
-      const op = request.op;
-      const run = () => handleControlRequest(options.target, request);
-      const response = op && op !== "status" && op !== "ping" ? await (mutations = mutations.then(run, run)) : await run();
+      let response;
+      try {
+        const op = request.op;
+        const run = () => handleControlRequest(options.target, request);
+        response = op && op !== "status" && op !== "ping" ? await (mutations = mutations.then(run, run)) : await run();
+      } catch (error) {
+        response = controlError("internal", error instanceof Error ? error.message : String(error));
+      }
       socket.end(JSON.stringify(response) + `
 `);
     })();

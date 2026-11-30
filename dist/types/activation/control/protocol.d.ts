@@ -57,6 +57,12 @@ export type ControlErrorCode = 'bad_request' | 'unsupported_version' | 'not_foun
 export interface ControlError {
     code: ControlErrorCode;
     message: string;
+    /**
+     * Client-side only: the socket could not be reached, or the host never answered. A host
+     * never sends this field. The CLI maps it to exit 2 ("no live host"), because a dead
+     * socket is not a refusal by the host.
+     */
+    transport?: true;
 }
 export type ControlResponse = {
     ok: true;
