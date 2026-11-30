@@ -19,6 +19,7 @@
  *     concurrent resumes of one activation would race inside the host's own state machine,
  *     so the server serializes them and refuses nothing on that account — it queues.
  */
+import type { DispatchRefusalReason } from '../rejection.js';
 import type { ActivationId, ActivationSnapshot } from '../types.js';
 import type { MessageId, PendingAsk } from '../interaction.js';
 import type { ActivationStopOutcome } from '../native-host.js';
@@ -61,6 +62,7 @@ export declare function procStartOf(pid: number): number;
  * control directory, with the naming this module owns.
  */
 export declare function reapStaleControlFiles(dir: string): string[];
+export declare const DISPATCH_REASON_CODES: Readonly<Record<DispatchRefusalReason, ControlErrorCode>>;
 /**
  * The code for a structured dispatch reason, or undefined when no throw site uses it.
  * Exported for the totality test: every literal under src/activation/ must answer here.
