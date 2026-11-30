@@ -14,7 +14,7 @@
 
 import { bold, cyan, dim, green, red, yellow } from './format-helpers.js';
 import { callControl, listControlHosts, type ControlHost } from '../activation/control/client.js';
-import type { ControlActivation } from '../activation/control/protocol.js';
+import type { ControlActivation, ControlAsk } from '../activation/control/protocol.js';
 import { activationDisplayEntry, fleetDisplayHeader } from '../tools/specialist/specialist-display.js';
 
 export const CONTROL_USAGE = [
@@ -98,26 +98,28 @@ function stateColour(state: string): (text: string) => string {
   return dim;
 }
 
-function printStatus(hosts: ControlHost[], payloads: Array<{ host: ControlHost; activations: ControlActivation[]; asks: number }>): void {
+function printStatus(
+  hosts: ControlHost[],
+  payloads: Array<{ host: ControlHost; activations: ControlActivation[]; asks: ControlAsk[] }>,
+): void {
   if (hosts.length === 0) {
     console.log(dim('No activation hosts are running.'));
     return;
   }
-  for (const { host, activations } of payloads) {
-    const header = fleetDisplayHeader(activations as never, []);
+  for (const { host, activations, asks } of payloads) {
+    // The display helpers accept the wire names directly, so no translation table and no
+    // cast: a rename in either shape is a type error here rather than a blank row. The only
+    // rewrite is `token_usage: null` ("no usage yet") to an absent field, which is what the
+    // display type means by absent.
+    const rows = activations.map((row) => {
+      const { token_usage, ...wire } = row;
+      return { row, view: { ...wire, ...(token_usage ? { token_usage } : {}) } };
+    });
+    const header = fleetDisplayHeader(rows.map(({ view }) => view), asks);
     console.log(`${bold(String(host.pid))} ${dim(host.cwd)} ${dim(`· ${header}`)}`);
-    for (const row of activations) {
-      // The display helpers read the snapshot's camelCase names; this row is wire-shaped.
-      const entry = activationDisplayEntry(
-        {
-          ...row,
-          startedAt: row.started_at,
-          lastActivityAt: row.last_activity_at,
-          turnCount: row.turn_count,
-          ...(row.token_usage ? { tokenUsage: row.token_usage } : {}),
-        } as never,
-        undefined,
-      );
+    for (const { row, view } of rows) {
+      const ask = asks.find((candidate) => candidate.activation_id === row.activation_id);
+      const entry = activationDisplayEntry(view, ask);
       const verb = stateColour(String(row.state))(entry.state_verb.padEnd(12));
       const id = cyan(`${row.specialist}:${row.activation_id}`);
       console.log(`  ${entry.marker} ${id} ${verb} ${entry.work} ${dim(entry.metrics)}`);
@@ -138,6 +140,7 @@ export async function run(): Promise<void> {
   try {
     if (args.verb === 'status' || args.verb === '') {
       const hosts = listControlHosts();
+      const live = hosts.filter((host) => host.live);
       if (args.json) {
         const rows = await Promise.all(hosts.map(async (host) => {
           if (!host.live) return { host, activations: [], asks: [], reachable: false };
@@ -145,22 +148,27 @@ export async function run(): Promise<void> {
           return { host, reachable: response.ok, ...(response.ok ? (response.data as object) : { activations: [], asks: [] }) };
         }));
         console.log(JSON.stringify({ hosts: rows }, null, 2));
+        // The contract gives no-live-host and an unreachable live host exit 2, and --json
+        // must not turn that into success for a script that ignores the payload.
+        if (live.length === 0 || rows.some((row) => row.host.live && !row.reachable)) process.exit(2);
         return;
       }
-      const live = hosts.filter((host) => host.live);
-      const payloads: Array<{ host: ControlHost; activations: ControlActivation[]; asks: number }> = [];
+      const payloads: Array<{ host: ControlHost; activations: ControlActivation[]; asks: ControlAsk[] }> = [];
+      let unreachable = 0;
       for (const host of live) {
         const response = await callControl(host.socket, { op: 'status' });
         if (!response.ok) {
           console.error(`${red('unreachable')} ${host.pid} ${host.socket}: ${response.error.message}`);
+          unreachable += 1;
           continue;
         }
-        const data = response.data as { activations?: ControlActivation[]; asks?: unknown[] };
-        payloads.push({ host, activations: data.activations ?? [], asks: (data.asks ?? []).length });
+        const data = response.data as { activations?: ControlActivation[]; asks?: ControlAsk[] };
+        payloads.push({ host, activations: data.activations ?? [], asks: data.asks ?? [] });
       }
       printStatus(live, payloads);
       const dead = hosts.filter((host) => !host.live);
       if (dead.length > 0) console.log(dim(`${dead.length} stale host record(s) not shown`));
+      if (live.length === 0 || unreachable > 0) process.exit(2);
       return;
     }
 

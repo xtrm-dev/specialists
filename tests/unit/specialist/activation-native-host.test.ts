@@ -5602,3 +5602,34 @@ describe('one dispatcher value reaches the ExecutionBinding too (SPECIALISTS-450
     expect(binding?.dispatcherSessionId).toBeUndefined();
   });
 });
+
+describe('NativeActivationHost — operator control channel (XTRM-1062)', () => {
+  function controlHost(env: Record<string, string | undefined>): NativeActivationHost {
+    return new NativeActivationHost({
+      provisionWriterWorkspace: workspaceIdentityFor,
+      loader: loaderFor(readOnlySpec()),
+      workItems: fakeWorkItems(),
+      loadSdk: async () => { throw new Error('no dispatch expected'); },
+      cwd: hostWorkspace(),
+      env,
+    });
+  }
+
+  it('opens no socket when SPECIALISTS_CONTROL=0', async () => {
+    const dir = join(tempDir('control-off-'), 'control');
+    const host = controlHost({ ...process.env, SPECIALISTS_CONTROL: '0' });
+    expect(await host.startControlChannel({ dir })).toBeNull();
+    expect(existsSync(dir)).toBe(false);
+    await host.closeControlChannel();
+  });
+
+  it('advertises the host process when the channel is not disabled', async () => {
+    const dir = join(tempDir('control-on-'), 'control');
+    const host = controlHost({ ...process.env });
+    const meta = await host.startControlChannel({ dir });
+    expect(meta?.pid).toBe(process.pid);
+    expect(existsSync(meta!.socket)).toBe(true);
+    await host.closeControlChannel();
+    expect(existsSync(meta!.socket)).toBe(false);
+  });
+});

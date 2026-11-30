@@ -302,8 +302,8 @@ credential store would suggest a guarantee this runtime cannot make.
 ```
 
 The answer is `{"ok":true,"op":…,"data":…}` or `{"ok":false,"error":{"code":…,"message":…}}`
-with the codes `bad_request`, `unknown_op`, `unsupported_version`, `not_found`,
-`invalid_state`, `busy`, `internal`. `status` returns
+with the codes `bad_request`, `unsupported_version`, `not_found`,
+`invalid_state`, `internal`. `status` returns
 `{activations:[{activation_id, specialist, state, access, issue_ref, issue_id,
 issue_revision, attempt_id, pi_session_id, worktree, model, thinking_level, turn_count,
 token_usage, started_at, last_activity_at, purpose}], asks:[{message_id, activation_id,

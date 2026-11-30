@@ -4155,7 +4155,16 @@ export class NativeActivationHost {
       ...(options.dir ? { dir: options.dir } : {}),
       env: this.env,
       now: this.now,
-    }).catch(() => null);
+    }).catch((error: unknown) => {
+      // A channel that failed to bind must not look like `SPECIALISTS_CONTROL=0`: the
+      // operator loses stop/resume/retry/reply and nothing else reports it. One durable
+      // warning per process (this promise is memoized) names the cause and the consequence.
+      const message = error instanceof Error ? error.message : String(error);
+      process.stderr.write(
+        `specialists: control channel unavailable (${message}); operator stop/resume/retry/reply will not reach this host\n`,
+      );
+      return null;
+    });
     const handle = await this.controlServer;
     return handle?.meta ?? null;
   }

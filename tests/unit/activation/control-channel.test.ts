@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { join } from 'node:path';
 
 import { tempDir } from '../../utils/temp-dir.js';
@@ -108,11 +109,26 @@ function tempControlDir(): string {
   return tempDir('specialists-control-');
 }
 
-async function start(recorded: Recorded, activation?: ActivationSnapshot) {
+async function startWithTarget(target: ControlTarget) {
   const dir = tempControlDir();
-  const handle = await startControlServer({ target: fakeTarget(recorded, activation), dir });
+  const handle = await startControlServer({ target, dir });
   handles.push(handle);
   return { dir, handle };
+}
+
+async function start(recorded: Recorded, activation?: ActivationSnapshot) {
+  return startWithTarget(fakeTarget(recorded, activation));
+}
+
+/** Write one raw request and collect the reply, for cases the typed client cannot express. */
+function sendRaw(path: string, payload: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(path, () => socket.write(payload));
+    let text = '';
+    socket.on('data', (chunk: Buffer) => { text += chunk.toString('utf8'); });
+    socket.on('end', () => resolve(text));
+    socket.on('error', reject);
+  });
 }
 
 afterEach(async () => {
@@ -180,10 +196,52 @@ describe('control channel — verbs', () => {
   it('refuses an unknown op and an unsupported version', async () => {
     const recorded = { stopped: [], resumed: [], retried: [], answered: [] };
     const target = fakeTarget(recorded);
+    // The contract has five codes; an op outside the verb set is a bad request, not a code of
+    // its own, so a caller's exit-code mapping stays total.
     const unknown = await handleControlRequest(target, { v: 1, op: 'destroy' as never });
-    expect(unknown).toMatchObject({ ok: false, error: { code: 'unknown_op' } });
+    expect(unknown).toMatchObject({ ok: false, error: { code: 'bad_request' } });
     const version = await handleControlRequest(target, { v: 99 as never, op: 'ping' });
     expect(version).toMatchObject({ ok: false, error: { code: 'unsupported_version' } });
+  });
+
+  it('refuses a request whose envelope is not the declared shape', async () => {
+    const recorded = { stopped: [], resumed: [], retried: [], answered: [] };
+    const { handle } = await start(recorded);
+    // A string version would pass a bare `v !== 1` check by accident on some inputs; the
+    // envelope is validated before any handler sees it.
+    const badVersion = JSON.parse(await sendRaw(handle.path, JSON.stringify({ v: '1', op: 'status' }) + '\n'));
+    expect(badVersion).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+    const nonStringOp = JSON.parse(await sendRaw(handle.path, JSON.stringify({ v: 1, op: 5 }) + '\n'));
+    expect(nonStringOp).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+  });
+
+  it('answers status while a mutation runs and queues the next mutation behind it', async () => {
+    const recorded = { stopped: [], resumed: [], retried: [], answered: [] };
+    let entered!: () => void;
+    const running = new Promise<void>((resolve) => { entered = resolve; });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const target = fakeTarget(recorded);
+    const stop = target.stop;
+    target.stop = async (id, reason) => {
+      entered();
+      await gate;
+      return stop(id, reason);
+    };
+    const { handle } = await startWithTarget(target);
+
+    const stopping = callControl(handle.path, { op: 'stop', activation_id: ACTIVATION, reason: 'operator' });
+    await running;
+    // Reads are not serialized: status must answer while the stop is still in flight.
+    expect((await callControl(handle.path, { op: 'status' })).ok).toBe(true);
+    const replying = callControl(handle.path, { op: 'reply', message_id: 'msg:9', body: 'main' });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    // The second mutation queues behind the first instead of racing it.
+    expect(recorded.answered).toEqual([]);
+    release();
+    expect((await stopping).ok).toBe(true);
+    expect((await replying).ok).toBe(true);
+    expect(recorded.answered).toEqual([{ messageId: 'msg:9', body: 'main' }]);
   });
 });
 
@@ -207,6 +265,27 @@ describe('control channel — discovery and lifetime', () => {
     await handle.close();
     expect(existsSync(handle.path)).toBe(false);
     expect(readdirSync(dir)).toHaveLength(0);
+  });
+
+  it('keeps its directory at 0700 and its socket at 0600', async () => {
+    const recorded = { stopped: [], resumed: [], retried: [], answered: [] };
+    const { dir, handle } = await start(recorded);
+    expect(statSync(dir).mode & 0o777).toBe(0o700);
+    expect(statSync(handle.path).mode & 0o777).toBe(0o600);
+  });
+
+  it('keeps a live foreign host pair whose record cannot be read', async () => {
+    const recorded = { stopped: [], resumed: [], retried: [], answered: [] };
+    const { dir } = await start(recorded);
+    // The test runner's parent is alive and foreign to this process: the case where the old
+    // reaper unlinked a live host's socket because its <pid>.json was truncated.
+    const foreign = process.ppid;
+    writeFileSync(join(dir, `${foreign}.json`), '{ not json');
+    writeFileSync(join(dir, `${foreign}.sock`), '');
+    const removed = reapStaleControlFiles(dir);
+    expect(removed).not.toContain(join(dir, `${foreign}.sock`));
+    expect(removed).not.toContain(join(dir, `${foreign}.json`));
+    expect(existsSync(join(dir, `${foreign}.json`))).toBe(true);
   });
 
   it('reaps records of dead pids and leaves a live one alone', async () => {

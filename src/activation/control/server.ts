@@ -20,15 +20,14 @@
  *     so the server serializes them and refuses nothing on that account — it queues.
  */
 
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import type { ActivationId, ActivationSnapshot } from '../types.js';
-import type { MessageId } from '../interaction.js';
+import type { MessageId, PendingAsk } from '../interaction.js';
 import type { ActivationStopOutcome } from '../native-host.js';
-import type { PendingAsk } from '../interaction.js';
 import {
   CONTROL_MAX_REQUEST_BYTES,
   CONTROL_PROTOCOL_VERSION,
@@ -135,9 +134,10 @@ export function reapStaleControlFiles(dir: string): string[] {
         const recorded = JSON.parse(readFileSync(meta, 'utf8')) as Partial<ControlHostMeta>;
         matches = recorded.proc_start === procStartOf(pid);
       } catch {
-        // A socket with no readable meta cannot be matched to a live process; treat as stale
-        // only when the socket is also unreachable, which the connect attempt decided.
-        matches = existsSync(socket) && startedThisProcess(pid);
+        // A socket whose meta cannot be read still belongs to a live PID; keep the pair and
+        // let the next host with a readable record decide. Erring towards live is the rule
+        // this reaper documents: a live host must never lose its control surface here.
+        matches = true;
       }
     }
     if (matches) continue;
@@ -151,14 +151,6 @@ export function reapStaleControlFiles(dir: string): string[] {
     }
   }
   return removed;
-}
-
-/**
- * True when `pid` is this process, or when its start tick is unreadable in a way that makes
- * the check meaningless (procfs hidden). Erring towards "live" keeps a working host's files.
- */
-function startedThisProcess(pid: number): boolean {
-  return pid === process.pid || procStartOf(pid) === 0;
 }
 
 function projectActivation(snapshot: ActivationSnapshot): ControlActivation {
@@ -199,6 +191,18 @@ function projectAsk(ask: PendingAsk): ControlAsk {
     asked_at: ask.askedAt,
     body: ask.message.body,
   };
+}
+
+/**
+ * Accept a parsed request only when the envelope is the versioned shape the protocol
+ * declares. Anything else is refused as `bad_request` before a handler sees it: an
+ * unchecked cast would let a non-string activation_id or a non-numeric v reach the verbs.
+ */
+function toControlRequest(value: unknown): ControlRequest | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const { v, op } = value as { v?: unknown; op?: unknown };
+  if (typeof v !== 'number' || typeof op !== 'string' || op.length === 0) return null;
+  return value as ControlRequest;
 }
 
 /**
@@ -304,7 +308,7 @@ export async function handleControlRequest(
     }
 
     default:
-      return controlError('unknown_op', `unknown op ${String(op)}`);
+      return controlError('bad_request', `unknown op ${String(op)}`);
   }
 }
 
@@ -390,7 +394,11 @@ export async function startControlServer(options: ControlServerOptions): Promise
     void (async () => {
       let request: ControlRequest;
       try {
-        request = (await readRequest(socket)) as ControlRequest;
+        const parsed = toControlRequest(await readRequest(socket));
+        if (!parsed) {
+          throw Object.assign(new Error('request must carry a numeric v and a string op'), { code: 'bad_request' });
+        }
+        request = parsed;
       } catch (error) {
         const code = (error as { code?: string }).code === 'bad_request' ? 'bad_request' : 'internal';
         socket.end(JSON.stringify(controlError(code, error instanceof Error ? error.message : String(error))) + '\n');

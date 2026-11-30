@@ -62,11 +62,9 @@ export interface ControlRequest {
  */
 export type ControlErrorCode =
   | 'bad_request'
-  | 'unknown_op'
   | 'unsupported_version'
   | 'not_found'
   | 'invalid_state'
-  | 'busy'
   | 'internal';
 
 export interface ControlError {
