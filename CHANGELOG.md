@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - One holder for the claim, the check, the bind and the shells (SPECIALISTS-4502) (#588) ([e540ef5](https://github.com/xtrm-dev/specialists/commit/e540ef5c4e5f5a7893eec1254a88b55e794c541d))
 - Xtrm-dev/xtrm is public; drop the private-repository caveat from service-knowledge (#585) ([61f5268](https://github.com/xtrm-dev/specialists/commit/61f52685b55e0a2f98fbe82f45c2a62e2909bdfb))
 - Bound and sanitize the dispatcher values, async lookup (SPECIALISTS-4510) (#589) ([c17901a](https://github.com/xtrm-dev/specialists/commit/c17901a91e9222f12daf60740478c6639dfbee49))
+- Keep a live host addressable and honour the contract ([a4c2a36](https://github.com/xtrm-dev/specialists/commit/a4c2a36c29c80077ec42ea6464f01832e56ac1cf))
 
 ### Project maintenance
 - Make the NODE_ENV assertion prove the override (SPECIALISTS-4429) (#543) ([21be15b](https://github.com/xtrm-dev/specialists/commit/21be15b78a1e6eda9640dea37c350832012b1781))
@@ -61,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump the actions-all group across 1 directory with 3 updates (#561) ([4eb1e50](https://github.com/xtrm-dev/specialists/commit/4eb1e50cd3b9a5d67b590004e7c24ba84749b132))
 - Register the control-channel scratch dirs through tempDir ([c612fe9](https://github.com/xtrm-dev/specialists/commit/c612fe97d6321d4116c9b08ab791d3c561ac129f))
 - Rebuild with the pinned bun 1.4.2 ([453f81d](https://github.com/xtrm-dev/specialists/commit/453f81d2441ecdd9ab3b004a87865a1a63cb7aa2))
+- Rebuild with the pinned bun 1.4.2 ([544fd3b](https://github.com/xtrm-dev/specialists/commit/544fd3b40db1bd3d560da26c9e261976cfba0ad2))
 
 ## [4.2.0] - 2026-11-11
 
