@@ -233,7 +233,8 @@ describe('control channel — verbs', () => {
     expect(recorded.stopped).toEqual([]);
   });
 
-  // Every literal thrown by `new DispatchRejectedError('…')` under src/activation/, with the
+  // Every literal thrown by `new DispatchRejectedError('…')` or `refusal('…')` under
+  // src/activation/, with the
   // throw sites the seconder demanded be visible and the code the operator should see. The
   // totality test below re-reads the sources: a literal added there and not added here fails
   // this file, and a recorded site whose line no longer names that literal fails too, so the
@@ -242,7 +243,8 @@ describe('control channel — verbs', () => {
     ['unknown_activation', 'not_found', ['native-host.ts:3798', 'native-host.ts:4362', 'native-host.ts:4419']],
     ['not_resumable', 'invalid_state', ['native-host.ts:3805', 'native-host.ts:4422']],
     ['not_steerable', 'invalid_state', ['native-host.ts:4371']],
-    ['workspace_lease_uncertain', 'invalid_state', ['workspace-lease.ts:623']],
+    ['workspace_held_by_another_writer', 'invalid_state', ['workspace-lease.ts:555', 'workspace-lease.ts:586']],
+    ['workspace_lease_uncertain', 'invalid_state', ['workspace-lease.ts:561', 'workspace-lease.ts:623']],
     ['workspace_lease_not_held_by_caller', 'invalid_state', ['workspace-lease.ts:631']],
     ['model_unavailable', 'bad_request', [
       'native-host.ts:2558',
@@ -291,7 +293,10 @@ describe('control channel — verbs', () => {
     for (const entry of readdirSync(activationSrc, { recursive: true }) as string[]) {
       if (!entry.endsWith('.ts')) continue;
       const text = readFileSync(join(activationSrc, entry), 'utf8');
-      for (const match of text.matchAll(/new DispatchRejectedError\(\s*'([^']+)'/g)) {
+      // Both forms count: `refusal()` is workspace-lease.ts's wrapper and its literals are
+      // exactly as real as a constructor call. A constructor-only scan let a live reason
+      // (`workspace_held_by_another_writer`) hide while every table row passed.
+      for (const match of text.matchAll(/(?:new DispatchRejectedError|refusal)\(\s*'([^']+)'/g)) {
         const line = text.slice(0, match.index).split('\n').length;
         const sites = thrown.get(match[1]) ?? [];
         sites.push(`${entry}:${line}`);
@@ -313,7 +318,8 @@ describe('control channel — verbs', () => {
       for (const site of sites) {
         const [file, lineText] = site.split(':');
         const line = readFileSync(join(activationSrc, file), 'utf8').split('\n')[Number(lineText) - 1] ?? '';
-        expect({ site, namesReason: line.includes(`DispatchRejectedError('${reason}'`) }).toEqual({ site, namesReason: true });
+        const namesReason = line.includes(`DispatchRejectedError('${reason}'`) || line.includes(`refusal('${reason}'`);
+        expect({ site, namesReason }).toEqual({ site, namesReason: true });
       }
     }
   });

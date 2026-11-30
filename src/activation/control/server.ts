@@ -242,18 +242,22 @@ function classify(error: unknown): ControlResponse {
   return controlError('internal', message);
 }
 
-// Every reason below is a literal thrown by `new DispatchRejectedError(...)` under
-// src/activation/ — see the throw sites in native-host.ts and workspace-lease.ts.
+// Every reason below is a literal at a throw site under src/activation/ — either a
+// DispatchRejectedError constructor call or a call to refusal(), which is
+// workspace-lease.ts's wrapper around the same error. The guard below scans both forms.
 // Do not guess: a reason that is not thrown anywhere is a mapping that can never fire, and
 // one that is thrown but unmapped reaches the operator as the wrong class of refusal.
 // `dispatchReasonCode` is exported so tests/unit/activation/control-channel.test.ts can read
-// every literal out of the sources and fail when one is missing here; that guard, not this
-// comment, is what keeps the map total when a new reason lands.
+// every literal out of the sources — both throw forms — and fail when one is missing here;
+// that guard, not this comment, is what keeps the map total when a new reason lands. Round 3
+// proved why: a reason thrown through the refusal() wrapper was invisible to a
+// constructor-only scan.
 const DISPATCH_REASON_CODES: Readonly<Record<string, ControlErrorCode>> = {
   unknown_activation: 'not_found', // the request itself is fine; the host does not know the id
   // The host knows the activation, but its current state forbids the verb.
   not_resumable: 'invalid_state', // resume and retry, any non-resumable/non-retryable state
   not_steerable: 'invalid_state',
+  workspace_held_by_another_writer: 'invalid_state', // acquire lost the lease race or found a holder
   workspace_lease_uncertain: 'invalid_state',
   workspace_lease_not_held_by_caller: 'invalid_state',
   // The request names something the host cannot serve.
