@@ -21750,7 +21750,7 @@ function contractToMarkdown(contract) {
 }
 
 // src/activation/native-host.ts
-import { existsSync as existsSync22 } from "node:fs";
+import { existsSync as existsSync21 } from "node:fs";
 
 // src/activation/activation-bash-env.ts
 import { delimiter as platformPathDelimiter } from "node:path";
@@ -23921,7 +23921,7 @@ function createAskTools(sdk, ctx) {
 }
 
 // src/activation/control/server.ts
-import { chmodSync as chmodSync2, existsSync as existsSync20, mkdirSync as mkdirSync8, readdirSync as readdirSync5, readFileSync as readFileSync13, unlinkSync as unlinkSync3, writeFileSync as writeFileSync6 } from "node:fs";
+import { chmodSync as chmodSync2, mkdirSync as mkdirSync8, readdirSync as readdirSync5, readFileSync as readFileSync13, unlinkSync as unlinkSync3, writeFileSync as writeFileSync6 } from "node:fs";
 import { createServer as createServer2 } from "node:net";
 import { homedir as homedir10 } from "node:os";
 import { join as join19 } from "node:path";
@@ -23987,7 +23987,7 @@ function reapStaleControlFiles(dir) {
         const recorded = JSON.parse(readFileSync13(meta, "utf8"));
         matches = recorded.proc_start === procStartOf(pid);
       } catch {
-        matches = existsSync20(socket) && startedThisProcess(pid);
+        matches = true;
       }
     }
     if (matches)
@@ -24000,9 +24000,6 @@ function reapStaleControlFiles(dir) {
     }
   }
   return removed;
-}
-function startedThisProcess(pid) {
-  return pid === process.pid || procStartOf(pid) === 0;
 }
 function projectActivation(snapshot) {
   return {
@@ -24039,6 +24036,14 @@ function projectAsk(ask) {
     asked_at: ask.askedAt,
     body: ask.message.body
   };
+}
+function toControlRequest(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return null;
+  const { v, op } = value;
+  if (typeof v !== "number" || typeof op !== "string" || op.length === 0)
+    return null;
+  return value;
 }
 function classify(error) {
   const message = error instanceof Error ? error.message : String(error);
@@ -24134,7 +24139,7 @@ async function handleControlRequest(target, request) {
       }
     }
     default:
-      return controlError("unknown_op", `unknown op ${String(op)}`);
+      return controlError("bad_request", `unknown op ${String(op)}`);
   }
 }
 function readRequest(socket) {
@@ -24206,7 +24211,11 @@ async function startControlServer(options) {
     (async () => {
       let request;
       try {
-        request = await readRequest(socket);
+        const parsed = toControlRequest(await readRequest(socket));
+        if (!parsed) {
+          throw Object.assign(new Error("request must carry a numeric v and a string op"), { code: "bad_request" });
+        }
+        request = parsed;
       } catch (error) {
         const code = error.code === "bad_request" ? "bad_request" : "internal";
         socket.end(JSON.stringify(controlError(code, error instanceof Error ? error.message : String(error))) + `
@@ -24250,7 +24259,7 @@ async function startControlServer(options) {
 }
 
 // src/activation/pi-sdk.ts
-import { existsSync as existsSync21 } from "node:fs";
+import { existsSync as existsSync20 } from "node:fs";
 import { join as join20 } from "node:path";
 import { pathToFileURL as pathToFileURL2 } from "node:url";
 var PI_SDK_PACKAGE = "@earendil-works/pi-coding-agent";
@@ -24279,7 +24288,7 @@ ${attempted.map((p) => `  • ${p}`).join(`
 }
 var cached5;
 function piSdkCandidates(deps = {}) {
-  const exists = deps.exists ?? existsSync21;
+  const exists = deps.exists ?? existsSync20;
   const candidates = [PI_SDK_PACKAGE];
   for (const root of resolveGlobalNodeModulesDirs(deps)) {
     const entry = join20(root, PI_SDK_PACKAGE, "dist", "index.js");
@@ -25527,7 +25536,7 @@ function isNonLocalExtensionSource(source) {
 }
 var defaultExtensionSourceResolutionEnv = {
   globalNodeModulesDirs: resolveGlobalNodeModulesDirs,
-  manifestExists: (packagePath) => existsSync22(join22(packagePath, "package.json")),
+  manifestExists: (packagePath) => existsSync21(join22(packagePath, "package.json")),
   piAgentDir: () => {
     return;
   }
@@ -26700,7 +26709,7 @@ class NativeActivationHost {
     if (this.workItemsDefault)
       return this.workItemsDefault;
     const selection = await selectWorkItemStore();
-    if (selection.kind === "local" && !existsSync22(selection.dbPath)) {
+    if (selection.kind === "local" && !existsSync21(selection.dbPath)) {
       throw new Error(`no Substrate work store at ${selection.dbPath} (set SUBSTRATE_DB (or the legacy XTRM_STATE_DB) or initialize it via xt init / sb)`);
     }
     this.workItemsDefault = await openWorkItemBoundary(selection.kind === "local" ? { dbPath: selection.dbPath } : {});
@@ -27544,7 +27553,12 @@ class NativeActivationHost {
       ...options.dir ? { dir: options.dir } : {},
       env: this.env,
       now: this.now
-    }).catch(() => null);
+    }).catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      process.stderr.write(`specialists: control channel unavailable (${message}); operator stop/resume/retry/reply will not reach this host
+`);
+      return null;
+    });
     const handle = await this.controlServer;
     return handle?.meta ?? null;
   }
@@ -27860,7 +27874,7 @@ var AGENT_ROLES = {
 };
 
 // src/tools/specialist/activation.tool.ts
-import { existsSync as existsSync23 } from "node:fs";
+import { existsSync as existsSync22 } from "node:fs";
 import { fileURLToPath as fileURLToPath6 } from "node:url";
 
 // src/activation/build-identity.ts
@@ -28267,7 +28281,7 @@ function toActivationResultView(result) {
 var DIST_LIB_PATH = (() => {
   for (const candidate of ["./lib.js", "../../../dist/lib.js"]) {
     const path = fileURLToPath6(new URL(candidate, import.meta.url));
-    if (existsSync23(path))
+    if (existsSync22(path))
       return path;
   }
   return fileURLToPath6(new URL("../../../dist/lib.js", import.meta.url));
@@ -29710,7 +29724,7 @@ async function verifyExactLineCitation(evidence, claim) {
 import { resolve as resolve12 } from "node:path";
 
 // src/activation/workspace-reconcile.ts
-import { appendFileSync as appendFileSync3, existsSync as existsSync24, mkdirSync as mkdirSync10, readdirSync as readdirSync7, readFileSync as readFileSync16, unlinkSync as unlinkSync5 } from "node:fs";
+import { appendFileSync as appendFileSync3, existsSync as existsSync23, mkdirSync as mkdirSync10, readdirSync as readdirSync7, readFileSync as readFileSync16, unlinkSync as unlinkSync5 } from "node:fs";
 import { userInfo } from "node:os";
 import { join as join23 } from "node:path";
 var PERMITTED = {
@@ -29794,7 +29808,7 @@ function appendRecord(workspace, record) {
 `, { mode: 384 });
 }
 function readLogAt(path) {
-  if (!existsSync24(path))
+  if (!existsSync23(path))
     return [];
   const out = [];
   for (const line of readFileSync16(path, "utf-8").split(`
@@ -29842,7 +29856,7 @@ function leaseScopeFor(cwd) {
 }
 function projectUncertainWorkspaces(scope, probe = procLeaseProbe()) {
   const dir = leaseDir(scope);
-  if (!existsSync24(dir))
+  if (!existsSync23(dir))
     return [];
   const out = [];
   for (const entry of readdirSync7(dir)) {

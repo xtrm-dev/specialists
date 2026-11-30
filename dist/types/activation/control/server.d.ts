@@ -20,9 +20,8 @@
  *     so the server serializes them and refuses nothing on that account — it queues.
  */
 import type { ActivationId, ActivationSnapshot } from '../types.js';
-import type { MessageId } from '../interaction.js';
+import type { MessageId, PendingAsk } from '../interaction.js';
 import type { ActivationStopOutcome } from '../native-host.js';
-import type { PendingAsk } from '../interaction.js';
 import { type ControlHostMeta, type ControlRequest, type ControlResponse } from './protocol.js';
 /**
  * The host operations the channel exposes. Narrow on purpose: the socket must not become a

@@ -53,7 +53,7 @@ export interface ControlRequest {
  * Why a control call was refused. Codes are part of the contract: the viewer maps them to
  * HTTP status codes and the CLI maps them to exit codes, and neither may invent a new one.
  */
-export type ControlErrorCode = 'bad_request' | 'unknown_op' | 'unsupported_version' | 'not_found' | 'invalid_state' | 'busy' | 'internal';
+export type ControlErrorCode = 'bad_request' | 'unsupported_version' | 'not_found' | 'invalid_state' | 'internal';
 export interface ControlError {
     code: ControlErrorCode;
     message: string;
