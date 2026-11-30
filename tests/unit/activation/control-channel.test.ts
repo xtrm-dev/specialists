@@ -239,6 +239,12 @@ describe('control channel — verbs', () => {
   // totality test below re-reads the sources: a literal added there and not added here fails
   // this file, and a recorded site whose line no longer names that literal fails too, so the
   // justification cannot rot into a guess one round later.
+  // This guard is a heuristic over source text. Its three known blind spots, kept here
+  // because the next reader reads this file: (1) dynamic rethrows — the constructor calls
+  // at src/activation/native-host.ts:1473 and :2042 carry a variable, not a literal;
+  // (2) reasons constructed outside src/activation/; (3) a future wrapper that does not use
+  // the word `refusal`. The durable fix is to type the reason as DispatchRefusalReason and
+  // key the map by it (SPECIALISTS-4536); until then this scan is the drift alarm.
   const DISPATCH_REFUSALS: Array<[reason: string, code: string, sites: string[]]> = [
     ['unknown_activation', 'not_found', ['native-host.ts:3798', 'native-host.ts:4362', 'native-host.ts:4419']],
     ['not_resumable', 'invalid_state', ['native-host.ts:3805', 'native-host.ts:4422']],
