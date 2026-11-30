@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bound and sanitize the dispatcher values, async lookup (SPECIALISTS-4510) (#589) ([c17901a](https://github.com/xtrm-dev/specialists/commit/c17901a91e9222f12daf60740478c6639dfbee49))
 - Keep a live host addressable and honour the contract ([a4c2a36](https://github.com/xtrm-dev/specialists/commit/a4c2a36c29c80077ec42ea6464f01832e56ac1cf))
 - Answer every verb, and read the host's state refusal ([77aa1c3](https://github.com/xtrm-dev/specialists/commit/77aa1c3651fa6b453d894ff7ee37dce54c7e42de))
+- Classify only the dispatch reasons the host actually throws ([1206c6a](https://github.com/xtrm-dev/specialists/commit/1206c6ab963129604d6e83ed8632bde1d14d6016))
 
 ### Project maintenance
 - Make the NODE_ENV assertion prove the override (SPECIALISTS-4429) (#543) ([21be15b](https://github.com/xtrm-dev/specialists/commit/21be15b78a1e6eda9640dea37c350832012b1781))
@@ -66,6 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rebuild with the pinned bun 1.4.2 ([544fd3b](https://github.com/xtrm-dev/specialists/commit/544fd3b40db1bd3d560da26c9e261976cfba0ad2))
 - Assert the reap guard on both halves ([87227b5](https://github.com/xtrm-dev/specialists/commit/87227b58ff7b3748382a21b86693e325c0a9f699))
 - Rebuild with the pinned bun 1.4.2 ([94d4ebf](https://github.com/xtrm-dev/specialists/commit/94d4ebf54dc643537e9a66219cbe12fd4ae222a7))
+- Rebuild with the pinned bun 1.4.2 ([c350335](https://github.com/xtrm-dev/specialists/commit/c35033531d47f80e3dab25a1a9fa0e2933173f22))
 
 ## [4.2.0] - 2026-11-11
 
