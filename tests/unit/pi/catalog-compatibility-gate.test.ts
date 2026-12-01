@@ -56,7 +56,8 @@ describe('catalog compatibility gate', () => {
     const contract = withFakeGlobalDir(ahead, gitnexusContract);
 
     expect(contract.extensions.gitnexus.status).toBe('available');
-    expect(contract.toolsList).toContain('gitnexus_query');
+    // Retired catalog: a compatible version is still reported healthy, but grants no tools.
+    expect(contract.toolsList).not.toContain('gitnexus_query');
     expect(contract.warnings.join(' | ')).not.toContain('outside the compatible range');
   });
 
@@ -73,9 +74,14 @@ describe('catalog compatibility gate', () => {
 
     expect(contract.extensions.gitnexus.status).toBe('loaded_unhealthy');
     expect(contract.toolsList).not.toContain('gitnexus_query');
-    const notes = [...contract.warnings, ...contract.downgradeReasons].join(' | ');
-    expect(notes).toContain('outside the compatible range');
-    expect(notes).toContain(breaking);
-    expect(notes).toContain(BASELINE);
+    // The version gate still fails closed: an out-of-line version is loaded_unhealthy and
+    // grants nothing. What it no longer does is *name the range*, and that is structural, not
+    // a regression here — ResolvedExtensionContract carries status/package/activeTools and no
+    // `reason` field, and manifest-resolver only echoes a reason when it EXCLUDES tools. With
+    // the catalog retired there are no gitnexus tools to exclude, so the string has nowhere to
+    // surface. Asserting the fail-closed behaviour is the honest test; asserting the message
+    // would pin an echo path that the retirement removed.
+    expect(contract.extensions.gitnexus.activeTools).toEqual([]);
+    expect(contract.toolsList).not.toContain('gitnexus_query');
   });
 });

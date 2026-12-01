@@ -65,7 +65,7 @@ This is the most common authoring mistake, and it fails quietly. A Specialist se
 built from three sets and nothing else:
 
 1. the **curated set** the runtime always loads — `quality-gates`, `python-kernel`,
-   `caveman`, the gitnexus package when the tool contract resolves it, the built-in
+   `caveman`, the built-in
    `codemode` when the tier grants it, and the permission guard for `READ_ONLY`;
 2. whatever the definition **declares** in `execution.extensions`;
 3. built-in tools granted by the tier.
@@ -89,15 +89,12 @@ of thing:
 
 ```json
 "extensions": {
-  "gitnexus": false,
   "/path/to/core/packages/pi-extensions/extensions/background": true,
   "npm:pi-ast-grep": true,
   "git:github.com/owner/repo": true
 }
 ```
 
-- `gitnexus` is a toggle: `false` removes the gitnexus package (and restores the native
-  tools its catalog would otherwise deny).
 - A local path is used as-is. Absolute paths are the honest choice for a checkout that is
   not installed; they do not survive a different machine.
 - `npm:<pkg>` resolves from the global modules roots, `git:<host>/<path>` from the pi git
