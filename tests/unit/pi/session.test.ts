@@ -833,7 +833,9 @@ describe('PiAgentSession', () => {
 
       const resolvedTools = getToolsArg(mockSpawn.mock.calls[0][1] as string[]);
       expect(resolvedTools).toBeDefined();
-      expect(resolvedTools).toContain('gitnexus_query');
+      // GitNexus MCP retired 2026-12-01: the catalog grants nothing, so a healthy
+      // extension contributes no tools even though the package is installed.
+      expect(resolvedTools).not.toContain('gitnexus_query');
       expect(resolvedTools).toContain('bash');
       expect(resolvedTools).not.toMatch(/serena/i);
       const resolvedToolNames = resolvedTools.split(',');
@@ -844,7 +846,7 @@ describe('PiAgentSession', () => {
     });
   });
 
-  it('emits resolved --tools before injecting healthy GitNexus extension', async () => {
+  it('emits resolved --tools before injecting the (installed, now tool-less) GitNexus extension', async () => {
     await withGitnexusInstall(GITNEXUS_CATALOG_VERSION, async npmGlobalDir => {
       const session = await PiAgentSession.create({ model: 'gemini', permissionLevel: 'LOW' });
       await session.start();
@@ -854,7 +856,11 @@ describe('PiAgentSession', () => {
       const extensionIndex = args.indexOf(join(npmGlobalDir, 'pi-gitnexus'));
       expect(toolsIndex).toBeGreaterThan(-1);
       expect(extensionIndex).toBeGreaterThan(toolsIndex);
-      expect(getToolsArg(args)?.split(',')).toEqual(expect.arrayContaining(['read', 'bash', 'gitnexus_query']));
+      // The catalog grants no gitnexus tools since the 2026-12-01 retirement; the package
+      // path is still injected (the extension may register its own tools) but --tools no
+      // longer names any.
+      expect(getToolsArg(args)?.split(',')).toEqual(expect.arrayContaining(['read', 'bash']));
+      expect(getToolsArg(args)).not.toContain('gitnexus_');
     });
   });
 
@@ -901,7 +907,10 @@ describe('PiAgentSession', () => {
   it('resolveRuntimeToolContract reports healthy extension state and exact --tools contract', async () => {
     await withGitnexusInstall(GITNEXUS_CATALOG_VERSION, async () => {
       const contract = resolveRuntimeToolContract({ level: 'READ_ONLY' });
-      expect(contract?.toolsFlag.split(',')).toEqual(expect.arrayContaining(['read', 'gitnexus_query', 'gitnexus_context']));
+      // Extension state is still reported (the package is installed and healthy) but the
+      // retired catalog contributes no tools.
+      expect(contract?.toolsFlag.split(',')).not.toContain('gitnexus_query');
+      expect(contract?.toolsFlag.split(',')).not.toContain('gitnexus_context');
       expect(contract?.toolsFlag.split(',')).not.toContain('grep');
       expect(contract?.extensions.gitnexus?.status).toBe('available');
     });
@@ -1085,7 +1094,7 @@ describe('PiAgentSession', () => {
     });
   });
 
-  it('resolver LOW path keeps native read + GitNexus parity without Serena tools', async () => {
+  it('resolver LOW path keeps native read and grants no retired GitNexus tools, no Serena', async () => {
     await withGitnexusInstall(GITNEXUS_CATALOG_VERSION, async () => {
       const session = await PiAgentSession.create({ model: 'gemini', permissionLevel: 'LOW' });
       await session.start();
@@ -1098,7 +1107,9 @@ describe('PiAgentSession', () => {
       expect(tools).not.toContain('grep');
       expect(tools).not.toContain('find');
       expect(tools).not.toContain('ls');
-      expect(tools).toEqual(expect.arrayContaining(['gitnexus_query', 'gitnexus_context', 'gitnexus_impact']));
+      // Retired catalog: no gitnexus tools resolve even with the package installed.
+      expect(tools).not.toContain('gitnexus_query');
+      expect(tools).not.toContain('gitnexus_impact');
       for (const tool of tools) {
         expect(tool).not.toMatch(/serena/i);
       }
@@ -1128,7 +1139,8 @@ describe('PiAgentSession', () => {
       const toolsIdx = args.indexOf('--tools');
       expect(toolsIdx).toBeGreaterThan(-1);
       const tools = args[toolsIdx + 1].split(',');
-      expect(tools).toContain('gitnexus_query');
+      // Retired catalog: the extension grants nothing, so only native tools remain.
+      expect(tools).not.toContain('gitnexus_query');
       expect(tools).toContain('read');
       expect(tools).not.toContain('grep');
       expect(tools).not.toContain('find');
@@ -1138,7 +1150,7 @@ describe('PiAgentSession', () => {
     });
   });
 
-  it("mapPermissionToTools('HIGH') includes built-in write, native read, and GitNexus mutating tools, no Serena", async () => {
+  it("mapPermissionToTools('HIGH') includes built-in write and native read, with no retired GitNexus tools and no Serena", async () => {
     await withGitnexusInstall(GITNEXUS_CATALOG_VERSION, async () => {
       const session = await PiAgentSession.create({ model: 'gemini', permissionLevel: 'HIGH' });
       await session.start();
@@ -1151,7 +1163,10 @@ describe('PiAgentSession', () => {
       expect(tools).not.toContain('grep');
       expect(tools).not.toContain('find');
       expect(tools).not.toContain('ls');
-      expect(tools).toEqual(expect.arrayContaining(['gitnexus_query', 'gitnexus_rename', 'gitnexus_cypher']));
+      // Retired catalog: no gitnexus tool of any tier resolves, mutating or not.
+      for (const retired of ['gitnexus_query', 'gitnexus_rename', 'gitnexus_cypher']) {
+        expect(tools).not.toContain(retired);
+      }
       for (const tool of tools) {
         expect(tool).not.toMatch(/serena/i);
       }

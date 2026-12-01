@@ -162,7 +162,7 @@ discoverable through this root without extra triggers, keeping the catalog small
 - Generic Issue/contract authoring -> `/planning` and `/using-xtrm`.
 - Session cold-start, context-pressure handoff, resume -> `/using-xtrm` (Continuity).
 - Native peer/subagent communication -> `/multiplexing`.
-- Generic code exploration strategy -> `/gitnexus`.
+- Generic code exploration strategy -> ast-grep first, then `codegraph` for blast radius / flows.
 - Future ChainRun semantics that are not released yet -> current XTRM runtime canon.
 
 The boundary is intentional: one system doctrine, one contract doctrine, and one
