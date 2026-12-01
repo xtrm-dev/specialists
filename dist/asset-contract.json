@@ -44,7 +44,7 @@
     },
     {
       "path": "config/skills/using-specialists/references/specialist-definitions.md",
-      "sha256": "e8656980a7a35f6173d25dc2a109e4a03a1fe2cafc57ed6ff94d23e41c076755"
+      "sha256": "860a8ce70d56be1875eb41b9257299e5bface6acc3d51e961b2f2b509490d3de"
     },
     {
       "path": "config/skills/using-specialists/scripts/specialist-definitions/audit-spec-uniformity.mjs",
@@ -64,7 +64,7 @@
     },
     {
       "path": "config/skills/using-specialists/SKILL.md",
-      "sha256": "9a31ab0d833d2ec459b7dd5866ed11be3d2de55cce8b581657c494b1347811bf"
+      "sha256": "74e8ef13756555cd4eb976d008f789d1368dea080b3d1ba785aebd8cb1c46091"
     }
   ],
   "shipped_specialists": [
@@ -155,6 +155,9 @@
       "path": "config/mandatory-rules/changelog-keeper-scope.md"
     },
     {
+      "path": "config/mandatory-rules/code-graph-impact.md"
+    },
+    {
       "path": "config/mandatory-rules/code-quality-defaults.md"
     },
     {
@@ -174,9 +177,6 @@
     },
     {
       "path": "config/mandatory-rules/git-workflow-safe.md"
-    },
-    {
-      "path": "config/mandatory-rules/gitnexus-required.md"
     },
     {
       "path": "config/mandatory-rules/index.json"
@@ -215,7 +215,7 @@
       "path": "config/mandatory-rules/service-knowledge-diff-scan-mandatory.md"
     },
     {
-      "path": "config/mandatory-rules/service-knowledge-gitnexus-triage.md"
+      "path": "config/mandatory-rules/service-knowledge-graph-triage.md"
     },
     {
       "path": "config/mandatory-rules/sync-docs-scope-discipline.md"
