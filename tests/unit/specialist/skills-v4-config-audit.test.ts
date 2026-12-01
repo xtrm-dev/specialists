@@ -57,9 +57,9 @@ describe('skills-v4 default specialist wiring', () => {
     expect(readSpec('chain-coordinator').specialist.skills.paths).toEqual(['using-specialists', 'codemode']);
     expect(readSpec('node-coordinator').specialist.skills.paths).toEqual(['using-specialists', 'codemode']);
     expect(readSpec('specialists-creator').specialist.skills.paths).toEqual(['using-specialists', 'codemode']);
-    expect(readSpec('debugger').specialist.skills.paths).toEqual(['engineering-quality', 'gitnexus', 'codemode']);
-    expect(readSpec('explorer').specialist.skills.paths).toEqual(['gitnexus', 'codemode']);
-    expect(readSpec('seconder').specialist.skills.paths).toEqual(['engineering-quality', 'gitnexus', 'codemode', 'open-code-review']);
+    expect(readSpec('debugger').specialist.skills.paths).toEqual(['engineering-quality', 'codemode']);
+    expect(readSpec('explorer').specialist.skills.paths).toEqual(['codemode']);
+    expect(readSpec('seconder').specialist.skills.paths).toEqual(['engineering-quality', 'codemode', 'open-code-review']);
     expect(readSpec('test-engineer').specialist.skills.paths).toEqual(['planning', 'engineering-quality', 'codemode']);
     expect(readSpec('researcher').specialist.skills.paths).toEqual(['~/.xtrm/skills/optional/research-methods/research/SKILL.md', 'codemode']);
     expect(readSpec('security-auditor').specialist.skills.paths).toEqual([
@@ -68,8 +68,8 @@ describe('skills-v4 default specialist wiring', () => {
       'codemode',
     ]);
     expect(readSpec('sync-docs').specialist.skills.paths).toEqual(['~/.xtrm/skills/optional/xtrm-maintenance/sync-docs/', 'codemode']);
-    expect(readSpec('service-knowledge-sync').specialist.skills.paths).toEqual(['service-knowledge', 'gitnexus', 'codemode']);
-    expect(readSpec('reviewer').specialist.skills.paths).toEqual(['engineering-quality', 'gitnexus', 'codemode', 'open-code-review']);
+    expect(readSpec('service-knowledge-sync').specialist.skills.paths).toEqual(['service-knowledge', 'codemode']);
+    expect(readSpec('reviewer').specialist.skills.paths).toEqual(['engineering-quality', 'codemode', 'open-code-review']);
     expect(readSpec('xt-merge').specialist.skills.paths).toEqual(['codemode']);
   });
 

@@ -135,7 +135,9 @@ describe('manifest resolver', () => {
     expect(resolved.toolsList).not.toContain('gitnexus_query');
     expect(resolved.deniedNatives).toEqual([]);
     expect(resolved.downgradeReasons).toEqual([]);
-    expect(resolved.warnings).toContain('gitnexus tools excluded by extension state: loaded_unhealthy');
+    // GitNexus MCP retired 2026-12-01: the catalog grants no gitnexus tools, so there is
+    // nothing for extension state to exclude and the warning is correctly absent.
+    expect(resolved.warnings.filter(w => w.includes('gitnexus tools excluded'))).toEqual([]);
   });
 
   it('hard deny strips natives only when replacement extensions are healthy', async () => {
@@ -258,8 +260,9 @@ describe('manifest resolver', () => {
 
       for (const tool of expectations[name].native) expect(resolved.toolsList).toContain(tool);
       for (const tool of expectations[name].denied) expect(resolved.toolsList).not.toContain(tool);
-      if (expectations[name].hasGitnexus) expect(resolved.toolsList).toContain('gitnexus_query');
-      else expect(resolved.toolsList).not.toContain('gitnexus_query');
+      // GitNexus MCP retired 2026-12-01: the catalog grants no tools, so no specialist can
+      // resolve `gitnexus_query` regardless of extension state. Keep asserting the absence.
+      expect(resolved.toolsList).not.toContain('gitnexus_query');
     }
   });
 
@@ -290,7 +293,8 @@ describe('manifest resolver', () => {
     });
 
     expect(resolved.warnings.some(w => w.includes('specialist exclusions'))).toBe(true);
-    expect(resolved.warnings.some(w => w.includes('gitnexus tools excluded by extension state'))).toBe(true);
+    // No gitnexus tools are granted any more, so extension state has nothing to exclude.
+    expect(resolved.warnings.some(w => w.includes('gitnexus tools excluded by extension state'))).toBe(false);
     expect(resolved.attribution.some(entry => entry.layer === 'specialist_exclusion')).toBe(true);
     // GitNexus disabled: no gitnexus tools, hard deny degrades, natives restored.
     expect(resolved.tools).not.toContain('gitnexus_query');

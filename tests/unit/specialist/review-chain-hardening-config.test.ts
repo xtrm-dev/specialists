@@ -108,7 +108,7 @@ describe('review-chain hardening specialist configs', () => {
     const expectedChecklist = `## Release Checklist
 - [ ] reviewer PASS: yes|no
 - [ ] obligations cleared: yes|no|N/A
-- [ ] gitnexus_detect_changes ran: yes|no
+- [ ] scope check ran (\`codegraph affected <files>\` or \`git diff --stat\`): yes|no
 - [ ] security-auditor ran: yes|no|not-required (reason)
 - [ ] seconder ran: yes|no|not-required (reason)
 - [ ] seconder ran: yes|no|not-required (reason)

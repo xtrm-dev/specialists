@@ -12,11 +12,15 @@ const EXPECTED_NATIVE = {
   HIGH: ['read', 'grep', 'find', 'ls', 'bash', 'edit', 'write', 'codemode'],
 };
 
+// GitNexus MCP retired 2026-12-01: the CLI remains, the MCP tools do not. The catalog entry
+// stays as a tombstone so historical configs keep parsing, but it grants nothing. Empty tiers
+// are also what stops the native grep/find/ls hard-deny from activating (manifest-resolver
+// only enforces it while the extension is enabled and healthy).
 const EXPECTED_GITNEXUS = {
-  READ_ONLY: ['gitnexus_list_repos', 'gitnexus_query', 'gitnexus_context', 'gitnexus_impact', 'gitnexus_detect_changes'],
-  LOW: ['gitnexus_list_repos', 'gitnexus_query', 'gitnexus_context', 'gitnexus_impact', 'gitnexus_detect_changes'],
-  MEDIUM: ['gitnexus_list_repos', 'gitnexus_query', 'gitnexus_context', 'gitnexus_impact', 'gitnexus_detect_changes', 'gitnexus_rename', 'gitnexus_cypher'],
-  HIGH: ['gitnexus_list_repos', 'gitnexus_query', 'gitnexus_context', 'gitnexus_impact', 'gitnexus_detect_changes', 'gitnexus_rename', 'gitnexus_cypher'],
+  READ_ONLY: [],
+  LOW: [],
+  MEDIUM: [],
+  HIGH: [],
 };
 
 function readCatalog(path: string) {
@@ -50,11 +54,13 @@ describe('tool catalog foundation', () => {
     expect(gitnexus?.package).toBe('pi-gitnexus');
     // The pin is a compatibility BASELINE, not a fixture value (SPECIALISTS-42). Asserting the
     // literal '0.6.1' here is what locked in a pin that three releases outgrew, and asserting
-    // '0.6.4' would do the same to the next stale value. So this asserts the shape and the
-    // content the entry is responsible for, not the number: a parseable version, and the tool
-    // surface the READ_ONLY tier claims to provide.
+    // '0.6.4' would do the same to the next stale value. So this asserts the shape, not the
+    // number.
     expect(gitnexus?.version).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(gitnexus?.source_tiers?.READ_ONLY).toContain('gitnexus_query');
+    // Retired MCP: the entry must grant nothing. A non-empty tier here would re-add MCP tools
+    // that no longer resolve, and would re-arm the native grep/find/ls hard-deny.
     expect(gitnexus?.source_tiers).toEqual(EXPECTED_GITNEXUS);
+    const allClaimed = Object.values(gitnexus?.source_tiers ?? {}).flat();
+    expect(allClaimed.filter(t => t.startsWith('gitnexus_'))).toEqual([]);
   });
 });

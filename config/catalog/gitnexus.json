@@ -4,37 +4,10 @@
   "version": "0.6.4",
   "precedence": 1,
   "source_tiers": {
-    "READ_ONLY": [
-      "gitnexus_list_repos",
-      "gitnexus_query",
-      "gitnexus_context",
-      "gitnexus_impact",
-      "gitnexus_detect_changes"
-    ],
-    "LOW": [
-      "gitnexus_list_repos",
-      "gitnexus_query",
-      "gitnexus_context",
-      "gitnexus_impact",
-      "gitnexus_detect_changes"
-    ],
-    "MEDIUM": [
-      "gitnexus_list_repos",
-      "gitnexus_query",
-      "gitnexus_context",
-      "gitnexus_impact",
-      "gitnexus_detect_changes",
-      "gitnexus_rename",
-      "gitnexus_cypher"
-    ],
-    "HIGH": [
-      "gitnexus_list_repos",
-      "gitnexus_query",
-      "gitnexus_context",
-      "gitnexus_impact",
-      "gitnexus_detect_changes",
-      "gitnexus_rename",
-      "gitnexus_cypher"
-    ]
-  }
+    "READ_ONLY": [],
+    "LOW": [],
+    "MEDIUM": [],
+    "HIGH": []
+  },
+  "_retired": "GitNexus MCP retired 2026-12-01: only the CLI remains. tiers are empty so the hard-deny of native grep/find/ls cannot activate; use ast-grep (default) and `gitnexus <cmd>` via Bash (blast radius, cross-language, flows)."
 }
