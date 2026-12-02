@@ -33,9 +33,9 @@ export const PANE_ID = 'specialists-fleet'
 export const PURPOSE_ROW_MAX = 60
 
 const SPINNER_FRAMES = ['◐', '◓', '◑', '◒']
-/** Attention yellow: the terminal theme's warning key, shared with the error
- *  lines and the specialists-ui WAITING_COLOR — no hard-coded hex. */
-const ATTENTION = 'yellow'
+/** Attention: the theme's `warning` key, so each surface (terminal, desktop, VS Code)
+ *  draws it in its own warning colour; shared with the error lines, no hard-coded hex. */
+const ATTENTION = 'warning'
 
 export type Activation = {
   activation_id: string
@@ -819,8 +819,9 @@ export function register(on: On) {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    // The band is raised on the terminal only; narrowing here also types `Input`.
-    if (e.surface !== 'terminal') return next(e)
+    // The terminal, desktop and VS Code tables all carry `Input`; the mobile app draws
+    // none, so it keeps the pane and /specialists status (SPECIALISTS-4538).
+    if (e.surface === 'mobile') return next(e)
     if (!s.visible || e.props.hasSurvey || (s.fleet.activations.length === 0 && !s.error)) return next(e)
 
     const { Box, Text, Button, Input } = await $.ui.resolve(e)

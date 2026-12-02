@@ -901,6 +901,35 @@ describe('fleet snapshots (SPECIALISTS-4346)', () => {
     await ui.redraw()
     const colors = new Set(textNodes(await ui.drawn()).map(n => n.color).filter(v => typeof v === 'string'))
     expect([...colors].some(c => c.startsWith('#')), `H7 refuted: no hard-coded hex reaches the tree, saw [${[...colors]}]`).toBe(false)
-    expect(colors.has('yellow'), 'the ask line uses the theme attention key').toBe(true)
+    expect(colors.has('warning'), 'the ask line uses the theme attention key').toBe(true)
+  })
+
+  test('the band draws on the desktop and VS Code with the same rows and controls (SPECIALISTS-4538)', async ($, on) => {
+    const clock = mock.clock(on)
+    server(on, () => json({ activations: [RUNNING, BLOCKED], pending_asks: [ASK] }))
+    await $.session.start({ ...SESSION, surface: 'desktop' })
+    await clock.settle()
+    const terminal = textOf(await $.ui.render(BAND))
+    for (const surface of ['desktop', 'vscode'] as const) {
+      const drawn = textOf(await $.ui.render({ ...BAND, surface }))
+      expect(drawn, `${surface} draws the band`).toContain('specialists 1 running')
+      expect(drawn, `${surface} draws the open control`).toContain('open')
+      expect(drawn, `${surface} carries the terminal's rows`).toBe(terminal)
+    }
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop', plugin: 'specialists' })
+    await ui.press({ key: `row:${BLOCKED.activation_id}` })
+    await ui.redraw()
+    const nodes = textNodes(await ui.drawn())
+    const colors = new Set(nodes.map(n => n.color).filter(v => typeof v === 'string'))
+    expect([...colors].every(c => c === 'warning'), `desktop uses theme keys only, saw [${[...colors]}]`).toBe(true)
+    expect(textOf(await ui.drawn())).toContain('Which base branch?')
+  })
+
+  test('the mobile app keeps the engine band', async ($, on) => {
+    const clock = mock.clock(on)
+    server(on, () => json({ activations: [RUNNING], pending_asks: [] }))
+    await $.session.start(SESSION)
+    await clock.settle()
+    expect(textOf(await $.ui.render({ ...BAND, surface: 'mobile' }))).toBe('engine band')
   })
 })
