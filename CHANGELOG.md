@@ -9,12 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.2.1] - 2026-12-02
+
 ### Added
 - Select the Claude Code route with an operator allow list (SPECIALISTS-4442) (#554) ([36b89e2](https://github.com/xtrm-dev/specialists/commit/36b89e2464ab48a21486fb85d320b5ac7615f9ed))
 - Guard dist/ reproducibility so a wrong bun cannot ship (SPECIALISTS-4445) (#556) ([0bae6e1](https://github.com/xtrm-dev/specialists/commit/0bae6e14cbe63684620d097911470a79f7af719c))
 - Reconcile XTRM-96 with N3 telemetry and bounded readers (#403) ([82ef77a](https://github.com/xtrm-dev/specialists/commit/82ef77a55ae4e4240ec661d1d450fb3bae9e4109))
 - Offer service-knowledge from xtrm-dev/xtrm (CORE-2714) (#579) ([25e10a4](https://github.com/xtrm-dev/specialists/commit/25e10a43505822af64921d314b1160158dd423d0))
-- One operator socket per activation host (XTRM-1062) ([c835cd3](https://github.com/xtrm-dev/specialists/commit/c835cd385692a5c21ce44db60b0e019a121adeda))
+- Operator control socket per activation host (XTRM-1062) (#592) ([5e680a7](https://github.com/xtrm-dev/specialists/commit/5e680a749e41c252b79ac4ab4f040d22b3278a14))
 
 ### Fixed
 - Harden the release pre-flight (SPECIALISTS-4429) (#541) ([387e9fc](https://github.com/xtrm-dev/specialists/commit/387e9fc55f067c877844ecf950a61c3e96273337))
@@ -39,11 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - One holder for the claim, the check, the bind and the shells (SPECIALISTS-4502) (#588) ([e540ef5](https://github.com/xtrm-dev/specialists/commit/e540ef5c4e5f5a7893eec1254a88b55e794c541d))
 - Xtrm-dev/xtrm is public; drop the private-repository caveat from service-knowledge (#585) ([61f5268](https://github.com/xtrm-dev/specialists/commit/61f52685b55e0a2f98fbe82f45c2a62e2909bdfb))
 - Bound and sanitize the dispatcher values, async lookup (SPECIALISTS-4510) (#589) ([c17901a](https://github.com/xtrm-dev/specialists/commit/c17901a91e9222f12daf60740478c6639dfbee49))
-- Keep a live host addressable and honour the contract ([a4c2a36](https://github.com/xtrm-dev/specialists/commit/a4c2a36c29c80077ec42ea6464f01832e56ac1cf))
-- Answer every verb, and read the host's state refusal ([77aa1c3](https://github.com/xtrm-dev/specialists/commit/77aa1c3651fa6b453d894ff7ee37dce54c7e42de))
-- Classify only the dispatch reasons the host actually throws ([1206c6a](https://github.com/xtrm-dev/specialists/commit/1206c6ab963129604d6e83ed8632bde1d14d6016))
-- Map workspace_held_by_another_writer, scan refusal() literals ([57c71eb](https://github.com/xtrm-dev/specialists/commit/57c71ebbcbd83b6682a92bedf569558cef634939))
-- Key the refusal map by the canonical union so totality is typed ([83dd56a](https://github.com/xtrm-dev/specialists/commit/83dd56af5227ae6cc7db0f3f15ec7f65b01d8b1e))
+- Draw the specialists fleet band on the desktop app (SPECIALISTS-4538) ([4048535](https://github.com/xtrm-dev/specialists/commit/40485352dd061cdc0b88d290cfef206b158d4922))
 
 ### Project maintenance
 - Make the NODE_ENV assertion prove the override (SPECIALISTS-4429) (#543) ([21be15b](https://github.com/xtrm-dev/specialists/commit/21be15b78a1e6eda9640dea37c350832012b1781))
@@ -64,17 +62,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Create every scratch directory through tempDir so the CORE-2612 sweep can see it (SPECIALISTS-4474) (#576) ([7a95f4b](https://github.com/xtrm-dev/specialists/commit/7a95f4b18a5f1e8f18b6a01772825e496ef15b09))
 - Teach the operator allow list, not the removed two-switch route (SPECIALISTS-4447) (#577) ([346eea1](https://github.com/xtrm-dev/specialists/commit/346eea1d6a758e3386fe53b8384d8d83aeb41b01))
 - Bump the actions-all group across 1 directory with 3 updates (#561) ([4eb1e50](https://github.com/xtrm-dev/specialists/commit/4eb1e50cd3b9a5d67b590004e7c24ba84749b132))
-- Register the control-channel scratch dirs through tempDir ([c612fe9](https://github.com/xtrm-dev/specialists/commit/c612fe97d6321d4116c9b08ab791d3c561ac129f))
-- Rebuild with the pinned bun 1.4.2 ([453f81d](https://github.com/xtrm-dev/specialists/commit/453f81d2441ecdd9ab3b004a87865a1a63cb7aa2))
-- Rebuild with the pinned bun 1.4.2 ([544fd3b](https://github.com/xtrm-dev/specialists/commit/544fd3b40db1bd3d560da26c9e261976cfba0ad2))
-- Assert the reap guard on both halves ([87227b5](https://github.com/xtrm-dev/specialists/commit/87227b58ff7b3748382a21b86693e325c0a9f699))
-- Rebuild with the pinned bun 1.4.2 ([94d4ebf](https://github.com/xtrm-dev/specialists/commit/94d4ebf54dc643537e9a66219cbe12fd4ae222a7))
-- Rebuild with the pinned bun 1.4.2 ([c350335](https://github.com/xtrm-dev/specialists/commit/c35033531d47f80e3dab25a1a9fa0e2933173f22))
-- Prove the refusal map covers every thrown reason ([c417101](https://github.com/xtrm-dev/specialists/commit/c4171012968de212d915c655efb3f4d3199f5a1f))
-- Rebuild with the pinned bun 1.4.2 ([3826327](https://github.com/xtrm-dev/specialists/commit/382632772eb87eb2589322de071a4ba72543fae0))
-- Rebuild with the pinned bun 1.4.2 ([8096528](https://github.com/xtrm-dev/specialists/commit/8096528b76363f5acc015aaf717993dd71ffb099))
-- Name the totality scan's blind spots in the test ([6b8f343](https://github.com/xtrm-dev/specialists/commit/6b8f343aac85e2ceeb86c49ac9c241035dd0e788))
-- Rebuild with the pinned bun 1.4.2 ([fac9765](https://github.com/xtrm-dev/specialists/commit/fac97653202c6d4eec5291b8dbd7f45e328c4da1))
 
 ## [4.2.0] - 2026-11-11
 
