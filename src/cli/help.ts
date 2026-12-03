@@ -149,7 +149,7 @@ export async function run(): Promise<void> {
     '  specialists setup --discovery --json',
     '  specialists list',
     '  specialists list-rules                            # rule × specialist matrix',
-    '  specialists list-rules --rule gitnexus-required --show   # print one rule\'s text verbatim',
+    '  specialists list-rules --rule code-graph-impact --show   # print one rule\'s text verbatim',
     '  specialists view explorer --section prompt',
     '  specialists edit executor --preset power',
     '  specialists edit explorer --get specialist.execution.model',

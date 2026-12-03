@@ -13113,8 +13113,8 @@ function printUsage() {
     "",
     "Examples:",
     "  specialists list-rules",
-    "  specialists list-rules --rule gitnexus-required",
-    "  specialists list-rules --rule gitnexus-required --show",
+    "  specialists list-rules --rule code-graph-impact",
+    "  specialists list-rules --rule code-graph-impact --show",
     "  specialists list-rules --specialist reviewer",
     "  specialists list-rules --json | jq .",
     ""
@@ -21094,7 +21094,7 @@ var init_list = __esm(() => {
     "core-session-boundary",
     "git-workflow-safe",
     "bun-native-tooling",
-    "gitnexus-required"
+    "code-graph-impact"
   ]);
   ArgParseError = class ArgParseError extends Error {
     constructor(message) {
@@ -64616,7 +64616,7 @@ async function run45() {
     "  specialists setup --discovery --json",
     "  specialists list",
     "  specialists list-rules                            # rule \xD7 specialist matrix",
-    "  specialists list-rules --rule gitnexus-required --show   # print one rule's text verbatim",
+    "  specialists list-rules --rule code-graph-impact --show   # print one rule's text verbatim",
     "  specialists view explorer --section prompt",
     "  specialists edit executor --preset power",
     "  specialists edit explorer --get specialist.execution.model",
