@@ -44,7 +44,7 @@ const INLINE_RULE_GLOBAL_SET_IDS = new Set([
   'core-session-boundary',
   'git-workflow-safe',
   'bun-native-tooling',
-  'gitnexus-required',
+  'code-graph-impact',
 ]);
 
 interface SpecialistRuntimeStats {
