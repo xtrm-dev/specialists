@@ -107,6 +107,14 @@ let toasts: string[] = []
 const RESULT = { activation_id: RUNNING.activation_id, status: 'completed', resolved_model: 'm1', output: 'line one\nline two\n' }
 const FEED = { activation_id: RUNNING.activation_id, events: ['12:00:01 #4 tool    read a.ts', '12:00:02 #6 text    done'], last_seq: 6, total: 5, truncated: true }
 
+/** The plugin's own tree: an engine that stacks its band under the plugin's
+ *  (Claude Code 2.1.335 and later) wraps both in one column; earlier ones do not. */
+function pluginPart(tree: unknown): unknown {
+  const kids = (tree as { children?: unknown } | null)?.children
+  if (!Array.isArray(kids) || kids.length !== 2) return tree
+  return textOf(kids[1]) === 'engine band' ? kids[0] : tree
+}
+
 function textOf(tree: unknown): string {
   if (typeof tree === 'string' || typeof tree === 'number') return String(tree)
   if (Array.isArray(tree)) return tree.map(textOf).join('')
@@ -581,7 +589,7 @@ describe('fleet snapshots (SPECIALISTS-4346)', () => {
     return snap.replace(/[◐◓◑◒]/g, '◌').replace(/waiting [\dhms]+/g, 'waiting <dur>')
   }
 
-  const snapOf = (tree: unknown): string => normalizeSnapshot(treeSnapshot(tree))
+  const snapOf = (tree: unknown): string => normalizeSnapshot(treeSnapshot(pluginPart(tree)))
 
   /** Every raw string leaf, in order — indentation stays measurable. */
   function stringLeaves(tree: unknown): string[] {
@@ -622,7 +630,7 @@ describe('fleet snapshots (SPECIALISTS-4346)', () => {
   <Box flexDirection="row" paddingLeft=2>
     <Text bold=true>
       "specialists"
-    <Text>
+    <Text wrap="truncate-end">
       " "
       "1 running • ! 1 blocked"
     <Text dimColor=true>
@@ -632,8 +640,12 @@ describe('fleet snapshots (SPECIALISTS-4346)', () => {
     <Box flexDirection="column" paddingLeft=4>
       <Box flexDirection="column" key="band:act:67eff6ec-d2f">
         <Button key="row:act:67eff6ec-d2f" label="▸ ! debugger:67eff6ec XTRM-467 ?model · waiting <dur>" plain=true>
+          <Text wrap="truncate-end">
+            "▸ ! debugger:67eff6ec XTRM-467 ?model · waiting <dur>"
       <Box flexDirection="column" key="band:act:4245711d-4e3">
         <Button key="row:act:4245711d-4e3" label="▾ ◌ executor:4245711d XTRM-464 claude-sonnet-5 medium · 2m14s • 3 turns • 12k" plain=true>
+          <Text wrap="truncate-end">
+            "▾ ◌ executor:4245711d XTRM-464 claude-sonnet-5 medium · 2m14s • 3 turns • 12k"
     <Box flexDirection="column" paddingLeft=6>
       <Text dimColor=true wrap="wrap">
         "act:4245711d-4e3"
@@ -654,7 +666,7 @@ describe('fleet snapshots (SPECIALISTS-4346)', () => {
   <Box flexDirection="row" paddingLeft=2>
     <Text bold=true>
       "specialists"
-    <Text>
+    <Text wrap="truncate-end">
       " "
       "5 running • ! 1 blocked"
     <Text dimColor=true>
@@ -666,7 +678,9 @@ describe('fleet snapshots (SPECIALISTS-4346)', () => {
   <Box flexDirection="column">
     <Box flexDirection="column" paddingLeft=4>
       <Box flexDirection="column" key="band:act:67eff6ec-d2f">
-        <Button key="row:act:67eff6ec-d2f" label="▸ ! debugger:67eff6ec XTRM-467 ?model · waiting <dur>" plain=true>`
+        <Button key="row:act:67eff6ec-d2f" label="▸ ! debugger:67eff6ec XTRM-467 ?model · waiting <dur>" plain=true>
+          <Text wrap="truncate-end">
+            "▸ ! debugger:67eff6ec XTRM-467 ?model · waiting <dur>"`
   const SNAP_PANE_SELECTED = `<Box flexDirection="column">
   <Text bold=true>
     "1 running • ! 1 blocked"
@@ -674,8 +688,12 @@ describe('fleet snapshots (SPECIALISTS-4346)', () => {
     <Box flexDirection="column" paddingLeft=4>
       <Box flexDirection="column" key="pane:act:67eff6ec-d2f">
         <Button key="row:act:67eff6ec-d2f" label="▸ ! debugger:67eff6ec XTRM-467 ?model · waiting <dur>" plain=true>
+          <Text wrap="truncate-end">
+            "▸ ! debugger:67eff6ec XTRM-467 ?model · waiting <dur>"
       <Box flexDirection="column" key="pane:act:4245711d-4e3">
         <Button key="row:act:4245711d-4e3" label="▾ ◌ executor:4245711d XTRM-464 claude-sonnet-5 medium · 2m14s • 3 turns • 12k" plain=true>
+          <Text wrap="truncate-end">
+            "▾ ◌ executor:4245711d XTRM-464 claude-sonnet-5 medium · 2m14s • 3 turns • 12k"
     <Box flexDirection="column" paddingLeft=6>
       <Text dimColor=true wrap="wrap">
         "act:4245711d-4e3"
@@ -901,6 +919,35 @@ describe('fleet snapshots (SPECIALISTS-4346)', () => {
     await ui.redraw()
     const colors = new Set(textNodes(await ui.drawn()).map(n => n.color).filter(v => typeof v === 'string'))
     expect([...colors].some(c => c.startsWith('#')), `H7 refuted: no hard-coded hex reaches the tree, saw [${[...colors]}]`).toBe(false)
-    expect(colors.has('yellow'), 'the ask line uses the theme attention key').toBe(true)
+    expect(colors.has('warning'), 'the ask line uses the theme attention key').toBe(true)
+  })
+
+  test('the band draws on the desktop and VS Code with the same rows and controls (SPECIALISTS-4538)', async ($, on) => {
+    const clock = mock.clock(on)
+    server(on, () => json({ activations: [RUNNING, BLOCKED], pending_asks: [ASK] }))
+    await $.session.start({ ...SESSION, surface: 'desktop' })
+    await clock.settle()
+    const terminal = textOf(pluginPart(await $.ui.render(BAND)))
+    for (const surface of ['desktop', 'vscode'] as const) {
+      const drawn = textOf(pluginPart(await $.ui.render({ ...BAND, surface })))
+      expect(drawn, `${surface} draws the band`).toContain('specialists 1 running')
+      expect(drawn, `${surface} draws the open control`).toContain('open')
+      expect(drawn, `${surface} carries the terminal's rows`).toBe(terminal)
+    }
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop', plugin: 'specialists' })
+    await ui.press({ key: `row:${BLOCKED.activation_id}` })
+    await ui.redraw()
+    const nodes = textNodes(await ui.drawn())
+    const colors = new Set(nodes.map(n => n.color).filter(v => typeof v === 'string'))
+    expect([...colors].every(c => c === 'warning'), `desktop uses theme keys only, saw [${[...colors]}]`).toBe(true)
+    expect(textOf(await ui.drawn())).toContain('Which base branch?')
+  })
+
+  test('the mobile app keeps the engine band', async ($, on) => {
+    const clock = mock.clock(on)
+    server(on, () => json({ activations: [RUNNING], pending_asks: [] }))
+    await $.session.start(SESSION)
+    await clock.settle()
+    expect(textOf(await $.ui.render({ ...BAND, surface: 'mobile' }))).toBe('engine band')
   })
 })

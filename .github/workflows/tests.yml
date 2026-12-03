@@ -52,6 +52,24 @@ jobs:
           echo "This includes the quarantined tests/unit/specialist/supervisor.test.ts. The canonical N3 event-inventory oracle ALSO runs here as part of the default suite (defence in depth: an oracle failure reds this job too) and is enforced by the dedicated canonical-oracle job."
           echo "Quarantined suites excluded from this job: **$COUNT** ($COUNT121 SPECIALISTS-121, $COUNT9N93 unitAI-9n93)" >> "$GITHUB_STEP_SUMMARY"
 
+  # SPECIALISTS-4538: the Claude Code plugin's own suite (band, pane, desktop and
+  # VS Code surfaces) runs only under `claude plugin test`, which vitest never
+  # picks up. Pinned so an engine release cannot red every PR at once; bump it
+  # deliberately and re-pin the inline snapshots in the same PR.
+  claude-plugin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.335
+      - name: Validate the plugin
+        run: claude plugin validate plugins/specialists
+      - name: Run the plugin tests
+        run: claude plugin test plugins/specialists
+
   # SPECIALISTS-118 / SPECIALISTS-120: the five bun:sqlite suites are excluded from vitest
   # (bun: protocol unsupported in Node; see vitest.config.ts) and run here via
   # `bun run test:bun`. Each file uses an isolated scratch store (tmpdir +
