@@ -33,6 +33,24 @@
         "path": "packages/service-knowledge/plugin/service-knowledge"
       },
       "description": "Operational service knowledge: five read-only MCP tools over the per-repo FTS5 evidence index (search, get, evidence-for-files, status, drift). Call them before grep and before reading service source."
+    },
+    {
+      "name": "breakpoint",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/xtrm-dev/core.git",
+        "path": "packages/claude-breakpoint"
+      },
+      "description": "Shows the Substrate issue a session works on, read live through sb, and compacts at natural break points (a result, a merged PR, a closed issue) after a handoff, within a floor, ceiling and cooldown; holds around production windows. Source: xtrm-dev/core."
+    },
+    {
+      "name": "operator-desk",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/xtrm-dev/core.git",
+        "path": "packages/claude-operator-desk"
+      },
+      "description": "Questions waiting on the operator and promises made to them, above the prompt and in a pane, with answers that close the question; reminds coordinators on the next prompt at no extra turn. Port of the project-management question and promise hooks. Source: xtrm-dev/core."
     }
   ]
 }
