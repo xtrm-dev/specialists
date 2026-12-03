@@ -551,9 +551,8 @@ async function closePane($: EngineInterface, s: State): Promise<void> {
  * metrics); the purpose and the inputs live in the detail under the selected row.
  * Indentation rides on paddingLeft, never on literal spaces.
  */
-function fleetBody($: EngineInterface, s: State, ui: Kit, rows: Activation[], site: string, detailLines: number) {
+function fleetBody($: EngineInterface, s: State, ui: Kit, rows: Activation[], site: string, detailLines: number, nowMs: number) {
   const { Box, Text, Button, Input } = ui
-  const nowMs = Date.now()
   const selectedRow = rows.find(a => a.activation_id === s.selected)
   const selectedAsk = selectedRow && s.fleet.asks.find(a => a.activation_id === selectedRow.activation_id)
 
@@ -579,7 +578,9 @@ function fleetBody($: EngineInterface, s: State, ui: Kit, rows: Activation[], si
                 key={`row:${row.activation_id}`}
                 onPress={() => selectRow(isSelected ? null : row.activation_id)}
               >
-                {`${isSelected ? '▾' : '▸'} ${markerTextOf(s.fleet, row, ask, nowMs)} ${row.specialist ?? 'specialist'}:${shortId(row.activation_id)} ${workTextOf(s.fleet, row)} ${row.resolved_model ?? '?model'}${thinking} · ${metricsTextOf(s.fleet, row, ask, nowMs)}`}
+                <Text wrap="truncate-end">
+                  {`${isSelected ? '▾' : '▸'} ${markerTextOf(s.fleet, row, ask, nowMs)} ${row.specialist ?? 'specialist'}:${shortId(row.activation_id)} ${workTextOf(s.fleet, row)} ${row.resolved_model ?? '?model'}${thinking} · ${metricsTextOf(s.fleet, row, ask, nowMs)}`}
+                </Text>
               </Button>
             </Box>
           )
@@ -819,12 +820,13 @@ export function register(on: On) {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    // The terminal, desktop and VS Code tables all carry `Input`; the mobile app draws
-    // none, so it keeps the pane and /specialists status (SPECIALISTS-4538).
+    // Drawn on the terminal, desktop and VS Code; the mobile app keeps the engine's
+    // own band, and the fleet stays one /specialists status away (SPECIALISTS-4538).
     if (e.surface === 'mobile') return next(e)
     if (!s.visible || e.props.hasSurvey || (s.fleet.activations.length === 0 && !s.error)) return next(e)
 
     const { Box, Text, Button, Input } = await $.ui.resolve(e)
+    const nowMs = await $.clock.now()
     const ordered = orderedOf(s.fleet)
     // Folded above COLLAPSE_AT, and while the pane holds the list: the band keeps the
     // header and the blocked rows only, since an ask must never hide behind a count.
@@ -840,7 +842,7 @@ export function register(on: On) {
       <Box flexDirection="column">
         <Box flexDirection="row" paddingLeft={2}>
           <Text bold>specialists</Text>
-          <Text> {headerTextOf(s.fleet)}</Text>
+          <Text wrap="truncate-end"> {headerTextOf(s.fleet)}</Text>
           <Text dimColor> · </Text>
           <Button plain key="open" onPress={() => void (s.paneOpen ? closePane($, s) : openPane($, s))}>
             {s.paneOpen ? 'close' : 'open'}
@@ -856,7 +858,7 @@ export function register(on: On) {
             <Text color={ATTENTION} wrap="wrap">status unavailable · {s.error}</Text>
           </Box>
         ) : null}
-        {rows.length > 0 || s.flash ? fleetBody($, s, { Box, Text, Button, Input }, rows, 'band', DETAIL_BAND_LINES) : null}
+        {rows.length > 0 || s.flash ? fleetBody($, s, { Box, Text, Button, Input }, rows, 'band', DETAIL_BAND_LINES, nowMs) : null}
         {!isFolded && s.expanded && ordered.length > rows.length ? (
           <Box paddingLeft={4}>
             <Text dimColor wrap="wrap">+{ordered.length - rows.length} more</Text>
@@ -867,16 +869,17 @@ export function register(on: On) {
   })
 
   on('ui.render', { component: 'Pane' }, async ($, e, next) => {
-    // The mobile app draws no Input; it keeps /specialists status.
+    // Not drawn on the mobile app, which keeps /specialists status (SPECIALISTS-4538).
     if (e.requestId !== PANE_ID || e.surface === 'mobile') return next(e)
 
     const { Box, Text, Button, Input } = await $.ui.resolve(e)
+    const nowMs = await $.clock.now()
     return (
       <Box flexDirection="column">
         <Text bold>{headerTextOf(s.fleet)}</Text>
         {s.error ? <Text color={ATTENTION} wrap="wrap">status unavailable · {s.error}</Text> : null}
         {s.fleet.activations.length === 0 ? <Text dimColor wrap="wrap">No live activations.</Text> : null}
-        {fleetBody($, s, { Box, Text, Button, Input }, orderedOf(s.fleet), 'pane', DETAIL_PANE_LINES)}
+        {fleetBody($, s, { Box, Text, Button, Input }, orderedOf(s.fleet), 'pane', DETAIL_PANE_LINES, nowMs)}
         <Text dimColor wrap="wrap">esc closes · select a row to read its result or feed, or to reply, steer, resume or stop</Text>
       </Box>
     )

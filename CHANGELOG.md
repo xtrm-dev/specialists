@@ -64,7 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump the actions-all group across 1 directory with 3 updates (#561) ([4eb1e50](https://github.com/xtrm-dev/specialists/commit/4eb1e50cd3b9a5d67b590004e7c24ba84749b132))
 
 ### Known limitations and risks
-- Host-read isolation is still not provided. Operator decision on 2026-12-03: the bounded
+- Host-read isolation is still not provided. Operator decision on 2026-12-02T23:50Z: the bounded
   host-read waiver (unitAI-641h0) is renewed for 4.2.1 on the same terms. It expires at 4.2.2 or on
   2027-01-01, whichever comes first. The expiry date is unchanged, and the limitation, affected
   surfaces, excluded uses, controls and publication_authorized=false are unchanged.
