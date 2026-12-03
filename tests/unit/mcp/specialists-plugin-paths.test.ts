@@ -170,6 +170,20 @@ describe('specialists plugin path discipline', () => {
     });
   });
 
+  it.each([
+    ['breakpoint', 'packages/claude-breakpoint'],
+    ['operator-desk', 'packages/claude-operator-desk'],
+  ])('offers %s from its home repo, xtrm-dev/core, by git subdirectory', (name, path) => {
+    // The project-management mods are built and versioned in xtrm-dev/core (CORE-2877); the xtrm
+    // marketplace only points at them, the CORE-2580 skill-suggest pattern.
+    const root = join(PLUGIN_ROOT, '..', '..');
+    const marketplace = JSON.parse(readFileSync(join(root, '.claude-plugin', 'marketplace.json'), 'utf-8')) as {
+      plugins: Array<{ name: string; source: unknown; description?: string }>;
+    };
+    const entry = marketplace.plugins.find((candidate) => candidate.name === name);
+    expect(entry?.source).toEqual({ source: 'git-subdir', url: 'https://github.com/xtrm-dev/core.git', path });
+  });
+
   it('offers service-knowledge from its home repo, xtrm-dev/xtrm, by git subdirectory', () => {
     // The service-knowledge package and its Claude Code plugin live in xtrm-dev/xtrm; the xtrm
     // marketplace only points at that folder, so `claude plugin install service-knowledge@xtrm`

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Offer breakpoint and operator-desk from xtrm-dev/core (CORE-2877) ([7d070fb](https://github.com/xtrm-dev/specialists/commit/7d070fb5198976cdca7662ba08765c1df6b3f15b))
+
 ## [4.2.1] - 2026-12-02
 
 ### Added
