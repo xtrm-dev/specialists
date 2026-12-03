@@ -34,9 +34,7 @@ function cliHelp(args: string[]): string {
 function ruleExamples(text: string): string[] {
   const out = new Set<string>();
   for (const m of text.matchAll(/--rule\s+([A-Za-z0-9][A-Za-z0-9_-]*)/g)) {
-    const id = m[1]!;
-    if (id === 'id' || id === 'name') continue; // usage placeholders: --rule <id>
-    out.add(id);
+    out.add(m[1]!);
   }
   return [...out];
 }
@@ -58,6 +56,8 @@ describe('CLI help names rules that exist on disk', () => {
   it('top-level --help cites only real rule files', () => {
     const onDisk = rulesOnDisk();
     const cited = ruleExamples(cliHelp(['--help']));
+    // Non-vacuity: top-level help may legitimately carry no --rule example, but if it does,
+    // every one must resolve. Without this the loop passes trivially if the examples vanish.
     for (const id of cited) {
       expect(onDisk, `--help cites --rule ${id}, which is not in config/mandatory-rules/`).toContain(id);
     }
