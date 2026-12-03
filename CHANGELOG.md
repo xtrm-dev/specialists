@@ -10,14 +10,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Offer breakpoint and operator-desk from xtrm-dev/core (CORE-2877) ([7d070fb](https://github.com/xtrm-dev/specialists/commit/7d070fb5198976cdca7662ba08765c1df6b3f15b))
+
+## [4.2.1] - 2026-12-02
+
+### Added
 - Select the Claude Code route with an operator allow list (SPECIALISTS-4442) (#554) ([36b89e2](https://github.com/xtrm-dev/specialists/commit/36b89e2464ab48a21486fb85d320b5ac7615f9ed))
 - Guard dist/ reproducibility so a wrong bun cannot ship (SPECIALISTS-4445) (#556) ([0bae6e1](https://github.com/xtrm-dev/specialists/commit/0bae6e14cbe63684620d097911470a79f7af719c))
 - Reconcile XTRM-96 with N3 telemetry and bounded readers (#403) ([82ef77a](https://github.com/xtrm-dev/specialists/commit/82ef77a55ae4e4240ec661d1d450fb3bae9e4109))
 - Offer service-knowledge from xtrm-dev/xtrm (CORE-2714) (#579) ([25e10a4](https://github.com/xtrm-dev/specialists/commit/25e10a43505822af64921d314b1160158dd423d0))
 - Operator control socket per activation host (XTRM-1062) (#592) ([5e680a7](https://github.com/xtrm-dev/specialists/commit/5e680a749e41c252b79ac4ab4f040d22b3278a14))
-- Offer breakpoint and operator-desk from xtrm-dev/core (CORE-2877) ([7d070fb](https://github.com/xtrm-dev/specialists/commit/7d070fb5198976cdca7662ba08765c1df6b3f15b))
 
 ### Fixed
+- Run the plugin suite in CI, truncate fleet rows, freeze the spinner clock (SPECIALISTS-4538) ([c76da8f](https://github.com/xtrm-dev/specialists/commit/c76da8f3e337b762e263aae1fb612411c044485a))
 - Harden the release pre-flight (SPECIALISTS-4429) (#541) ([387e9fc](https://github.com/xtrm-dev/specialists/commit/387e9fc55f067c877844ecf950a61c3e96273337))
 - Anchor the PI_VERSION override and always clean in warning mode (SPECIALISTS-4429) (#542) ([09a7624](https://github.com/xtrm-dev/specialists/commit/09a7624d18b492526a8c7ea34706320f440a3a71))
 - Bound the retained receipts by count and age (SPECIALISTS-4434) (#547) ([61e403e](https://github.com/xtrm-dev/specialists/commit/61e403e5d7c3235c05be047643d180b9ec9e8685))
@@ -40,11 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - One holder for the claim, the check, the bind and the shells (SPECIALISTS-4502) (#588) ([e540ef5](https://github.com/xtrm-dev/specialists/commit/e540ef5c4e5f5a7893eec1254a88b55e794c541d))
 - Xtrm-dev/xtrm is public; drop the private-repository caveat from service-knowledge (#585) ([61f5268](https://github.com/xtrm-dev/specialists/commit/61f52685b55e0a2f98fbe82f45c2a62e2909bdfb))
 - Bound and sanitize the dispatcher values, async lookup (SPECIALISTS-4510) (#589) ([c17901a](https://github.com/xtrm-dev/specialists/commit/c17901a91e9222f12daf60740478c6639dfbee49))
-- The help text and rule list still name the retired gitnexus-required rule (#597) ([a9be8f0](https://github.com/xtrm-dev/specialists/commit/a9be8f044976da8e02c33e05bb2057d4ef269d43))
-
-### Other changes
-- Kept-alive delta reviews, bug-hunter probes, no mandatory seconder or obligations chain, code-graph instead of gitnexus (CORE-2866) ([6cbeeff](https://github.com/xtrm-dev/specialists/commit/6cbeefff99ca2159c877b2dbfd9f7cf08a0659b3))
-- Probes count toward the lead cap, security-auditor evidence at critical tier (CORE-2866) ([55ea947](https://github.com/xtrm-dev/specialists/commit/55ea94753bdc87cb4ead7b711ce476018872a566))
+- Draw the specialists fleet band on the desktop app (SPECIALISTS-4538) ([4048535](https://github.com/xtrm-dev/specialists/commit/40485352dd061cdc0b88d290cfef206b158d4922))
 
 ### Project maintenance
 - Make the NODE_ENV assertion prove the override (SPECIALISTS-4429) (#543) ([21be15b](https://github.com/xtrm-dev/specialists/commit/21be15b78a1e6eda9640dea37c350832012b1781))
@@ -65,10 +66,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Create every scratch directory through tempDir so the CORE-2612 sweep can see it (SPECIALISTS-4474) (#576) ([7a95f4b](https://github.com/xtrm-dev/specialists/commit/7a95f4b18a5f1e8f18b6a01772825e496ef15b09))
 - Teach the operator allow list, not the removed two-switch route (SPECIALISTS-4447) (#577) ([346eea1](https://github.com/xtrm-dev/specialists/commit/346eea1d6a758e3386fe53b8384d8d83aeb41b01))
 - Bump the actions-all group across 1 directory with 3 updates (#561) ([4eb1e50](https://github.com/xtrm-dev/specialists/commit/4eb1e50cd3b9a5d67b590004e7c24ba84749b132))
-- Reap GitNexus from the specialists config, name CodeGraph ([c467966](https://github.com/xtrm-dev/specialists/commit/c4679661a88fe19dffaf4157f6587a6146dd6c22))
-- Regenerate asset contract for the reaped gitnexus assets ([53a1834](https://github.com/xtrm-dev/specialists/commit/53a1834061f8b43386191a552c0943ab43bf6361))
-- Pin the retired-catalog contract and sync the plugin skill copy ([fa118bd](https://github.com/xtrm-dev/specialists/commit/fa118bd784fc33075bf1a442370b2c2d35a8ffa9))
-- The catalog gate fails closed but no longer names the version range ([66001ac](https://github.com/xtrm-dev/specialists/commit/66001acb5403c715262bc247b3531f178323acae))
+
+### Known limitations and risks
+- Host-read isolation is still not provided. Operator decision on 2026-12-02T23:50Z: the bounded
+  host-read waiver (unitAI-641h0) is renewed for 4.2.1 on the same terms. It expires at 4.2.2 or on
+  2027-01-01, whichever comes first. The expiry date is unchanged, and the limitation, affected
+  surfaces, excluded uses, controls and publication_authorized=false are unchanged.
+
 
 ## [4.2.0] - 2026-11-11
 
