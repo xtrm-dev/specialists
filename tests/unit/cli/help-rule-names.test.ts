@@ -56,8 +56,11 @@ describe('CLI help names rules that exist on disk', () => {
   it('top-level --help cites only real rule files', () => {
     const onDisk = rulesOnDisk();
     const cited = ruleExamples(cliHelp(['--help']));
-    // Non-vacuity: top-level help may legitimately carry no --rule example, but if it does,
-    // every one must resolve. Without this the loop passes trivially if the examples vanish.
+    // Non-vacuity: top-level help carries at least one --rule example today, and the loop
+    // below asserts nothing if that ever becomes zero. Assert the floor explicitly, as the
+    // list-rules case does, so a future edit that drops the example fails here rather than
+    // turning this case vacuously green.
+    expect(cited.length).toBeGreaterThan(0);
     for (const id of cited) {
       expect(onDisk, `--help cites --rule ${id}, which is not in config/mandatory-rules/`).toContain(id);
     }
