@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Operator control socket per activation host (XTRM-1062) (#592) ([5e680a7](https://github.com/xtrm-dev/specialists/commit/5e680a749e41c252b79ac4ab4f040d22b3278a14))
 
 ### Fixed
-- **plugin**: Run the plugin suite in CI, truncate fleet rows, freeze the spinner clock (SPECIALISTS-4538) ([c76da8f](https://github.com/xtrm-dev/specialists/commit/c76da8f3))
+- Run the plugin suite in CI, truncate fleet rows, freeze the spinner clock (SPECIALISTS-4538) ([c76da8f](https://github.com/xtrm-dev/specialists/commit/c76da8f3e337b762e263aae1fb612411c044485a))
 - Harden the release pre-flight (SPECIALISTS-4429) (#541) ([387e9fc](https://github.com/xtrm-dev/specialists/commit/387e9fc55f067c877844ecf950a61c3e96273337))
 - Anchor the PI_VERSION override and always clean in warning mode (SPECIALISTS-4429) (#542) ([09a7624](https://github.com/xtrm-dev/specialists/commit/09a7624d18b492526a8c7ea34706320f440a3a71))
 - Bound the retained receipts by count and age (SPECIALISTS-4434) (#547) ([61e403e](https://github.com/xtrm-dev/specialists/commit/61e403e5d7c3235c05be047643d180b9ec9e8685))
@@ -65,7 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump the actions-all group across 1 directory with 3 updates (#561) ([4eb1e50](https://github.com/xtrm-dev/specialists/commit/4eb1e50cd3b9a5d67b590004e7c24ba84749b132))
 
 ### Known limitations and risks
-- Host-read isolation is still not provided. Operator decision on 2026-12-03: the bounded
+- Host-read isolation is still not provided. Operator decision on 2026-12-02T23:50Z: the bounded
   host-read waiver (unitAI-641h0) is renewed for 4.2.1 on the same terms. It expires at 4.2.2 or on
   2027-01-01, whichever comes first. The expiry date is unchanged, and the limitation, affected
   surfaces, excluded uses, controls and publication_authorized=false are unchanged.
