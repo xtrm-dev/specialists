@@ -858,6 +858,9 @@ export function resolveGlobalNodeModulesDirs(deps: GlobalNodeModulesDeps = {}): 
     join(home, '.bun', 'install', 'global', 'node_modules'),
     join(home, '.nvm/versions/node', process.version, 'lib', 'node_modules'),
     ...nvmNodeModulesDirs(home, readDir),
+    // fnm: the active shell's node, then the default alias, then every installed version.
+    env.FNM_MULTISHELL_PATH ? join(env.FNM_MULTISHELL_PATH, 'lib', 'node_modules') : undefined,
+    ...fnmNodeModulesDirs(env, home, readDir),
   ].filter((candidate): candidate is string => Boolean(candidate));
 
   return [...new Set(candidates)].filter(candidate => exists(candidate));
@@ -1121,6 +1124,31 @@ function nvmNodeModulesDirs(home: string, readDir: (path: string) => string[]): 
     // No nvm tree: an ordinary state, not an error to surface from a resolver.
     return [];
   }
+}
+
+function fnmNodeModulesDirs(env: NodeJS.ProcessEnv, home: string, readDir: (path: string) => string[]): string[] {
+  const roots = [
+    env.FNM_DIR,
+    join(env.XDG_DATA_HOME || join(home, '.local', 'share'), 'fnm'),
+    join(home, '.fnm'),
+    join(home, 'Library', 'Application Support', 'fnm'),
+  ].filter((root): root is string => Boolean(root));
+  const out: string[] = [];
+  for (const root of new Set(roots)) {
+    out.push(join(root, 'aliases', 'default', 'lib', 'node_modules'));
+    try {
+      out.push(
+        ...readDir(join(root, 'node-versions'))
+          .filter(version => version.startsWith('v'))
+          .sort()
+          .reverse()
+          .map(version => join(root, 'node-versions', version, 'installation', 'lib', 'node_modules')),
+      );
+    } catch {
+      // No fnm tree under this root: an ordinary state.
+    }
+  }
+  return out;
 }
 
 function asNumber(value: unknown): number | undefined {
