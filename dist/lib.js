@@ -12425,7 +12425,9 @@ function resolveGlobalNodeModulesDirs(deps = {}) {
     env.BUN_INSTALL ? join7(env.BUN_INSTALL, "install", "global", "node_modules") : undefined,
     join7(home, ".bun", "install", "global", "node_modules"),
     join7(home, ".nvm/versions/node", process.version, "lib", "node_modules"),
-    ...nvmNodeModulesDirs(home, readDir)
+    ...nvmNodeModulesDirs(home, readDir),
+    env.FNM_MULTISHELL_PATH ? join7(env.FNM_MULTISHELL_PATH, "lib", "node_modules") : undefined,
+    ...fnmNodeModulesDirs(env, home, readDir)
   ].filter((candidate) => Boolean(candidate));
   return [...new Set(candidates)].filter((candidate) => exists(candidate));
 }
@@ -12562,6 +12564,22 @@ function nvmNodeModulesDirs(home, readDir) {
   } catch {
     return [];
   }
+}
+function fnmNodeModulesDirs(env, home, readDir) {
+  const roots = [
+    env.FNM_DIR,
+    join7(env.XDG_DATA_HOME || join7(home, ".local", "share"), "fnm"),
+    join7(home, ".fnm"),
+    join7(home, "Library", "Application Support", "fnm")
+  ].filter((root) => Boolean(root));
+  const out = [];
+  for (const root of new Set(roots)) {
+    out.push(join7(root, "aliases", "default", "lib", "node_modules"));
+    try {
+      out.push(...readDir(join7(root, "node-versions")).filter((version) => version.startsWith("v")).sort().reverse().map((version) => join7(root, "node-versions", version, "installation", "lib", "node_modules")));
+    } catch {}
+  }
+  return out;
 }
 function asNumber(value) {
   if (typeof value === "number" && Number.isFinite(value))

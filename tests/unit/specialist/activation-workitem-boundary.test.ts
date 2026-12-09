@@ -555,6 +555,39 @@ describe('global modules prefix enumeration', () => {
     expect(roots).toContain('/home/u/.nvm/versions/node/v24.15.0/lib/node_modules');
   });
 
+  it('finds a Substrate installed under fnm from a bun-spawned server', () => {
+    const fnmRoot = '/home/u/.local/share/fnm';
+    const roots = resolveGlobalNodeModulesDirs({
+      env: {},
+      home: '/home/u',
+      execPath: '/home/u/.bun/bin/bun',
+      exists: (path) =>
+        [
+          `${fnmRoot}/aliases/default/lib/node_modules`,
+          `${fnmRoot}/node-versions/v24.19.0/installation/lib/node_modules`,
+        ].includes(path),
+      readDir: (path) => (path === `${fnmRoot}/node-versions` ? ['v22.1.0', 'v24.19.0', '.downloads'] : []),
+    });
+
+    expect(roots).toEqual([
+      `${fnmRoot}/aliases/default/lib/node_modules`,
+      `${fnmRoot}/node-versions/v24.19.0/installation/lib/node_modules`,
+    ]);
+  });
+
+  it('honours FNM_DIR and the active fnm shell', () => {
+    const roots = resolveGlobalNodeModulesDirs({
+      env: { FNM_DIR: '/opt/fnm', FNM_MULTISHELL_PATH: '/run/fnm_multishells/42' },
+      home: '/home/u',
+      execPath: '/home/u/.bun/bin/bun',
+      exists: (path) =>
+        ['/run/fnm_multishells/42/lib/node_modules', '/opt/fnm/aliases/default/lib/node_modules'].includes(path),
+      readDir: () => [],
+    });
+
+    expect(roots).toEqual(['/run/fnm_multishells/42/lib/node_modules', '/opt/fnm/aliases/default/lib/node_modules']);
+  });
+
   it('scans nvm versions newest-first and ignores non-version entries', () => {
     const newestFirst = [
       '/home/u/.nvm/versions/node/v24.15.0/lib/node_modules',
