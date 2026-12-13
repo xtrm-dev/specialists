@@ -98810,18 +98810,6 @@ class NativeActivationHost {
       tools: effectiveToolContract.toolsList.join(","),
       custom_tools: `${ASK_TOOL},${ESCALATE_TOOL}`
     });
-    if (request.modelOverride) {
-      await journalModelOverrideDecision(workItems, {
-        issueRef,
-        participantId,
-        activationId,
-        specialist: request.specialist,
-        override: request.modelOverride,
-        requestedBy: requestedByParticipantId,
-        replacedModel: tablePick.kind === "selected" ? { source: `${tablePick.level} model_by_scrutiny pick`, model: tablePick.model } : { source: "specialist model", model: configuredModel },
-        on: "dispatch"
-      });
-    }
     emit("activation_starting", { pi_session_id: null });
     const askTools = createAskTools(sdk, {
       transport: this.interactions,
@@ -99085,6 +99073,18 @@ class NativeActivationHost {
           note: "contextRefs changed between prompt render and binding; re-dispatch to render the current context",
           rendered_context_hash: resolvedContext.hash,
           bound_context_hash: boundContextHash
+        });
+      }
+      if (request.modelOverride) {
+        await journalModelOverrideDecision(workItems, {
+          issueRef,
+          participantId,
+          activationId,
+          specialist: request.specialist,
+          override: request.modelOverride,
+          requestedBy: requestedByParticipantId,
+          replacedModel: tablePick.kind === "selected" ? { source: `${tablePick.level} model_by_scrutiny pick`, model: tablePick.model } : { source: "specialist model", model: configuredModel },
+          on: "dispatch"
         });
       }
       const createSessionForModel = (model) => createVerifiedSession(model, { viaFallback: true });
