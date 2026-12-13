@@ -94,6 +94,9 @@ export const NATIVE_EMIT_INVENTORY = Object.freeze([
   'extension_discovery_sessions',
   'extension_tools_discovered',
   'extension_tools_refused',
+  // CORE-2920 host budget gate at dispatch; deliberately unpersisted (see NATIVE_LIFECYCLE_OBSERVABILITY_GAPS).
+  'host_budget_overridden',
+  'host_budget_unchecked',
   'lease_acquired',
   'lease_denied',
   'lease_reconciled',

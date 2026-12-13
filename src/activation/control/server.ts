@@ -301,6 +301,7 @@ export const DISPATCH_REASON_CODES: Readonly<Record<DispatchRefusalReason, Contr
   reviewer_family_busy: 'invalid_state',
   review_head_unchanged: 'invalid_state',
   review_pr_required: 'bad_request',
+  host_budget_exceeded: 'invalid_state',
 };
 
 /**

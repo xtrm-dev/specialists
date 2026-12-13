@@ -173,6 +173,7 @@ import {
 import { publishSettlement, republishPendingSettlements, type SettlementSubject } from './settlement-publication.js';
 import { createFileSettlementStore, type SettlementStore } from './settlement-store.js';
 import { join } from 'node:path';
+import { createXtHostBudgetGate, type HostBudgetGate } from './host-budget.js';
 import { createFileDiagnosticsSink, runtimeDiagnosticsSinkPath, setRuntimeDiagnosticsSink, runtimeWarn } from '../utils/runtime-diagnostics.js';
 import { NULL_AUTHORITY_WRITER, type AuthorityWriter } from './authority-store.js';
 import {
@@ -1155,6 +1156,12 @@ export interface NativeActivationHostDeps {
    */
   admission?: (specialist: unknown, tier: string, toolContract: ResolvedToolContract) => void;
   /**
+   * The host budget gate (CORE-2920). Defaults to `xt budget check`, the same gate and the same
+   * thresholds `xt claude|pi|codex` apply to a launch. Injectable so a test needs no `xt` and
+   * does not depend on the machine's load.
+   */
+  hostBudget?: HostBudgetGate;
+  /**
    * Stall detection thresholds, shared with the legacy supervisor path (SPECIALISTS-102).
    * Only `tool_duration_warn_ms` is read here; the running/waiting reasons stay
    * legacy-only and are never emitted by this host.
@@ -1305,6 +1312,7 @@ export class NativeActivationHost {
   private readonly settlements: SettlementStore;
   /** Admission gate. Defaults to the real `validateBeforeRun`; see `NativeActivationHostDeps`. */
   private readonly admission: (specialist: unknown, tier: string, toolContract: ResolvedToolContract) => void;
+  private readonly hostBudget: HostBudgetGate;
   /** Guards the once-per-process settlement republish pass (SPECIALISTS-54). */
   private republished = false;
   private readonly env: Record<string, string | undefined>;
@@ -1410,6 +1418,7 @@ export class NativeActivationHost {
     this.authority = deps.authority ?? NULL_AUTHORITY_WRITER;
     this.settlements = deps.settlements ?? createFileSettlementStore(join(this.cwd, '.specialists', 'settlements'));
     this.admission = deps.admission ?? ((candidate, tier, contract) => validateBeforeRun(candidate as never, tier, contract));
+    this.hostBudget = deps.hostBudget ?? createXtHostBudgetGate();
     this.toolDurationWarnMs = normalizeToolDurationWarnMs(deps.stallDetection?.tool_duration_warn_ms) ?? STALL_DETECTION_DEFAULTS.tool_duration_warn_ms;
     this.toolDurationWarnMsByDep = normalizeToolDurationWarnMs(deps.stallDetection?.tool_duration_warn_ms);
     this.env = deps.env ?? process.env;
@@ -1665,6 +1674,22 @@ export class NativeActivationHost {
       });
     });
     if (!specialist) return reject('unknown_specialist');
+
+    // CORE-2920: the host budget (I4). A new activation is a launch: refused here, before any
+    // Issue is created or claimed, any workspace provisioned or any session built, with the
+    // readings and limits in the note. A resume of an existing reviewer (above) starts nothing
+    // and is not gated. The gate that could not run is reported, never counted as a pass.
+    const budget = await this.hostBudget({
+      subject: `specialist_dispatch ${request.specialist}`,
+      issueRef: request.issueRef,
+      env: this.env,
+      cwd: this.cwd,
+    });
+    if (budget.action === 'refuse') {
+      return reject('host_budget_exceeded', { note: budget.message });
+    }
+    if (budget.action === 'unchecked') emit('host_budget_unchecked', { reason: budget.reason });
+    else if (budget.overridden) emit('host_budget_overridden', { note: budget.note ?? null });
 
     // SPECIALISTS-4502: ONE holder for every Substrate-side identity of this activation. The
     // shells have always carried the activation-scoped holder (CORE-2722), while the claim,

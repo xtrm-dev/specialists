@@ -97,6 +97,12 @@ export const NATIVE_LIFECYCLE_OBSERVABILITY_GAPS = Object.freeze({
   reviewer_family_resumed: 'Family delta resume; the activation_resumed arm carries review_family (key/pr/head/previous_head) for the same attempt.',
   reviewer_family_resume_failed: 'A refused family resume rethrows the underlying refusal (lease/model), which its own emit records; this name adds only the family key.',
   review_family_note_failed: 'The family note on the Issue is best-effort (a missing store must not refuse a dispatch), so its failure has no timeline row; this event is the only surviving trace that the decision reached the caller without its durable record.',
+  // CORE-2920 host budget gate at dispatch: a refusal is already a durable `activation_rejected`
+  // row (reason host_budget_exceeded); an override is written by `xt budget check` to its audit
+  // log and the Issue Journal; an unchecked gate (no `xt` or one that predates `budget`) is a host
+  // install fault `sp doctor` reports.
+  host_budget_overridden: 'The operator override is recorded by `xt budget check` (audit log, and the Issue Journal when the dispatch names an Issue); a second row here would duplicate it.',
+  host_budget_unchecked: 'The gate could not run (xt missing, too old, or timed out): a host install fault (`sp doctor` reports a missing xt), not a lifecycle state of this activation.',
 } as const);
 
 /** Pi session signals intentionally omitted from the legacy-compatible timeline. */

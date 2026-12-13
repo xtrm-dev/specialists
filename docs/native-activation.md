@@ -64,6 +64,17 @@ leaves forensic evidence. The order is fixed:
 
 1. **Specialist resolution.** Unknown specialist refuses as
    `unknown_specialist`.
+   **Host budget (CORE-2920).** Right after, and before any Issue is
+   created or claimed, the host runs `xt budget check --json`: the same gate
+   and the same thresholds (`~/.xtrm/config/host-budget.json`) that
+   `xt claude|pi|codex` apply to a launch (PSI full avg10, MemAvailable, load1,
+   live agent processes). A failing gate refuses as `host_budget_exceeded`,
+   and the note lists each reading with its limit. An operator override is
+   `XTRM_HOST_BUDGET_OVERRIDE=<reason>` in the dispatching process; `xt`
+   records it in its audit log and in the dispatch's Issue Journal. A gate
+   that cannot run (`xt` missing, too old to know `budget`, timed out) does
+   not refuse: the host emits `host_budget_unchecked`. A resume of a live
+   PR-review family reviewer starts no new process and is not gated.
 2. **Workspace resolution.** The workspace is resolved before the work gate.
    It defaults to the coordinator's own working directory: a writer does not
    get a new worktree, and there is no per-activation worktree provisioning

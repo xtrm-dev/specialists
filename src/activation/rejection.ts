@@ -83,6 +83,7 @@ export const DISPATCH_REFUSAL_REASONS = [
   'reviewer_family_busy',
   'review_head_unchanged',
   'review_pr_required',
+  'host_budget_exceeded',
 ] as const;
 
 export type DispatchRefusalReason = (typeof DISPATCH_REFUSAL_REASONS)[number];
@@ -188,6 +189,8 @@ export const FIX_BY_REASON: Record<DispatchRefusalReason, string> = {
     'The family reviewer already holds this head, so nothing was dispatched and no turn was spent. If a review for this head is genuinely missing, pass fresh:true to force one.',
   review_pr_required:
     'This Issue holds more than one PR review family, so pr is required to say which one the dispatch means. Pass pr with owner/repo#123.',
+  host_budget_exceeded:
+    'The host budget refuses a new activation: memory pressure, available memory, load or the live agent cap. The note lists each reading and its limit. Retry when the host recovers or reap an agent; an operator override is XTRM_HOST_BUDGET_OVERRIDE=<reason> in the dispatching process (recorded in the audit log and the Issue Journal).',
 };
 
 /**
