@@ -6945,7 +6945,7 @@ var require_public_api = __commonJS(function(exports) {
 });
 
 // src/specialist/script-runner.ts
-import { spawn as spawn2 } from "node:child_process";
+import { spawn as spawn3 } from "node:child_process";
 import { createHash as createHash4, randomUUID } from "node:crypto";
 import {
   accessSync,
@@ -18178,6 +18178,8 @@ function specialistHolderName(specialistName, jobId, pid = process.pid) {
 }
 
 // src/activation/dispatcher-identity.ts
+import { spawn as spawn2 } from "node:child_process";
+var DISPATCHER_LOOKUP_TIMEOUT_MS = 3000;
 var DISPATCHER_VALUE_MAX_LENGTH = 512;
 var CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/g;
 function sanitizeDispatcherValue(value) {
@@ -18221,6 +18223,34 @@ function normalizeDispatcherIdentity(identity, warn = warnDispatcherIdentity) {
   };
 }
 var clean = sanitizeDispatcherValue;
+var defaultDispatcherRun = (cmd, args, opts) => new Promise((resolve) => {
+  const timeoutMs = opts.timeoutMs ?? DISPATCHER_LOOKUP_TIMEOUT_MS;
+  let stdout = "";
+  let stderr = "";
+  let settled = false;
+  let timer;
+  const settle = (result) => {
+    if (settled)
+      return;
+    settled = true;
+    if (timer)
+      clearTimeout(timer);
+    resolve(result);
+  };
+  const child = spawn2(cmd, args, { cwd: opts.cwd, env: opts.env, stdio: ["ignore", "pipe", "pipe"] });
+  timer = setTimeout(() => {
+    child.kill("SIGKILL");
+    settle({ status: null, stdout, stderr, error: new Error(`timed out after ${timeoutMs} ms`) });
+  }, timeoutMs);
+  child.stdout?.setEncoding("utf8").on("data", (chunk) => {
+    stdout += chunk;
+  });
+  child.stderr?.setEncoding("utf8").on("data", (chunk) => {
+    stderr += chunk;
+  });
+  child.on("error", (error) => settle({ status: null, stdout, stderr, error }));
+  child.on("exit", (code) => settle({ status: code, stdout, stderr }));
+});
 function warnDispatcherIdentity(message) {
   runtimeWarn("dispatcher-identity", `[specialists] dispatcher-identity: ${message}`);
 }
@@ -20582,7 +20612,7 @@ async function runSingleAttempt(prompt, model, thinkingLevel, timeoutMs, assista
     const policyEnv = {};
     appendExtensionArgs(args, spec, resolvedToolContract, extensionSelection.extensionSources, policyEnv);
     applyExtensionToolPolicyGate(args, resolvedToolContract, policyEnv);
-    const pi = spawn2("pi", args, {
+    const pi = spawn3("pi", args, {
       stdio: ["pipe", "pipe", "pipe"],
       cwd: options.projectDir ?? process.cwd(),
       ...Object.keys(policyEnv).length > 0 ? { env: { ...process.env, ...policyEnv } } : {}
@@ -24176,7 +24206,8 @@ var DISPATCH_REASON_CODES = {
   review_family_required: "bad_request",
   reviewer_family_busy: "invalid_state",
   review_head_unchanged: "invalid_state",
-  review_pr_required: "bad_request"
+  review_pr_required: "bad_request",
+  host_budget_exceeded: "invalid_state"
 };
 function dispatchReasonCode(reason) {
   return Object.prototype.hasOwnProperty.call(DISPATCH_REASON_CODES, reason) ? DISPATCH_REASON_CODES[reason] : undefined;
@@ -24476,7 +24507,9 @@ var NATIVE_LIFECYCLE_OBSERVABILITY_GAPS = Object.freeze({
   review_family_fresh: "Family re-seat decision; journaled on the Issue as a decision and projected on the dispatch result (mode/fresh).",
   reviewer_family_resumed: "Family delta resume; the activation_resumed arm carries review_family (key/pr/head/previous_head) for the same attempt.",
   reviewer_family_resume_failed: "A refused family resume rethrows the underlying refusal (lease/model), which its own emit records; this name adds only the family key.",
-  review_family_note_failed: "The family note on the Issue is best-effort (a missing store must not refuse a dispatch), so its failure has no timeline row; this event is the only surviving trace that the decision reached the caller without its durable record."
+  review_family_note_failed: "The family note on the Issue is best-effort (a missing store must not refuse a dispatch), so its failure has no timeline row; this event is the only surviving trace that the decision reached the caller without its durable record.",
+  host_budget_overridden: "Dispatched past a failing gate on the dispatcher's word: the xt audit log and the Issue Journal (written by `xt budget check --override`) hold the record, a runtime warning (tag host-budget) records it in the runtime diagnostics file, and the dispatch response carries host_budget.status=overridden.",
+  host_budget_unchecked: "The gate could not run (xt missing, too old to know `budget`, a crash or unreadable output). Surfaced on the dispatch response as host_budget.status=unchecked and as a runtime warning (tag host-budget) in the runtime diagnostics file; a timeout is not this case, it refuses."
 });
 var NATIVE_SESSION_OBSERVABILITY_GAPS = Object.freeze({
   agent_start: "turn_start is the canonical turn boundary.",
@@ -25760,7 +25793,166 @@ function createFileSettlementStore(root) {
 }
 
 // src/activation/native-host.ts
+import { join as join23 } from "node:path";
+
+// src/activation/host-budget.ts
+var HOST_BUDGET_SCHEMA = "xtrm.host-budget.v1";
+var HOST_BUDGET_TIMEOUT_MS = 5000;
+var OVERRIDE_ADVICE = "Retry when the host recovers, or reap an agent. Operator override, recorded in the audit log and the Issue Journal: " + 'host_budget_override="<reason>" on specialist_dispatch (--host-budget-override on sp run).';
+function describeFailure(failure) {
+  const f = failure ?? {};
+  const reason = typeof f.reason === "string" ? f.reason : "unknown";
+  const message = typeof f.message === "string" ? f.message : reason;
+  return { reason, line: `${message} (reading ${String(f.reading ?? "n/a")}, required ${String(f.threshold ?? "n/a")})` };
+}
+function interpretHostBudgetAnswer(stdout, subject) {
+  let answer;
+  try {
+    answer = JSON.parse(stdout);
+  } catch {
+    return { action: "unchecked", reason: "xt budget check returned unparseable output" };
+  }
+  if (!answer || answer.schema !== HOST_BUDGET_SCHEMA) {
+    return { action: "unchecked", reason: "xt budget check answered with an unknown schema" };
+  }
+  if (answer.action === "proceed") {
+    return {
+      action: "proceed",
+      overridden: answer.overridden === true,
+      ...typeof answer.message === "string" && answer.message ? { note: answer.message } : {}
+    };
+  }
+  const failures = Array.isArray(answer.failures) ? answer.failures.map(describeFailure) : [];
+  const readings = answer.readings && typeof answer.readings === "object" ? JSON.stringify(answer.readings) : "n/a";
+  const lines = [
+    `Host budget refuses ${subject}:`,
+    ...failures.map((f) => `  - ${f.line}`),
+    `  readings: ${readings}`,
+    `  Thresholds live in the Core host budget config (\`xt budget check\` shows them). ${OVERRIDE_ADVICE}`
+  ];
+  return { action: "refuse", message: lines.join(`
+`), reasons: failures.map((f) => f.reason) };
+}
+function timedOut(error) {
+  return error instanceof Error && /timed out/i.test(error.message);
+}
+function createXtHostBudgetGate(run = defaultDispatcherRun) {
+  return async (input) => {
+    const override = input.override?.trim();
+    const args = [
+      "budget",
+      "check",
+      "--json",
+      "--subject",
+      input.subject,
+      ...input.issueRef ? ["--issue", input.issueRef] : [],
+      ...override ? ["--override", override] : []
+    ];
+    let result;
+    try {
+      result = await run("xt", args, { cwd: input.cwd, env: input.env ?? process.env, timeoutMs: HOST_BUDGET_TIMEOUT_MS });
+    } catch (error) {
+      return { action: "unchecked", reason: `xt budget check threw ${error instanceof Error ? error.name : "an error"}` };
+    }
+    if (result.error) {
+      if (timedOut(result.error)) {
+        const seconds = HOST_BUDGET_TIMEOUT_MS / 1000;
+        if (override) {
+          return { action: "proceed", overridden: true, note: `xt budget check timed out after ${seconds} s; the override "${override}" was not recorded by xt` };
+        }
+        return {
+          action: "refuse",
+          reasons: ["gate_timeout"],
+          message: `Host budget refuses ${input.subject}:
+  - xt budget check did not answer within ${seconds} s; a host this busy is refused (the gate fails closed on a timeout)
+  ${OVERRIDE_ADVICE}`
+        };
+      }
+      return { action: "unchecked", reason: `xt budget check could not run: ${result.error instanceof Error ? result.error.message : String(result.error)}` };
+    }
+    if (result.status !== 0 && result.status !== 1)
+      return { action: "unchecked", reason: `xt budget check exited ${result.status ?? "without a status"}` };
+    return interpretHostBudgetAnswer(result.stdout, input.subject);
+  };
+}
+function hostBudgetOutcome(result) {
+  if (result.action === "unchecked") {
+    return { status: "unchecked", detail: `${result.reason}; this dispatch was NOT checked against the host budget` };
+  }
+  if (result.action === "proceed" && result.overridden) {
+    return { status: "overridden", detail: result.note ?? "the host budget was overridden by the dispatcher" };
+  }
+  return;
+}
+
+// src/activation/live-agents-report.ts
+import { mkdirSync as mkdirSync10, renameSync as renameSync4, rmSync as rmSync3, writeFileSync as writeFileSync8 } from "node:fs";
+import { homedir as homedir11 } from "node:os";
 import { join as join22 } from "node:path";
+var LIVE_AGENTS_SCHEMA = "xtrm.live-agents.v1";
+function liveAgentsDir(env = process.env, home = homedir11()) {
+  const override = env.XTRM_LIVE_AGENTS_DIR?.trim();
+  return override ? override : join22(home, ".xtrm", "state", "live-agents");
+}
+var NOT_LIVE = new Set(["stopped", "failed"]);
+function countInProcessActivations(snapshots) {
+  return snapshots.filter((s) => !NOT_LIVE.has(s.state) && !isBridgedModel(s.resolvedModel)).length;
+}
+var open = new Set;
+var exitHookInstalled = false;
+function installExitHook() {
+  if (exitHookInstalled)
+    return;
+  exitHookInstalled = true;
+  process.once("exit", () => {
+    for (const reporter of open)
+      reporter.close();
+  });
+}
+function createFileLiveAgentsReporter(input = {}) {
+  const dir = input.dir ?? liveAgentsDir();
+  const pid = input.pid ?? process.pid;
+  const file = join22(dir, `${pid}.json`);
+  let last = 0;
+  let warned = false;
+  const warn = (error) => {
+    if (warned)
+      return;
+    warned = true;
+    runtimeWarn("live-agents", `cannot publish the live-agents report ${file}: ${error instanceof Error ? error.message : String(error)}; the host budget cap will not see this host's in-process activations`);
+  };
+  const reporter = {
+    update(count) {
+      if (count === last)
+        return;
+      try {
+        if (count === 0) {
+          rmSync3(file, { force: true });
+        } else {
+          mkdirSync10(dir, { recursive: true });
+          const temporary = `${file}.${pid}.tmp`;
+          writeFileSync8(temporary, JSON.stringify({ schema: LIVE_AGENTS_SCHEMA, pid, inProcessActivations: count, updatedAt: new Date().toISOString() }));
+          renameSync4(temporary, file);
+        }
+        last = count;
+      } catch (error) {
+        warn(error);
+      }
+    },
+    close() {
+      open.delete(reporter);
+      try {
+        rmSync3(file, { force: true });
+      } catch {}
+      last = 0;
+    }
+  };
+  open.add(reporter);
+  installExitHook();
+  return reporter;
+}
+
+// src/activation/native-host.ts
 var HOST_ENV_SPAWNING_TOOLS = ["python"];
 function uncoveredHostEnvSpawns(toolsList) {
   return HOST_ENV_SPAWNING_TOOLS.filter((tool) => toolsList.includes(tool));
@@ -25824,7 +26016,7 @@ function isNonLocalExtensionSource(source) {
 }
 var defaultExtensionSourceResolutionEnv = {
   globalNodeModulesDirs: resolveGlobalNodeModulesDirs,
-  manifestExists: (packagePath) => existsSync21(join22(packagePath, "package.json")),
+  manifestExists: (packagePath) => existsSync21(join23(packagePath, "package.json")),
   piAgentDir: () => {
     return;
   }
@@ -25833,7 +26025,7 @@ function resolveNpmExtensionSource(source, env = defaultExtensionSourceResolutio
   const packageName = parseNpmSourceName(source);
   if (!packageName)
     return null;
-  return env.globalNodeModulesDirs().map((root) => join22(root, packageName)).find(env.manifestExists) ?? null;
+  return env.globalNodeModulesDirs().map((root) => join23(root, packageName)).find(env.manifestExists) ?? null;
 }
 function resolveGitExtensionSource(source, env = defaultExtensionSourceResolutionEnv) {
   if (!source.startsWith("git:"))
@@ -25846,7 +26038,7 @@ function resolveGitExtensionSource(source, env = defaultExtensionSourceResolutio
   const agentDir = env.piAgentDir?.();
   if (!agentDir)
     return null;
-  const checkoutPath = join22(agentDir, "git", spec);
+  const checkoutPath = join23(agentDir, "git", spec);
   return env.manifestExists(checkoutPath) ? checkoutPath : null;
 }
 function expectedRemoteExtensionLabels(declaredSources, skippedSources) {
@@ -26097,6 +26289,8 @@ class NativeActivationHost {
   authority;
   settlements;
   admission;
+  hostBudget;
+  liveAgents;
   republished = false;
   env;
   registry = new FleetRegistry;
@@ -26128,8 +26322,10 @@ class NativeActivationHost {
     this.stopAbortTimeoutMs = deps.stopAbortTimeoutMs;
     this.piVersion = deps.piVersion;
     this.authority = deps.authority ?? NULL_AUTHORITY_WRITER;
-    this.settlements = deps.settlements ?? createFileSettlementStore(join22(this.cwd, ".specialists", "settlements"));
+    this.settlements = deps.settlements ?? createFileSettlementStore(join23(this.cwd, ".specialists", "settlements"));
     this.admission = deps.admission ?? ((candidate, tier, contract) => validateBeforeRun(candidate, tier, contract));
+    this.hostBudget = deps.hostBudget ?? createXtHostBudgetGate();
+    this.liveAgents = deps.liveAgents ?? createFileLiveAgentsReporter();
     this.toolDurationWarnMs = normalizeToolDurationWarnMs(deps.stallDetection?.tool_duration_warn_ms) ?? STALL_DETECTION_DEFAULTS.tool_duration_warn_ms;
     this.toolDurationWarnMsByDep = normalizeToolDurationWarnMs(deps.stallDetection?.tool_duration_warn_ms);
     this.env = deps.env ?? process.env;
@@ -26280,6 +26476,24 @@ class NativeActivationHost {
     });
     if (!specialist)
       return reject("unknown_specialist");
+    const budget = await this.hostBudget({
+      subject: `specialist_dispatch ${request.specialist}`,
+      issueRef: request.issueRef,
+      ...request.hostBudgetOverride ? { override: request.hostBudgetOverride } : {},
+      env: this.env,
+      cwd: this.cwd
+    });
+    if (budget.action === "refuse") {
+      return reject("host_budget_exceeded", { note: budget.message });
+    }
+    const hostBudgetResult = hostBudgetOutcome(budget);
+    if (hostBudgetResult?.status === "unchecked") {
+      runtimeWarn("host-budget", `${request.specialist} dispatched UNCHECKED: ${hostBudgetResult.detail}`);
+      emit("host_budget_unchecked", { reason: hostBudgetResult.detail });
+    } else if (hostBudgetResult?.status === "overridden") {
+      runtimeWarn("host-budget", `${request.specialist} dispatched OVERRIDDEN ("${request.hostBudgetOverride ?? ""}"): ${hostBudgetResult.detail}`);
+      emit("host_budget_overridden", { note: hostBudgetResult.detail });
+    }
     const activationHolder = specialistHolderName(specialist.specialist.metadata.name, activationId);
     const execution = specialist.specialist.execution;
     const tier = execution.permission_required ?? "READ_ONLY";
@@ -27072,6 +27286,7 @@ class NativeActivationHost {
       record.result = result;
       this.registry.register(record);
       this.save(snapshot);
+      this.publishLiveAgents();
       releaseOwnLease = null;
       return {
         activationId,
@@ -27085,7 +27300,8 @@ class NativeActivationHost {
         resolvedModel,
         stepContract,
         result,
-        ...reviewOutcome ? { review: reviewOutcome } : {}
+        ...reviewOutcome ? { review: reviewOutcome } : {},
+        ...hostBudgetResult ? { hostBudget: hostBudgetResult } : {}
       };
     } catch (error) {
       throw error;
@@ -28181,7 +28397,11 @@ class NativeActivationHost {
       this.fleetWaiters.add(wake);
     });
   }
+  publishLiveAgents() {
+    this.liveAgents.update(countInProcessActivations(this.registry.list()));
+  }
   wakeFleetWaiters() {
+    this.publishLiveAgents();
     this.fleetEpoch += 1;
     for (const wake of this.fleetWaiters)
       wake();
@@ -28233,6 +28453,7 @@ class NativeActivationHost {
         payload: { reason }
       });
       this.registry.remove(activationId);
+      this.publishLiveAgents();
     }
     return { cancelledAskIds, abortTimedOut };
   }
@@ -28562,7 +28783,8 @@ var DISPATCH_REFUSAL_REASONS = [
   "review_family_required",
   "reviewer_family_busy",
   "review_head_unchanged",
-  "review_pr_required"
+  "review_pr_required",
+  "host_budget_exceeded"
 ];
 var FIX_BY_REASON = {
   unknown_specialist: "Check specialist_list for the exact Specialist name and re-dispatch with a known name.",
@@ -28611,7 +28833,8 @@ var FIX_BY_REASON = {
   review_family_required: "A review dispatch needs a family. Pass issue_ref, or pr with owner/repo#123.",
   reviewer_family_busy: "A pr-reviewer already owns this PR family in a live state. Answer its ask with specialist_reply, steer or stop it, or pass fresh:true to replace it with a new reviewer.",
   review_head_unchanged: "The family reviewer already holds this head, so nothing was dispatched and no turn was spent. If a review for this head is genuinely missing, pass fresh:true to force one.",
-  review_pr_required: "This Issue holds more than one PR review family, so pr is required to say which one the dispatch means. Pass pr with owner/repo#123."
+  review_pr_required: "This Issue holds more than one PR review family, so pr is required to say which one the dispatch means. Pass pr with owner/repo#123.",
+  host_budget_exceeded: 'The host budget refuses a new activation: memory pressure, available memory, load, the live agent cap, or the gate did not answer in time (it fails closed). The note lists each reading and its limit. Retry when the host recovers or reap an agent; the operator override is host_budget_override="<reason>" on this dispatch (recorded in the xt audit log and the Issue Journal).'
 };
 function fixForRefusalReason(reason) {
   if (!reason)
@@ -28720,6 +28943,7 @@ var SPECIALIST_DISPATCH_PARAMS = {
   pr: "pr-reviewer only. PR identity, `owner/repo#123` or a GitHub PR URL. The reviewer family is " + "keyed by issue_ref when one is given, falling back to this repo+PR pair, so a second dispatch " + "for the same PR reaches the reviewer that already read it. Two PRs under one Issue are two " + "families, not one. Pass it on EVERY dispatch: an unparameterised pr-reviewer dispatch joins " + "no family, so a later parameterised one cannot find it. Refused for other Specialists and " + "alongside an inline contract.",
   head_sha: "pr-reviewer only. The commit SHA this dispatch reviews (7-40 hex). With a live family reviewer " + "it becomes the delta range (`previous head..head`) on the resume; absent means the reviewer " + "reads the current PR head itself. Re-dispatching the head the reviewer already holds is " + "refused as review_head_unchanged rather than resumed on an empty diff.",
   fresh: "pr-reviewer only. Force a NEW reviewer even when a live one owns the PR family instead of " + "resuming it. The forced replacement is journaled on the Issue (and emitted as a forensic " + "event) because re-seating a reviewer that already holds the findings is a decision. Also the " + "way to re-review a head that is already recorded, or to replace a reviewer stuck on an ask.",
+  host_budget_override: "Operator override of the host budget (memory pressure, available memory, load, live agent cap) " + "for THIS dispatch only: the reason you give is written to the xt audit log and, when the " + "dispatch names an Issue, to that Issue's Journal. Use it only on the operator's word. Absent " + "means the gate applies; a dispatch the gate refuses comes back as host_budget_exceeded.",
   model_override: "Override the configured model for THIS activation only. An unavailable model is refused before " + "the session is created, never silently replaced.",
   thinking_override: `Override the definition thinking_level for THIS activation only (${THINKING_LEVELS.join("|")}). ` + "Absent means the definition level. An unknown value is refused before the session is created, " + "never silently replaced.",
   epic_context_depth: "Walk the Substrate Issue parent relation UP this many hops (1 = immediate parent, 2 = parent + " + "grandparent) and render each ancestor contract into the turn-1 '## Epic lineage' section. Must " + "be 1 or 2; anything else is refused. Omit when no lineage is requested. Honoured for an inline " + "contract ONLY when parent_ref is given (a parentless auto-created Issue has no lineage); still " + "dropped for parentless inline creates.",
@@ -28924,6 +29148,7 @@ var specialistDispatchSchema = objectType({
   head_sha: stringType().optional().describe(SPECIALIST_DISPATCH_PARAMS.head_sha),
   fresh: booleanType().optional().describe(SPECIALIST_DISPATCH_PARAMS.fresh),
   epic_context_depth: numberType().optional().describe(SPECIALIST_DISPATCH_PARAMS.epic_context_depth),
+  host_budget_override: stringType().optional().describe(SPECIALIST_DISPATCH_PARAMS.host_budget_override),
   model_override: stringType().optional().describe(SPECIALIST_DISPATCH_PARAMS.model_override),
   thinking_override: enumType(THINKING_LEVELS).optional().describe(SPECIALIST_DISPATCH_PARAMS.thinking_override),
   requested_by: stringType().optional().describe(SPECIALIST_DISPATCH_RUNTIME_PARAMS.mcp.requested_by),
@@ -30349,9 +30574,9 @@ async function verifyExactLineCitation(evidence, claim) {
 import { resolve as resolve12 } from "node:path";
 
 // src/activation/workspace-reconcile.ts
-import { appendFileSync as appendFileSync3, existsSync as existsSync23, mkdirSync as mkdirSync10, readdirSync as readdirSync7, readFileSync as readFileSync16, unlinkSync as unlinkSync5 } from "node:fs";
+import { appendFileSync as appendFileSync3, existsSync as existsSync23, mkdirSync as mkdirSync11, readdirSync as readdirSync7, readFileSync as readFileSync16, unlinkSync as unlinkSync5 } from "node:fs";
 import { userInfo } from "node:os";
-import { join as join23 } from "node:path";
+import { join as join24 } from "node:path";
 var PERMITTED = {
   holder_process_gone: new Set(["safe_free", "superseded", "manual_attention_required"]),
   holder_start_mismatch: new Set(["safe_free", "superseded", "manual_attention_required"]),
@@ -30428,7 +30653,7 @@ function reconciliationLogPath(workspace) {
   return `${leasePath(workspace).slice(0, -".json".length)}.reconcile.jsonl`;
 }
 function appendRecord(workspace, record) {
-  mkdirSync10(leaseDir(workspace), { recursive: true, mode: 448 });
+  mkdirSync11(leaseDir(workspace), { recursive: true, mode: 448 });
   appendFileSync3(reconciliationLogPath(workspace), `${JSON.stringify(record)}
 `, { mode: 384 });
 }
@@ -30488,11 +30713,11 @@ function projectUncertainWorkspaces(scope, probe = procLeaseProbe()) {
     if (!entry.endsWith(".json"))
       continue;
     const key = entry.slice(0, -".json".length);
-    const lease = readLeaseFile(join23(dir, entry));
+    const lease = readLeaseFile(join24(dir, entry));
     const status = lease ? inspect({ ...scope, worktreePath: lease.worktreePath }, probe) : { state: "uncertain", uncertainReason: "unreadable_record" };
     if (status.state !== "uncertain")
       continue;
-    const log = readLogAt(join23(dir, `${key}.reconcile.jsonl`));
+    const log = readLogAt(join24(dir, `${key}.reconcile.jsonl`));
     const last = log[log.length - 1];
     out.push({
       workspace_key: key,

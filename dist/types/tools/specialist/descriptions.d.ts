@@ -44,6 +44,7 @@ export declare const SPECIALIST_DISPATCH_PARAMS: {
     readonly pr: string;
     readonly head_sha: string;
     readonly fresh: string;
+    readonly host_budget_override: string;
     readonly model_override: string;
     readonly thinking_override: string;
     readonly epic_context_depth: string;

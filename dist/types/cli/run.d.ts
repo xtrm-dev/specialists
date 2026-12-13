@@ -1,4 +1,5 @@
 import { constants as fsConstants, fstatSync, openSync, readSync, realpathSync, closeSync } from 'node:fs';
+import { type HostBudgetGate } from '../activation/host-budget.js';
 /** Output mode for foreground runs.
  *  - 'human'  (default) formatted event summaries to stdout + final output
  *  - 'json'   pi-compatible NDJSON event stream to stdout, one event per line
@@ -31,6 +32,8 @@ export interface RunArgs {
     staleBaseReason?: string;
     baseSha?: string;
     baseRef?: string;
+    /** CORE-2920: the operator's reason for running past a failing host budget gate. */
+    hostBudgetOverride?: string;
 }
 /**
  * Schema tag on the single event a `--background --json` launch prints.
@@ -109,6 +112,21 @@ export declare function readSafeSnapshotFile(cwd: string, file: string, maxBytes
 export declare function buildInjectedReviewerDiffVariables(cwd: string, maxFiles?: number, explicitBaseSha?: string): Record<string, string>;
 export declare function buildInjectedWriterDiffVariables(cwd: string, maxFiles?: number, explicitBaseSha?: string): Record<string, string>;
 export declare function buildInjectedObligationsDiffVariables(cwd: string, maxFiles?: number, explicitBaseSha?: string): Record<string, string>;
+/**
+ * Set by a `--background` parent on its detached child: the parent already ran the gate, so the
+ * child must not run it a second time (a second run would log a second override).
+ */
+export declare const HOST_BUDGET_CHECKED_ENV = "SPECIALISTS_HOST_BUDGET_CHECKED";
+/**
+ * The same host budget gate `specialist_dispatch` and `xt claude|pi|codex` run, applied to the
+ * legacy `sp run` launcher. Returns the process exit code to stop with, or null to go on. A refusal
+ * prints every reading and limit; a gate that could not run says so on stderr and goes on.
+ */
+export declare function gateRunOnHostBudget(args: Pick<RunArgs, 'name' | 'beadId' | 'hostBudgetOverride'>, deps?: {
+    gate?: HostBudgetGate;
+    env?: NodeJS.ProcessEnv;
+    stderr?: (text: string) => void;
+}): Promise<number | null>;
 export declare function run(): Promise<void>;
 export {};
 //# sourceMappingURL=run.d.ts.map
