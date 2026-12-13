@@ -32,15 +32,16 @@ gh pr review <pr> --repo <owner/repo> --comment|--approve|--request-changes --bo
 
 `PASS` → `--approve`, `PARTIAL` → `--comment`, `FAIL` → `--request-changes`.
 
-The reviewer model writes **line 1** exactly as
-`Review by pr-reviewer (<model>) at head <sha12>`, then its findings, then exactly one
-`- Verdict: PASS|PARTIAL|FAIL` line at column 0. The `gh` shim refuses a body without that
-header and verdict, derives the head and model from the text (never a flag), sets
-`commit_id` to the reviewed head, refuses a head that moved since the review was prepared,
-and refuses a review of the PR the same holder opened. The shim adds the attribution the
-model must not type — the visible `Agent <name> · run <id> · Issue <REF>` line and the
-hidden `<!-- agent=… -->` marker — from the process identity. The pr-reviewer definition carries the exact body
-lint; run it before posting.
+The reviewer model writes its findings and exactly one `- Verdict: PASS|PARTIAL|FAIL` line at
+column 0, and nothing the tool can write. `xt identity review-post` (reached through the
+`gh` shim) writes line 1, `Review by pr-reviewer (<model>) at head <sha12>`, from the session
+model and the head the reviewer names (`--head <sha>` or `$XTRM_REVIEW_HEAD`), and runs the body
+lint itself: no hidden marker, one verdict line, no absolute host path, under 60000 characters.
+It sets `commit_id` to the reviewed head, refuses a head that moved since the review was
+prepared, and refuses a review of the PR the same holder opened. It adds the attribution the
+model must not type — the visible `Agent <name> · run <id> · Issue <REF>` line and the hidden
+`<!-- agent=… -->` marker — from the process identity. A PR whose body has no marker is read
+from its Substrate PR link instead of being refused.
 
 Verify the post through the REST reviews API:
 `gh api repos/<owner>/<repo>/pulls/<n>/reviews` must show `xtrm-reviewer[bot]` and the
