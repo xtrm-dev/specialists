@@ -2,10 +2,48 @@ import * as z from 'zod';
 import type { ManifestPolicyTier } from './manifest-resolver.js';
 export declare const KebabCase: z.ZodString;
 export declare const ExtensionToggleSchema: z.ZodBoolean;
+/** One entry per Issue SCRUTINY level. `.trim().min(1)` so a whitespace-only value fails at load
+ *  time instead of surfacing as an unmapped level at dispatch (SPECIALISTS-4542). */
+export declare const ModelByScrutinySchema: z.ZodObject<{
+    LOW: z.ZodOptional<z.ZodString>;
+    MEDIUM: z.ZodOptional<z.ZodString>;
+    HIGH: z.ZodOptional<z.ZodString>;
+    CRITICAL: z.ZodOptional<z.ZodString>;
+}, "strict", z.ZodTypeAny, {
+    LOW?: string | undefined;
+    MEDIUM?: string | undefined;
+    HIGH?: string | undefined;
+    CRITICAL?: string | undefined;
+}, {
+    LOW?: string | undefined;
+    MEDIUM?: string | undefined;
+    HIGH?: string | undefined;
+    CRITICAL?: string | undefined;
+}>;
 export declare const ExecutionSchema: z.ZodObject<{
     mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
     model: z.ZodNullable<z.ZodString>;
     surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+    /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+     *  names an Issue takes the model for that revision's level, an explicit override still wins,
+     *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+     *  same table through `sp view --raw`. */
+    model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+        LOW: z.ZodOptional<z.ZodString>;
+        MEDIUM: z.ZodOptional<z.ZodString>;
+        HIGH: z.ZodOptional<z.ZodString>;
+        CRITICAL: z.ZodOptional<z.ZodString>;
+    }, "strict", z.ZodTypeAny, {
+        LOW?: string | undefined;
+        MEDIUM?: string | undefined;
+        HIGH?: string | undefined;
+        CRITICAL?: string | undefined;
+    }, {
+        LOW?: string | undefined;
+        MEDIUM?: string | undefined;
+        HIGH?: string | undefined;
+        CRITICAL?: string | undefined;
+    }>>;
     fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
     fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
     timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -61,6 +99,26 @@ export declare const ExecutionSchema: z.ZodObject<{
     mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
     model: z.ZodNullable<z.ZodString>;
     surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+    /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+     *  names an Issue takes the model for that revision's level, an explicit override still wins,
+     *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+     *  same table through `sp view --raw`. */
+    model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+        LOW: z.ZodOptional<z.ZodString>;
+        MEDIUM: z.ZodOptional<z.ZodString>;
+        HIGH: z.ZodOptional<z.ZodString>;
+        CRITICAL: z.ZodOptional<z.ZodString>;
+    }, "strict", z.ZodTypeAny, {
+        LOW?: string | undefined;
+        MEDIUM?: string | undefined;
+        HIGH?: string | undefined;
+        CRITICAL?: string | undefined;
+    }, {
+        LOW?: string | undefined;
+        MEDIUM?: string | undefined;
+        HIGH?: string | undefined;
+        CRITICAL?: string | undefined;
+    }>>;
     fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
     fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
     timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -116,6 +174,26 @@ export declare const ExecutionSchema: z.ZodObject<{
     mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
     model: z.ZodNullable<z.ZodString>;
     surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+    /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+     *  names an Issue takes the model for that revision's level, an explicit override still wins,
+     *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+     *  same table through `sp view --raw`. */
+    model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+        LOW: z.ZodOptional<z.ZodString>;
+        MEDIUM: z.ZodOptional<z.ZodString>;
+        HIGH: z.ZodOptional<z.ZodString>;
+        CRITICAL: z.ZodOptional<z.ZodString>;
+    }, "strict", z.ZodTypeAny, {
+        LOW?: string | undefined;
+        MEDIUM?: string | undefined;
+        HIGH?: string | undefined;
+        CRITICAL?: string | undefined;
+    }, {
+        LOW?: string | undefined;
+        MEDIUM?: string | undefined;
+        HIGH?: string | undefined;
+        CRITICAL?: string | undefined;
+    }>>;
     fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
     fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
     timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -196,6 +274,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -251,6 +349,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -306,6 +424,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -633,6 +771,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -688,6 +846,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -743,6 +921,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -1070,6 +1268,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -1125,6 +1343,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -1180,6 +1418,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -1509,6 +1767,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -1564,6 +1842,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -1619,6 +1917,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -1946,6 +2264,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -2001,6 +2339,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -2056,6 +2414,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -2383,6 +2761,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -2438,6 +2836,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -2493,6 +2911,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -2822,6 +3260,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -2877,6 +3335,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -2932,6 +3410,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -3259,6 +3757,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -3314,6 +3832,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -3369,6 +3907,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -3696,6 +4254,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -3751,6 +4329,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -3806,6 +4404,26 @@ export declare const SpecialistSchema: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+            /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+             *  names an Issue takes the model for that revision's level, an explicit override still wins,
+             *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+             *  same table through `sp view --raw`. */
+            model_by_scrutiny: z.ZodOptional<z.ZodObject<{
+                LOW: z.ZodOptional<z.ZodString>;
+                MEDIUM: z.ZodOptional<z.ZodString>;
+                HIGH: z.ZodOptional<z.ZodString>;
+                CRITICAL: z.ZodOptional<z.ZodString>;
+            }, "strict", z.ZodTypeAny, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }, {
+                LOW?: string | undefined;
+                MEDIUM?: string | undefined;
+                HIGH?: string | undefined;
+                CRITICAL?: string | undefined;
+            }>>;
             fallback_model: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
             timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -4118,7 +4736,7 @@ export type ScriptEntry = {
     label?: string;
 };
 /** Flat execution sub-fields an override layer may set. */
-export declare const OVERRIDE_ALLOWED_EXECUTION_FIELDS: readonly ["model", "fallback_model", "fallback_models", "timeout_ms", "stall_timeout_ms", "interactive", "thinking_level", "lease_waiver", "claude_bridge", "max_retries", "prompt_limit_bytes", "stdout_limit_bytes"];
+export declare const OVERRIDE_ALLOWED_EXECUTION_FIELDS: readonly ["model", "fallback_model", "fallback_models", "model_by_scrutiny", "timeout_ms", "stall_timeout_ms", "interactive", "thinking_level", "lease_waiver", "claude_bridge", "max_retries", "prompt_limit_bytes", "stdout_limit_bytes"];
 /** Nested execution leaf paths an override layer may set. Relative to `specialist.execution`.
  *  `extensions.serena` stays allowlisted so legacy overrides keep validating; the
  *  runtime ignores it (Serena retired, unitAI-e67up.8). */
