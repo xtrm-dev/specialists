@@ -286,6 +286,56 @@ describe('PR-review family — one reviewer per family', () => {
     await next.result;
   });
 
+  it('releases the family claim when the resume itself is refused (MEDIUM review finding)', async () => {
+    const session = fakeSession();
+    const { host, forensics } = newHost(session);
+
+    const first = await dispatch(host, { review: { pr: PR, head: HEAD_A } });
+    await first.result;
+
+    // A refused resume is rethrown straight out of the dispatch (no `reject`, no admission):
+    // the exit that used to leak the claim.
+    const resume = vi.spyOn(host, 'resume').mockRejectedValueOnce(
+      new DispatchRejectedError('model_unavailable', { note: 'no route for the resumed attempt' }),
+    );
+    const refused = await dispatch(host, { review: { pr: PR, head: HEAD_B } }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect((refused as DispatchRejectedError).reason).toBe('model_unavailable');
+    expect(forensics.names).toContain('reviewer_family_resume_failed');
+
+    const next = await dispatch(host, { review: { pr: PR, head: HEAD_B } });
+    expect(next.activationId).toBe(first.activationId);
+    expect(next.review?.mode).toBe('resumed');
+    expect(next.review?.previousHead).toBe(HEAD_A);
+    expect(resume).toHaveBeenCalledTimes(2);
+    await next.result;
+  });
+
+  it('releases the family claim when a refusal is thrown instead of rejected (MEDIUM review finding)', async () => {
+    const session = fakeSession();
+    const { host, workItems } = newHost(session);
+
+    // The lease refusal is REBUILT and thrown rather than routed through `reject`, and so is any
+    // store error: same boundary, and the one the previous fix missed.
+    const original = workItems.epicAncestors;
+    workItems.epicAncestors = async () => {
+      throw new DispatchRejectedError('workspace_held_by_another_writer', { holder: 'act:other' });
+    };
+    const refused = await dispatch(host, { review: { pr: PR, head: HEAD_A } }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect((refused as DispatchRejectedError).reason).toBe('workspace_held_by_another_writer');
+    expect(host.list()).toHaveLength(0);
+
+    workItems.epicAncestors = original;
+    const good = await dispatch(host, { review: { pr: PR, head: HEAD_A } });
+    expect(good.review?.mode).toBe('started');
+    await good.result;
+  });
+
   it('refuses a pr-less dispatch when the Issue holds more than one PR family', async () => {
     const session = fakeSession();
     const { host } = newHost(session);

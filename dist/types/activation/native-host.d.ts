@@ -672,6 +672,18 @@ export declare class NativeActivationHost {
      */
     start(request: ActivationRequest): Promise<ActivationHandle>;
     /**
+     * The family key this dispatch would claim, or undefined when it claims none.
+     *
+     * A malformed `pr` claims nothing: `startDispatch` owns that refusal and says why. Only a
+     * pr-reviewer dispatch with review parameters joins a family.
+     */
+    private reviewClaimKey;
+    /**
+     * The dispatch body. `start()` owns the in-flight family claim; this method owns everything
+     * else, and must not take or release that claim.
+     */
+    private startDispatch;
+    /**
      * Decide whether this review dispatch starts a reviewer or hands its head to the live one.
      *
      * Reached only for a `pr-reviewer` dispatch that carries review parameters. The doctrine rule,

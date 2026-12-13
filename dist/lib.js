@@ -26084,6 +26084,30 @@ class NativeActivationHost {
   async start(request) {
     const activationId = `act:${randomUUID4().slice(0, 12)}`;
     const attemptId = `att:${activationId.slice(4)}:1`;
+    const claimKey = this.reviewClaimKey(request);
+    if (!claimKey)
+      return this.startDispatch(request, activationId, attemptId);
+    const holder = this.reviewFamilyInFlight.get(claimKey);
+    if (holder !== undefined) {
+      return this.startDispatch(request, activationId, attemptId, { key: claimKey, holder });
+    }
+    this.reviewFamilyInFlight.set(claimKey, activationId);
+    try {
+      return await this.startDispatch(request, activationId, attemptId, { key: claimKey });
+    } finally {
+      this.reviewFamilyInFlight.delete(claimKey);
+    }
+  }
+  reviewClaimKey(request) {
+    if (!request.review || request.specialist !== PR_REVIEWER_SPECIALIST)
+      return;
+    const rawPr = (request.review.pr ?? "").trim();
+    const pr = rawPr ? normalizePrRef(rawPr) : undefined;
+    if (rawPr && !pr)
+      return;
+    return reviewFamilyKey({ issueRef: request.issueRef, pr });
+  }
+  async startDispatch(request, activationId, attemptId, reviewClaim) {
     const participantId = `specialist::${request.specialist}`;
     const { dispatcher, requestedByParticipantId, coordinatorSessionId } = resolveRequestDispatcher(request);
     const dispatcherEnv = dispatcherEnvOverlay(dispatcher);
@@ -26126,7 +26150,6 @@ class NativeActivationHost {
       release();
     };
     const reject = (reason, detail = {}) => {
-      releaseFamilyGuard();
       releaseLeaseOnRefusal();
       releaseClaimForRefusal();
       removeWorkspaceOnRefusal();
@@ -26139,13 +26162,6 @@ class NativeActivationHost {
       });
     };
     let reviewOutcome;
-    let reviewGuardKey;
-    const releaseFamilyGuard = () => {
-      if (!reviewGuardKey)
-        return;
-      this.reviewFamilyInFlight.delete(reviewGuardKey);
-      reviewGuardKey = undefined;
-    };
     if (request.review) {
       if (request.specialist !== PR_REVIEWER_SPECIALIST) {
         return reject("review_params_unsupported", {
@@ -26172,15 +26188,12 @@ class NativeActivationHost {
           note: "review parameters need an issueRef or a pr to name the review family"
         });
       }
-      const admitting = this.reviewFamilyInFlight.get(reviewFamily);
-      if (admitting) {
+      if (reviewClaim?.holder) {
         return reject("reviewer_family_busy", {
-          activationId: admitting,
-          note: `dispatch ${admitting} for PR family '${reviewFamily}' is being admitted right now, ` + "so starting a second reviewer would duplicate the family. Wait for it to return."
+          activationId: reviewClaim.holder,
+          note: `dispatch ${reviewClaim.holder} for PR family '${reviewFamily}' is being admitted ` + "right now, so starting a second reviewer would duplicate the family. Wait for it to " + "return."
         });
       }
-      this.reviewFamilyInFlight.set(reviewFamily, activationId);
-      reviewGuardKey = reviewFamily;
       const decision = await this.decideReviewFamily({
         request,
         review: {
@@ -26196,18 +26209,11 @@ class NativeActivationHost {
         emit,
         reject
       });
-      if (decision.resumed) {
-        releaseFamilyGuard();
+      if (decision.resumed)
         return decision.resumed;
-      }
       reviewOutcome = decision.outcome;
     }
-    try {
-      await this.republishOncePerProcess();
-    } catch (error) {
-      releaseFamilyGuard();
-      throw error;
-    }
+    await this.republishOncePerProcess();
     const specialist = await this.loader.get(request.specialist).catch((error) => {
       if (error instanceof ClaudeBridgeRouteModelMismatchError) {
         return reject("claude_bridge_route_model_mismatch", {
@@ -27013,8 +27019,6 @@ class NativeActivationHost {
       };
     } catch (error) {
       throw error;
-    } finally {
-      releaseFamilyGuard();
     }
   }
   async decideReviewFamily(args) {

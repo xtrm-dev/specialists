@@ -177,11 +177,13 @@ import { NULL_AUTHORITY_WRITER, type AuthorityWriter } from './authority-store.j
 import {
   DispatchRejectedError,
   type ActivationHandle,
+  type ActivationId,
   type ActivationRequest,
   type ActivationResult,
   type ActivationSnapshot,
   type ActivationState,
   type ActivationTokenUsage,
+  type AttemptId,
   type LiveActivationStats,
   THINKING_LEVELS,
   type WorkspaceAccess,
@@ -1387,6 +1389,48 @@ export class NativeActivationHost {
   async start(request: ActivationRequest): Promise<ActivationHandle> {
     const activationId = `act:${randomUUID().slice(0, 12)}`;
     const attemptId = `att:${activationId.slice(4)}:1`;
+    // SPECIALISTS-4545: the in-flight family claim has exactly ONE release boundary — this
+    // wrapper's `finally`. Enumerating exits inside the dispatch body was tried and leaked on
+    // every error path that does not go through `reject()` (a refused resume, a lease thrown
+    // before it, a store or loader error); one try/finally cannot be forgotten by a later edit.
+    const claimKey = this.reviewClaimKey(request);
+    if (!claimKey) return this.startDispatch(request, activationId, attemptId);
+    const holder = this.reviewFamilyInFlight.get(claimKey);
+    if (holder !== undefined) {
+      return this.startDispatch(request, activationId, attemptId, { key: claimKey, holder });
+    }
+    this.reviewFamilyInFlight.set(claimKey, activationId);
+    try {
+      return await this.startDispatch(request, activationId, attemptId, { key: claimKey });
+    } finally {
+      this.reviewFamilyInFlight.delete(claimKey);
+    }
+  }
+
+  /**
+   * The family key this dispatch would claim, or undefined when it claims none.
+   *
+   * A malformed `pr` claims nothing: `startDispatch` owns that refusal and says why. Only a
+   * pr-reviewer dispatch with review parameters joins a family.
+   */
+  private reviewClaimKey(request: ActivationRequest): string | undefined {
+    if (!request.review || request.specialist !== PR_REVIEWER_SPECIALIST) return undefined;
+    const rawPr = (request.review.pr ?? '').trim();
+    const pr = rawPr ? normalizePrRef(rawPr) : undefined;
+    if (rawPr && !pr) return undefined;
+    return reviewFamilyKey({ issueRef: request.issueRef, pr });
+  }
+
+  /**
+   * The dispatch body. `start()` owns the in-flight family claim; this method owns everything
+   * else, and must not take or release that claim.
+   */
+  private async startDispatch(
+    request: ActivationRequest,
+    activationId: ActivationId,
+    attemptId: AttemptId,
+    reviewClaim?: { key: string; holder?: string },
+  ): Promise<ActivationHandle> {
     // `::` is the house separator for every participant kind in deriveParticipantId
     // (`orch::`, `node::`, `<container>::emitter::`), and it is what the identity
     // migration writes. A single colon here would produce a participant_id that no
@@ -1487,7 +1531,6 @@ export class NativeActivationHost {
 
     const reject = (reason: string, detail: Record<string, unknown> = {}): never => {
       // All first, so no refusal path can forget any of them.
-      releaseFamilyGuard();
       releaseLeaseOnRefusal();
       releaseClaimForRefusal();
       removeWorkspaceOnRefusal();
@@ -1511,20 +1554,6 @@ export class NativeActivationHost {
     // decide "nobody owns it" and start two reviewers. The in-flight claim is taken
     // synchronously and released when this start() settles, either way (pr-review 2026-12-13, LOW).
     let reviewOutcome: ReviewDispatchOutcome | undefined;
-    let reviewGuardKey: string | undefined;
-    /**
-     * Release the in-flight family claim, whoever ends this dispatch and however.
-     *
-     * Called from `reject()` (every refusal, including the ones thrown before admission),
-     * from the resume return, and from the admission `finally`. A claim left behind is worse
-     * than the race it prevents: every later head for the family — and `fresh:true` itself —
-     * is refused `reviewer_family_busy` until the host restarts.
-     */
-    const releaseFamilyGuard = (): void => {
-      if (!reviewGuardKey) return;
-      this.reviewFamilyInFlight.delete(reviewGuardKey);
-      reviewGuardKey = undefined;
-    };
     if (request.review) {
       if (request.specialist !== PR_REVIEWER_SPECIALIST) {
         return reject('review_params_unsupported', {
@@ -1551,16 +1580,14 @@ export class NativeActivationHost {
           note: 'review parameters need an issueRef or a pr to name the review family',
         });
       }
-      const admitting = this.reviewFamilyInFlight.get(reviewFamily);
-      if (admitting) {
+      if (reviewClaim?.holder) {
         return reject('reviewer_family_busy', {
-          activationId: admitting,
-          note: `dispatch ${admitting} for PR family '${reviewFamily}' is being admitted right now, `
-            + 'so starting a second reviewer would duplicate the family. Wait for it to return.',
+          activationId: reviewClaim.holder,
+          note: `dispatch ${reviewClaim.holder} for PR family '${reviewFamily}' is being admitted `
+            + 'right now, so starting a second reviewer would duplicate the family. Wait for it to '
+            + 'return.',
         });
       }
-      this.reviewFamilyInFlight.set(reviewFamily, activationId);
-      reviewGuardKey = reviewFamily;
       const decision = await this.decideReviewFamily({
         request,
         review: {
@@ -1576,13 +1603,7 @@ export class NativeActivationHost {
         emit,
         reject,
       });
-      if (decision.resumed) {
-        // The resume IS the answer for this family; the claim has done its job. Released here
-        // because this return sits before the admission try whose `finally` owns the
-        // started path (pr-review 2026-12-13, HIGH: a leaked claim wedges the family).
-        releaseFamilyGuard();
-        return decision.resumed;
-      }
+      if (decision.resumed) return decision.resumed;
       reviewOutcome = decision.outcome;
     }
 
@@ -1590,12 +1611,7 @@ export class NativeActivationHost {
     // process serves. Not awaited into the refusal path — a backlog must never refuse a
     // dispatch — but awaited here so the pass has finished before any new settlement is
     // written, which keeps the reconciliation reads and the writes from interleaving.
-    try {
-      await this.republishOncePerProcess();
-    } catch (error) {
-      releaseFamilyGuard();
-      throw error;
-    }
+    await this.republishOncePerProcess();
 
     const specialist = await this.loader.get(request.specialist).catch((error: unknown) => {
       // SPECIALISTS-4442: a Specialist the operator allow list names but cannot give a bridged
@@ -2942,10 +2958,6 @@ export class NativeActivationHost {
       // throw here has nothing left to unwind. Kept as an explicit re-throw so the boundary
       // is visible rather than implied by the absence of a catch.
       throw error;
-    } finally {
-      // The family is claimable again as soon as this dispatch has started, been refused, or
-      // returned the resumed handle: the registry row (or the refusal) is the durable answer.
-      releaseFamilyGuard();
     }
   }
 
