@@ -79,7 +79,13 @@ function makeSdk(failFirst = false): PiSdk {
 
 interface Journaled { ref: string; kind: string; summary?: string }
 
-function setup(options: { table?: Record<string, string> | undefined; scrutiny?: unknown; journalThrows?: boolean; failFirst?: boolean }) {
+function setup(options: {
+  table?: Record<string, string> | undefined;
+  scrutiny?: unknown;
+  journalThrows?: boolean;
+  failFirst?: boolean;
+  fallbackModels?: string[];
+}) {
   const journal: Journaled[] = [];
   const base = testWorkItems({ description: DESCRIPTION });
   const workItems: SpecialistWorkItemBoundary = {
@@ -102,6 +108,7 @@ function setup(options: { table?: Record<string, string> | undefined; scrutiny?:
           metadata: { name: 'worker', version: '1.0.0', description: 'd', category: 'c' },
           execution: {
             model: 'testprov/spec-model',
+            ...(options.fallbackModels ? { fallback_models: options.fallbackModels } : {}),
             ...(options.table ? { model_by_scrutiny: options.table } : {}),
             permission_required: 'READ_ONLY',
             response_format: 'text',
@@ -187,7 +194,7 @@ describe('model_by_scrutiny on dispatch (SPECIALISTS-4542)', () => {
     expect(decisions).toHaveLength(1);
     expect(decisions[0]!.ref).toBe('ISSUE-1');
     expect(decisions[0]!.summary).toContain('testprov/override-model');
-    expect(decisions[0]!.summary).toContain(`HIGH model_by_scrutiny pick ${SONNET}`);
+    expect(decisions[0]!.summary).toContain(`not ${SONNET} (HIGH model_by_scrutiny pick)`);
   });
 
   it('journals the decision for an override on a spec without a table too', async () => {
@@ -223,5 +230,76 @@ describe('model_by_scrutiny on dispatch (SPECIALISTS-4542)', () => {
     expect(decisions).toHaveLength(1);
     expect(decisions[0]!.summary).toContain('(retry)');
     expect(decisions[0]!.summary).toContain('testprov/override-model');
+    // It names the model the override replaced (the HIGH table pick), not the spec model.
+    expect(decisions[0]!.summary).toContain(`not ${SONNET}`);
+    expect(decisions[0]!.summary).not.toContain('testprov/spec-model');
+  });
+
+  // Review findings on PR #604 (SPECIALISTS-4542).
+
+  it('writes NO decision for an override dispatch that is then refused (model_unavailable)', async () => {
+    const { host, journal } = setup({ table: TABLE, scrutiny: 'HIGH' });
+    await expect(host.start({
+      specialist: 'worker', issueRef: 'ISSUE-1', requestedByParticipantId: 'coordinator',
+      modelOverride: 'testprov/nope',
+    })).rejects.toMatchObject({ reason: 'model_unavailable' });
+    expect(journal.filter((entry) => entry.kind === 'decision')).toHaveLength(0);
+  });
+
+  it('writes NO decision for an override dispatch refused by an invalid thinking override', async () => {
+    const { host, journal } = setup({ table: TABLE, scrutiny: 'HIGH' });
+    await expect(host.start({
+      specialist: 'worker', issueRef: 'ISSUE-1', requestedByParticipantId: 'coordinator',
+      modelOverride: 'testprov/override-model', thinkingOverride: 'bogus',
+    })).rejects.toMatchObject({ reason: 'invalid_thinking_override' });
+    expect(journal.filter((entry) => entry.kind === 'decision')).toHaveLength(0);
+  });
+
+  it('refuses a table model that is unavailable when no fallback exists, and writes no decision', async () => {
+    const { host, journal } = setup({ table: { HIGH: 'testprov/not-installed' }, scrutiny: 'HIGH' });
+    await expect(host.start({
+      specialist: 'worker', issueRef: 'ISSUE-1', requestedByParticipantId: 'coordinator',
+    })).rejects.toMatchObject({ reason: 'model_unavailable' });
+    expect(journal.filter((entry) => entry.kind === 'decision')).toHaveLength(0);
+  });
+
+  it('walks fallback_models when the table model is unavailable', async () => {
+    const { host } = setup({
+      table: { HIGH: 'testprov/not-installed' }, scrutiny: 'HIGH', fallbackModels: [FLASH],
+    });
+    const snap = await dispatch(host);
+    expect(snap.requestedModel).toBe('testprov/not-installed');
+    expect(snap.resolvedModel).toBe(FLASH);
+  });
+
+  it('records the table decision on activation_admitted', async () => {
+    const events: Array<{ name: string; payload?: Record<string, unknown> }> = [];
+    const { host } = setup({ table: TABLE, scrutiny: 'HIGH' });
+    (host as unknown as { forensics: { emit: (e: { name: string; payload?: Record<string, unknown> }) => void } })
+      .forensics.emit = (e) => { events.push(e); };
+    await dispatch(host);
+    const admitted = events.find((e) => e.name === 'activation_admitted');
+    expect(admitted?.payload?.model_by_scrutiny).toBe('HIGH');
+    expect(admitted?.payload?.model_by_scrutiny_fallback).toBeNull();
+
+    events.length = 0;
+    const unreadable = setup({ table: TABLE, scrutiny: undefined });
+    (unreadable.host as unknown as { forensics: { emit: (e: { name: string; payload?: Record<string, unknown> }) => void } })
+      .forensics.emit = (e) => { events.push(e); };
+    await dispatch(unreadable.host);
+    const fallback = events.find((e) => e.name === 'activation_admitted');
+    expect(fallback?.payload?.model_by_scrutiny).toBeNull();
+    expect(fallback?.payload?.model_by_scrutiny_fallback).toBe('scrutiny_unreadable');
+  });
+
+  it('a retry without an override keeps the table model', async () => {
+    const { host } = setup({ table: TABLE, scrutiny: 'HIGH', failFirst: true });
+    const first = await host.start({ specialist: 'worker', issueRef: 'ISSUE-1', requestedByParticipantId: 'coordinator' });
+    await first.result;
+    const retried = await host.retry(first.activationId);
+    await retried.result;
+    const snap = host.inspect(first.activationId)!;
+    expect(snap.requestedModel).toBe(SONNET);
+    expect(snap.resolvedModel).toBe(SONNET);
   });
 });

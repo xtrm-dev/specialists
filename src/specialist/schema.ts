@@ -16,6 +16,15 @@ const MetadataSchema = z.object({
 
 export const ExtensionToggleSchema = z.boolean();
 
+/** One entry per Issue SCRUTINY level. `.trim().min(1)` so a whitespace-only value fails at load
+ *  time instead of surfacing as an unmapped level at dispatch (SPECIALISTS-4542). */
+export const ModelByScrutinySchema = z.object({
+  LOW: z.string().trim().min(1).optional(),
+  MEDIUM: z.string().trim().min(1).optional(),
+  HIGH: z.string().trim().min(1).optional(),
+  CRITICAL: z.string().trim().min(1).optional(),
+}).strict();
+
 export const ExecutionSchema = z.object({
   mode: z.enum(['tool', 'skill', 'auto']).default('auto'),
   model: z.string().nullable(),
@@ -24,12 +33,7 @@ export const ExecutionSchema = z.object({
    *  names an Issue takes the model for that revision's level, an explicit override still wins,
    *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
    *  same table through `sp view --raw`. */
-  model_by_scrutiny: z.object({
-    LOW: z.string().min(1).optional(),
-    MEDIUM: z.string().min(1).optional(),
-    HIGH: z.string().min(1).optional(),
-    CRITICAL: z.string().min(1).optional(),
-  }).strict().optional(),
+  model_by_scrutiny: ModelByScrutinySchema.optional(),
   fallback_model: z.string().nullable().optional(),
   fallback_models: z.array(z.string()).nullable().optional(),
   timeout_ms: z.number().default(120_000),
@@ -201,6 +205,7 @@ export const OVERRIDE_ALLOWED_EXECUTION_FIELDS = [
   'model',
   'fallback_model',
   'fallback_models',
+  'model_by_scrutiny',
   'timeout_ms',
   'stall_timeout_ms',
   'interactive',

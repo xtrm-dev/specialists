@@ -82,5 +82,7 @@ describe('ExecutionSchema model_by_scrutiny', () => {
     expect(ExecutionSchema.parse({ ...base, model_by_scrutiny: TABLE }).model_by_scrutiny).toEqual(TABLE);
     expect(() => ExecutionSchema.parse({ ...base, model_by_scrutiny: { SEVERE: 'x' } })).toThrow();
     expect(() => ExecutionSchema.parse({ ...base, model_by_scrutiny: { HIGH: '' } })).toThrow();
+    // Whitespace-only is rejected at load time, not discovered as level_unmapped at dispatch.
+    expect(() => ExecutionSchema.parse({ ...base, model_by_scrutiny: { HIGH: '   ' } })).toThrow();
   });
 });

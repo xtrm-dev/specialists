@@ -339,8 +339,8 @@ async function journalModelOverrideDecision(
     specialist: string;
     override: string;
     requestedBy: string | undefined;
-    specialistModel: string | undefined;
-    tableSelection: ScrutinySelection;
+    /** The model the override replaced, and where that model came from. */
+    replacedModel: { source: string; model: string | undefined };
     on: 'dispatch' | 'retry';
   },
 ): Promise<void> {
@@ -351,9 +351,7 @@ async function journalModelOverrideDecision(
       summary:
         `model_override (${entry.on}): activation ${entry.activationId} of ${evidenceValue(entry.specialist, 'unknown')} `
         + `runs on ${evidenceValue(entry.override, 'unknown')} by explicit override`
-        + (entry.tableSelection.kind === 'selected'
-          ? `, not the ${entry.tableSelection.level} model_by_scrutiny pick ${entry.tableSelection.model}`
-          : `, not the specialist model ${evidenceValue(entry.specialistModel, 'unset')}`)
+        + `, not ${evidenceValue(entry.replacedModel.model, 'unset')} (${entry.replacedModel.source})`
         + `; requested_by=${evidenceValue(entry.requestedBy, 'unknown')}`,
     });
   } catch (error) {
@@ -363,7 +361,6 @@ async function journalModelOverrideDecision(
     );
   }
 }
-
 
 /** One in-flight tool call watched for over-threshold duration, per activation. */
 interface ToolDurationWatch {
@@ -831,7 +828,6 @@ export async function discoverDynamicExtensionTools(input: {
     try { created.session.dispose(); } catch { /* disposal failures are recorded by absence */ }
   }
 }
-
 
 /**
  * The activation's `cwd` and `agentDir` feed pi's resource loader, which is the ONLY
@@ -1999,9 +1995,10 @@ export class NativeActivationHost {
     // `execution.model_by_scrutiny` takes the model for the PINNED revision's SCRUTINY. The
     // spec's own `model` stays the "configured" model, so `configured_model` vs `requested_model`
     // on the activation record shows the table acted. An explicit override wins and skips the table.
-    const scrutinySelection = request.modelOverride
-      ? ({ kind: 'none' } as const)
-      : selectModelByScrutiny(execution.model_by_scrutiny, true, view.contract);
+    // The table pick is derived once. An override skips it for model selection but still needs it to
+    // say, in the decision entry, which model the override replaced.
+    const tablePick = selectModelByScrutiny(execution.model_by_scrutiny, true, view.contract);
+    const scrutinySelection: ScrutinySelection = request.modelOverride ? { kind: 'none' } : tablePick;
     const configuredChain = resolveModelChain(execution);
     const fullChain = scrutinySelection.kind === 'selected'
       ? resolveModelChain({ ...execution, model: scrutinySelection.model })
@@ -2009,21 +2006,6 @@ export class NativeActivationHost {
     const configuredModel = configuredChain[0];
     const modelChain = request.modelOverride ? [request.modelOverride] : fullChain;
     const requestedModel = request.modelOverride ?? fullChain[0];
-    if (request.modelOverride) {
-      // The override is a decision a later reader must be able to find on the Issue; the table
-      // pick is derivable from the pinned SCRUTINY, an override is not.
-      await journalModelOverrideDecision(workItems, {
-        issueRef,
-        participantId,
-        activationId,
-        specialist: request.specialist,
-        override: request.modelOverride,
-        requestedBy: requestedByParticipantId,
-        specialistModel: configuredModel,
-        tableSelection: selectModelByScrutiny(execution.model_by_scrutiny, true, view.contract),
-        on: 'dispatch',
-      });
-    }
     if (request.thinkingOverride !== undefined && !(THINKING_LEVELS as readonly string[]).includes(request.thinkingOverride)) {
       return reject('invalid_thinking_override', {
         thinkingOverride: request.thinkingOverride,
@@ -2437,6 +2419,25 @@ export class NativeActivationHost {
       tools: effectiveToolContract.toolsList.join(','),
       custom_tools: `${ASK_TOOL},${ESCALATE_TOOL}`,
     });
+    if (request.modelOverride) {
+      // An explicit override is a decision a later reader must be able to find on the Issue; the
+      // table pick is derivable from the pinned SCRUTINY, an override is not. Written only after
+      // admission: every refusal above (thinking override, model gate, tool contract, pre-scripts,
+      // bridge, lease) means no activation ran on this model, and a corrected redispatch would
+      // otherwise stack one entry per refused attempt.
+      await journalModelOverrideDecision(workItems, {
+        issueRef,
+        participantId,
+        activationId,
+        specialist: request.specialist,
+        override: request.modelOverride,
+        requestedBy: requestedByParticipantId,
+        replacedModel: tablePick.kind === 'selected'
+          ? { source: `${tablePick.level} model_by_scrutiny pick`, model: tablePick.model }
+          : { source: 'specialist model', model: configuredModel },
+        on: 'dispatch',
+      });
+    }
 
     emit('activation_starting', { pi_session_id: null });
 
@@ -4404,6 +4405,7 @@ export class NativeActivationHost {
       try { record.session.dispose(); } catch { /* best effort */ }
       record.unsubscribe();
       record.session = nextSession;
+      const replacedModel = record.snapshot.requestedModel;
       record.snapshot.requestedModel = overrideName;
       record.snapshot.resolvedModel = overrideResolved;
       record.snapshot.modelOverride = true;
@@ -4416,8 +4418,8 @@ export class NativeActivationHost {
           specialist: record.snapshot.specialist,
           override: overrideName,
           requestedBy: undefined,
-          specialistModel: record.snapshot.configuredModel,
-          tableSelection: { kind: 'none' },
+          // The model this attempt actually ran on (a table pick or the spec model), not the spec model.
+          replacedModel: { source: 'previous attempt', model: replacedModel },
           on: 'retry',
         });
       }

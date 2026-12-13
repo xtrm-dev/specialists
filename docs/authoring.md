@@ -144,13 +144,22 @@ and lives in the specialist definition:
   `requested_model` differs from `configured_model` shows the table acted, and the
   `activation_admitted` event carries `model_by_scrutiny` (the level that picked the model).
 - An explicit `model_override` (dispatch or retry) wins over the table and writes exactly one
-  `decision` journal entry on the Issue naming the override model. A journal failure warns and never
+  `decision` journal entry on the Issue, naming the override model and the model it replaced (the
+  table pick, the spec model, or the previous attempt's model on a retry). The entry is written only
+  once the activation is admitted: a dispatch refused for an unavailable model, an invalid thinking
+  override, a tool contract, a pre-script or a lease writes none. A journal failure warns and never
   blocks the dispatch.
 - No table, no Issue (an inline contract has its SCRUTINY at creation and is covered), or an
   unreadable or unmapped level keeps `execution.model`. The unreadable case warns once per process
   and sets `model_by_scrutiny_fallback` (the reason) on `activation_admitted`; it never blocks a dispatch.
 - A missing level key falls back to `execution.model`. `fallback_models` still follow the selected
-  model.
+  model, and a selected model that is unavailable is refused (`model_unavailable`) or walks
+  `fallback_models`, exactly like the spec model; it is never replaced silently.
+- The table is an override-allowed field: the global `user.json`, `~/.specialists/user/<name>` and
+  repo `.specialists/user/<name>` layers can set it for a package specialist (a layer value replaces
+  the whole table). Values are trimmed; a whitespace-only value is rejected at load time.
+- The table applies to the **native host** (`specialist_dispatch`, the Pi extension). The legacy
+  `sp run --bead` runner and node-supervisor members still use `execution.model`.
 - `xt pi|claude --issue <ref>` reads this same table from `sp view <role> --raw`; there is no second
   mapping in `xtrm-dev/core`.
 
