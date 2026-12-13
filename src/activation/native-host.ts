@@ -114,6 +114,7 @@ export function uncoveredHostEnvSpawns(toolsList: readonly string[]): string[] {
 }
 
 import { resolveModelChain } from '../specialist/model-chain.js';
+import { selectModelByScrutiny, type ScrutinySelection } from '../specialist/model-by-scrutiny.js';
 import { extractPurposeExcerpt, extractSections } from './contract-sections.js';
 import {
   defaultKindForOutputType,
@@ -323,6 +324,42 @@ function normalizeToolDurationWarnMs(value: unknown): number | undefined {
  */
 function evidenceValue(value: unknown, fallback: string): string {
   return sanitizeDispatcherValue(value) ?? fallback;
+}
+
+/**
+ * Journal the `decision` entry an explicit model override owes the Issue (SPECIALISTS-4542).
+ * Best effort: a journal that cannot be written warns and never fails the dispatch or retry.
+ */
+async function journalModelOverrideDecision(
+  workItems: SpecialistWorkItemBoundary,
+  entry: {
+    issueRef: string;
+    participantId: string | undefined;
+    activationId: string;
+    specialist: string;
+    override: string;
+    requestedBy: string | undefined;
+    /** The model the override replaced, and where that model came from. */
+    replacedModel: { source: string; model: string | undefined };
+    on: 'dispatch' | 'retry';
+  },
+): Promise<void> {
+  try {
+    await workItems.journal(entry.issueRef, 'decision', {
+      ...(entry.participantId ? { participantId: entry.participantId } : {}),
+      activationId: entry.activationId,
+      summary:
+        `model_override (${entry.on}): activation ${entry.activationId} of ${evidenceValue(entry.specialist, 'unknown')} `
+        + `runs on ${evidenceValue(entry.override, 'unknown')} by explicit override`
+        + `, not ${evidenceValue(entry.replacedModel.model, 'unset')} (${entry.replacedModel.source})`
+        + `; requested_by=${evidenceValue(entry.requestedBy, 'unknown')}`,
+    });
+  } catch (error) {
+    runtimeWarn(
+      'model-by-scrutiny',
+      `could not journal the model_override decision on ${entry.issueRef}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
 
 /** One in-flight tool call watched for over-threshold duration, per activation. */
@@ -791,7 +828,6 @@ export async function discoverDynamicExtensionTools(input: {
     try { created.session.dispose(); } catch { /* disposal failures are recorded by absence */ }
   }
 }
-
 
 /**
  * The activation's `cwd` and `agentDir` feed pi's resource loader, which is the ONLY
@@ -1955,10 +1991,21 @@ export class NativeActivationHost {
     // a retryable provider error (rate_limit/timeout/transient per the classifier shared
     // with the CLI runner) advances to the next model and the winner is recorded on the
     // snapshot, so attribution answers "what actually ran" rather than "what was first".
-    const fullChain = resolveModelChain(execution);
-    const configuredModel = fullChain[0];
+    // SPECIALISTS-4542: an Issue-backed dispatch of a Specialist that declares
+    // `execution.model_by_scrutiny` takes the model for the PINNED revision's SCRUTINY. The
+    // spec's own `model` stays the "configured" model, so `configured_model` vs `requested_model`
+    // on the activation record shows the table acted. An explicit override wins and skips the table.
+    // The table pick is derived once. An override skips it for model selection but still needs it to
+    // say, in the decision entry, which model the override replaced.
+    const tablePick = selectModelByScrutiny(execution.model_by_scrutiny, true, view.contract);
+    const scrutinySelection: ScrutinySelection = request.modelOverride ? { kind: 'none' } : tablePick;
+    const configuredChain = resolveModelChain(execution);
+    const fullChain = scrutinySelection.kind === 'selected'
+      ? resolveModelChain({ ...execution, model: scrutinySelection.model })
+      : configuredChain;
+    const configuredModel = configuredChain[0];
     const modelChain = request.modelOverride ? [request.modelOverride] : fullChain;
-    const requestedModel = request.modelOverride ?? configuredModel;
+    const requestedModel = request.modelOverride ?? fullChain[0];
     if (request.thinkingOverride !== undefined && !(THINKING_LEVELS as readonly string[]).includes(request.thinkingOverride)) {
       return reject('invalid_thinking_override', {
         thinkingOverride: request.thinkingOverride,
@@ -2362,13 +2409,16 @@ export class NativeActivationHost {
       requested_model: requestedModel,
       resolved_model: resolvedModel,
       model_override: Boolean(request.modelOverride),
+      // SPECIALISTS-4542: how model_by_scrutiny acted on this dispatch, so "which level picked
+      // this model" is answerable from the admission event without a new event name.
+      model_by_scrutiny: scrutinySelection.kind === 'selected' ? scrutinySelection.level : null,
+      model_by_scrutiny_fallback: scrutinySelection.kind === 'fallback' ? scrutinySelection.reason : null,
       thinking_level: thinkingLevel ?? null,
       thinking_override: request.thinkingOverride !== undefined,
       workspace: workspace.worktreePath,
       tools: effectiveToolContract.toolsList.join(','),
       custom_tools: `${ASK_TOOL},${ESCALATE_TOOL}`,
     });
-
     emit('activation_starting', { pi_session_id: null });
 
     // The ask/escalate tools are CUSTOM tools, admitted alongside the resolved allowlist
@@ -2842,6 +2892,27 @@ export class NativeActivationHost {
         note: 'contextRefs changed between prompt render and binding; re-dispatch to render the current context',
         rendered_context_hash: resolvedContext.hash,
         bound_context_hash: boundContextHash,
+      });
+    }
+
+    // Admission is complete: the session exists on the model that will run and the binding pins it.
+    // An explicit override is a decision a later reader must be able to find on the Issue; the table
+    // pick is derivable from the pinned SCRUTINY, an override is not. It is written here, after the
+    // LAST refusal in this method (thinking override, model gate, tool contract, pre-scripts, bridge
+    // route, lease, system prompt, binding, context hash). Anything earlier records a decision for an
+    // activation that never ran, and each corrected redispatch would stack another entry.
+    if (request.modelOverride) {
+      await journalModelOverrideDecision(workItems, {
+        issueRef,
+        participantId,
+        activationId,
+        specialist: request.specialist,
+        override: request.modelOverride,
+        requestedBy: requestedByParticipantId,
+        replacedModel: tablePick.kind === 'selected'
+          ? { source: `${tablePick.level} model_by_scrutiny pick`, model: tablePick.model }
+          : { source: 'specialist model', model: configuredModel },
+        on: 'dispatch',
       });
     }
 
@@ -4335,10 +4406,26 @@ export class NativeActivationHost {
       try { record.session.dispose(); } catch { /* best effort */ }
       record.unsubscribe();
       record.session = nextSession;
+      const replacedModel = record.snapshot.requestedModel;
       record.snapshot.requestedModel = overrideName;
       record.snapshot.resolvedModel = overrideResolved;
       record.snapshot.modelOverride = true;
       record.snapshot.piSessionId = nextSession.sessionId;
+      if (record.snapshot.issueRef) {
+        await journalModelOverrideDecision(record.workItems, {
+          issueRef: record.snapshot.issueRef,
+          participantId: record.snapshot.participantId,
+          activationId,
+          specialist: record.snapshot.specialist,
+          override: overrideName,
+          requestedBy: undefined,
+          // The model this attempt was REQUESTED on (a table pick, the spec model or an earlier
+          // override). After a fallback walk it may have run on `resolvedModel`; the entry names the
+          // requested one, which is the choice the override replaces.
+          replacedModel: { source: 'previous attempt', model: replacedModel },
+          on: 'retry',
+        });
+      }
       reusedSession = false;
     } else {
       record.unsubscribe();

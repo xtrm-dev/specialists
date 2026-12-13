@@ -32,6 +32,28 @@ export declare const OverrideExecutionSchema: z.ZodObject<{
     model: z.ZodNullable<z.ZodString>;
     fallback_model: z.ZodNullable<z.ZodString>;
     fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
+    /**
+     * Model per Issue SCRUTINY level (SPECIALISTS-4542). Listed in `OVERRIDE_ALLOWED_EXECUTION_FIELDS`
+     * (a model-selection field, like `model` and `fallback_models`), so it is settable here too.
+     * Not in the seeded template: a table is opt-in, and a null placeholder in every entry would only
+     * add churn to `sp init --global` and `sp doctor`.
+     */
+    model_by_scrutiny: z.ZodOptional<z.ZodNullable<z.ZodObject<{
+        LOW: z.ZodOptional<z.ZodString>;
+        MEDIUM: z.ZodOptional<z.ZodString>;
+        HIGH: z.ZodOptional<z.ZodString>;
+        CRITICAL: z.ZodOptional<z.ZodString>;
+    }, "strict", z.ZodTypeAny, {
+        LOW?: string | undefined;
+        MEDIUM?: string | undefined;
+        HIGH?: string | undefined;
+        CRITICAL?: string | undefined;
+    }, {
+        LOW?: string | undefined;
+        MEDIUM?: string | undefined;
+        HIGH?: string | undefined;
+        CRITICAL?: string | undefined;
+    }>>>;
     timeout_ms: z.ZodNullable<z.ZodNumber>;
     stall_timeout_ms: z.ZodNullable<z.ZodNumber>;
     interactive: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
@@ -55,6 +77,12 @@ export declare const OverrideExecutionSchema: z.ZodObject<{
     stall_timeout_ms: number | null;
     max_retries: number | null;
     thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
+    model_by_scrutiny?: {
+        LOW?: string | undefined;
+        MEDIUM?: string | undefined;
+        HIGH?: string | undefined;
+        CRITICAL?: string | undefined;
+    } | null | undefined;
     fallback_models?: string[] | null | undefined;
     interactive?: boolean | null | undefined;
     stdout_limit_bytes?: number | null | undefined;
@@ -69,6 +97,12 @@ export declare const OverrideExecutionSchema: z.ZodObject<{
     stall_timeout_ms: number | null;
     max_retries: number | null;
     thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
+    model_by_scrutiny?: {
+        LOW?: string | undefined;
+        MEDIUM?: string | undefined;
+        HIGH?: string | undefined;
+        CRITICAL?: string | undefined;
+    } | null | undefined;
     fallback_models?: string[] | null | undefined;
     interactive?: boolean | null | undefined;
     stdout_limit_bytes?: number | null | undefined;
@@ -181,6 +215,28 @@ export declare const GlobalSpecialistOverrideSchema: z.ZodObject<{
         model: z.ZodNullable<z.ZodString>;
         fallback_model: z.ZodNullable<z.ZodString>;
         fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
+        /**
+         * Model per Issue SCRUTINY level (SPECIALISTS-4542). Listed in `OVERRIDE_ALLOWED_EXECUTION_FIELDS`
+         * (a model-selection field, like `model` and `fallback_models`), so it is settable here too.
+         * Not in the seeded template: a table is opt-in, and a null placeholder in every entry would only
+         * add churn to `sp init --global` and `sp doctor`.
+         */
+        model_by_scrutiny: z.ZodOptional<z.ZodNullable<z.ZodObject<{
+            LOW: z.ZodOptional<z.ZodString>;
+            MEDIUM: z.ZodOptional<z.ZodString>;
+            HIGH: z.ZodOptional<z.ZodString>;
+            CRITICAL: z.ZodOptional<z.ZodString>;
+        }, "strict", z.ZodTypeAny, {
+            LOW?: string | undefined;
+            MEDIUM?: string | undefined;
+            HIGH?: string | undefined;
+            CRITICAL?: string | undefined;
+        }, {
+            LOW?: string | undefined;
+            MEDIUM?: string | undefined;
+            HIGH?: string | undefined;
+            CRITICAL?: string | undefined;
+        }>>>;
         timeout_ms: z.ZodNullable<z.ZodNumber>;
         stall_timeout_ms: z.ZodNullable<z.ZodNumber>;
         interactive: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
@@ -204,6 +260,12 @@ export declare const GlobalSpecialistOverrideSchema: z.ZodObject<{
         stall_timeout_ms: number | null;
         max_retries: number | null;
         thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
+        model_by_scrutiny?: {
+            LOW?: string | undefined;
+            MEDIUM?: string | undefined;
+            HIGH?: string | undefined;
+            CRITICAL?: string | undefined;
+        } | null | undefined;
         fallback_models?: string[] | null | undefined;
         interactive?: boolean | null | undefined;
         stdout_limit_bytes?: number | null | undefined;
@@ -218,6 +280,12 @@ export declare const GlobalSpecialistOverrideSchema: z.ZodObject<{
         stall_timeout_ms: number | null;
         max_retries: number | null;
         thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
+        model_by_scrutiny?: {
+            LOW?: string | undefined;
+            MEDIUM?: string | undefined;
+            HIGH?: string | undefined;
+            CRITICAL?: string | undefined;
+        } | null | undefined;
         fallback_models?: string[] | null | undefined;
         interactive?: boolean | null | undefined;
         stdout_limit_bytes?: number | null | undefined;
@@ -266,6 +334,12 @@ export declare const GlobalSpecialistOverrideSchema: z.ZodObject<{
         stall_timeout_ms: number | null;
         max_retries: number | null;
         thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
+        model_by_scrutiny?: {
+            LOW?: string | undefined;
+            MEDIUM?: string | undefined;
+            HIGH?: string | undefined;
+            CRITICAL?: string | undefined;
+        } | null | undefined;
         fallback_models?: string[] | null | undefined;
         interactive?: boolean | null | undefined;
         stdout_limit_bytes?: number | null | undefined;
@@ -297,6 +371,12 @@ export declare const GlobalSpecialistOverrideSchema: z.ZodObject<{
         stall_timeout_ms: number | null;
         max_retries: number | null;
         thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
+        model_by_scrutiny?: {
+            LOW?: string | undefined;
+            MEDIUM?: string | undefined;
+            HIGH?: string | undefined;
+            CRITICAL?: string | undefined;
+        } | null | undefined;
         fallback_models?: string[] | null | undefined;
         interactive?: boolean | null | undefined;
         stdout_limit_bytes?: number | null | undefined;
@@ -329,6 +409,28 @@ export declare const GlobalUserConfigSchema: z.ZodEffects<z.ZodRecord<z.ZodStrin
         model: z.ZodNullable<z.ZodString>;
         fallback_model: z.ZodNullable<z.ZodString>;
         fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
+        /**
+         * Model per Issue SCRUTINY level (SPECIALISTS-4542). Listed in `OVERRIDE_ALLOWED_EXECUTION_FIELDS`
+         * (a model-selection field, like `model` and `fallback_models`), so it is settable here too.
+         * Not in the seeded template: a table is opt-in, and a null placeholder in every entry would only
+         * add churn to `sp init --global` and `sp doctor`.
+         */
+        model_by_scrutiny: z.ZodOptional<z.ZodNullable<z.ZodObject<{
+            LOW: z.ZodOptional<z.ZodString>;
+            MEDIUM: z.ZodOptional<z.ZodString>;
+            HIGH: z.ZodOptional<z.ZodString>;
+            CRITICAL: z.ZodOptional<z.ZodString>;
+        }, "strict", z.ZodTypeAny, {
+            LOW?: string | undefined;
+            MEDIUM?: string | undefined;
+            HIGH?: string | undefined;
+            CRITICAL?: string | undefined;
+        }, {
+            LOW?: string | undefined;
+            MEDIUM?: string | undefined;
+            HIGH?: string | undefined;
+            CRITICAL?: string | undefined;
+        }>>>;
         timeout_ms: z.ZodNullable<z.ZodNumber>;
         stall_timeout_ms: z.ZodNullable<z.ZodNumber>;
         interactive: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
@@ -352,6 +454,12 @@ export declare const GlobalUserConfigSchema: z.ZodEffects<z.ZodRecord<z.ZodStrin
         stall_timeout_ms: number | null;
         max_retries: number | null;
         thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
+        model_by_scrutiny?: {
+            LOW?: string | undefined;
+            MEDIUM?: string | undefined;
+            HIGH?: string | undefined;
+            CRITICAL?: string | undefined;
+        } | null | undefined;
         fallback_models?: string[] | null | undefined;
         interactive?: boolean | null | undefined;
         stdout_limit_bytes?: number | null | undefined;
@@ -366,6 +474,12 @@ export declare const GlobalUserConfigSchema: z.ZodEffects<z.ZodRecord<z.ZodStrin
         stall_timeout_ms: number | null;
         max_retries: number | null;
         thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
+        model_by_scrutiny?: {
+            LOW?: string | undefined;
+            MEDIUM?: string | undefined;
+            HIGH?: string | undefined;
+            CRITICAL?: string | undefined;
+        } | null | undefined;
         fallback_models?: string[] | null | undefined;
         interactive?: boolean | null | undefined;
         stdout_limit_bytes?: number | null | undefined;
@@ -414,6 +528,12 @@ export declare const GlobalUserConfigSchema: z.ZodEffects<z.ZodRecord<z.ZodStrin
         stall_timeout_ms: number | null;
         max_retries: number | null;
         thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
+        model_by_scrutiny?: {
+            LOW?: string | undefined;
+            MEDIUM?: string | undefined;
+            HIGH?: string | undefined;
+            CRITICAL?: string | undefined;
+        } | null | undefined;
         fallback_models?: string[] | null | undefined;
         interactive?: boolean | null | undefined;
         stdout_limit_bytes?: number | null | undefined;
@@ -445,6 +565,12 @@ export declare const GlobalUserConfigSchema: z.ZodEffects<z.ZodRecord<z.ZodStrin
         stall_timeout_ms: number | null;
         max_retries: number | null;
         thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
+        model_by_scrutiny?: {
+            LOW?: string | undefined;
+            MEDIUM?: string | undefined;
+            HIGH?: string | undefined;
+            CRITICAL?: string | undefined;
+        } | null | undefined;
         fallback_models?: string[] | null | undefined;
         interactive?: boolean | null | undefined;
         stdout_limit_bytes?: number | null | undefined;
@@ -476,6 +602,12 @@ export declare const GlobalUserConfigSchema: z.ZodEffects<z.ZodRecord<z.ZodStrin
         stall_timeout_ms: number | null;
         max_retries: number | null;
         thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
+        model_by_scrutiny?: {
+            LOW?: string | undefined;
+            MEDIUM?: string | undefined;
+            HIGH?: string | undefined;
+            CRITICAL?: string | undefined;
+        } | null | undefined;
         fallback_models?: string[] | null | undefined;
         interactive?: boolean | null | undefined;
         stdout_limit_bytes?: number | null | undefined;

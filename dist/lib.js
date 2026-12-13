@@ -10981,10 +10981,17 @@ var MetadataSchema = objectType({
   tags: arrayType(stringType()).optional()
 }).passthrough();
 var ExtensionToggleSchema = booleanType();
+var ModelByScrutinySchema = objectType({
+  LOW: stringType().trim().min(1).optional(),
+  MEDIUM: stringType().trim().min(1).optional(),
+  HIGH: stringType().trim().min(1).optional(),
+  CRITICAL: stringType().trim().min(1).optional()
+}).strict();
 var ExecutionSchema = objectType({
   mode: enumType(["tool", "skill", "auto"]).default("auto"),
   model: stringType().nullable(),
   surface_models: recordType(stringType()).optional(),
+  model_by_scrutiny: ModelByScrutinySchema.optional(),
   fallback_model: stringType().nullable().optional(),
   fallback_models: arrayType(stringType()).nullable().optional(),
   timeout_ms: numberType().default(120000),
@@ -11080,6 +11087,7 @@ var OVERRIDE_ALLOWED_EXECUTION_FIELDS = [
   "model",
   "fallback_model",
   "fallback_models",
+  "model_by_scrutiny",
   "timeout_ms",
   "stall_timeout_ms",
   "interactive",
@@ -11217,6 +11225,7 @@ var OverrideExecutionSchema = objectType({
   model: stringType().nullable(),
   fallback_model: stringType().nullable(),
   fallback_models: arrayType(stringType()).nullable().optional(),
+  model_by_scrutiny: ModelByScrutinySchema.nullable().optional(),
   timeout_ms: numberType().nullable(),
   stall_timeout_ms: numberType().nullable(),
   interactive: booleanType().nullable().optional(),
@@ -21829,6 +21838,39 @@ function scopeBridgedChildEnv(runtime, overlay, providerId = CLAUDE_BRIDGE_PROVI
   return true;
 }
 
+// src/specialist/model-by-scrutiny.ts
+function readContractScrutiny(contract) {
+  if (typeof contract !== "object" || contract === null)
+    return;
+  const raw = contract.scrutiny;
+  if (typeof raw !== "string")
+    return;
+  const upper = raw.trim().toUpperCase();
+  return SCRUTINY_LEVELS.includes(upper) ? upper : undefined;
+}
+var warned = new Set;
+function warnOnce2(reason, message) {
+  if (warned.has(reason))
+    return;
+  warned.add(reason);
+  runtimeWarn("model-by-scrutiny", message);
+}
+function selectModelByScrutiny(table, hasIssue, contract) {
+  if (!hasIssue || !table || Object.keys(table).length === 0)
+    return { kind: "none" };
+  const level = readContractScrutiny(contract);
+  if (!level) {
+    warnOnce2("scrutiny_unreadable", "model_by_scrutiny: the Issue contract carries no readable SCRUTINY level; using the specialist model");
+    return { kind: "fallback", reason: "scrutiny_unreadable" };
+  }
+  const model = table[level]?.trim();
+  if (!model) {
+    warnOnce2(`level_unmapped:${level}`, `model_by_scrutiny: no model is mapped for ${level}; using the specialist model`);
+    return { kind: "fallback", reason: "level_unmapped", level };
+  }
+  return { kind: "selected", level, model };
+}
+
 // src/activation/workitem-store.ts
 import { existsSync as existsSync16 } from "node:fs";
 import { createRequire as createRequire3 } from "node:module";
@@ -25765,6 +25807,17 @@ function normalizeToolDurationWarnMs(value) {
 function evidenceValue(value, fallback) {
   return sanitizeDispatcherValue(value) ?? fallback;
 }
+async function journalModelOverrideDecision(workItems, entry) {
+  try {
+    await workItems.journal(entry.issueRef, "decision", {
+      ...entry.participantId ? { participantId: entry.participantId } : {},
+      activationId: entry.activationId,
+      summary: `model_override (${entry.on}): activation ${entry.activationId} of ${evidenceValue(entry.specialist, "unknown")} ` + `runs on ${evidenceValue(entry.override, "unknown")} by explicit override` + `, not ${evidenceValue(entry.replacedModel.model, "unset")} (${entry.replacedModel.source})` + `; requested_by=${evidenceValue(entry.requestedBy, "unknown")}`
+    });
+  } catch (error) {
+    runtimeWarn("model-by-scrutiny", `could not journal the model_override decision on ${entry.issueRef}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
 var NON_LOCAL_EXTENSION_PREFIXES = ["npm:", "git:", "github:", "http:", "https:", "ssh:"];
 function isNonLocalExtensionSource(source) {
   return NON_LOCAL_EXTENSION_PREFIXES.some((prefix) => source.startsWith(prefix));
@@ -26411,10 +26464,13 @@ class NativeActivationHost {
         note: "this pi SDK cannot declare which skills a session loads, so the declared-skills contract cannot be honoured"
       });
     }
-    const fullChain = resolveModelChain(execution);
-    const configuredModel = fullChain[0];
+    const tablePick = selectModelByScrutiny(execution.model_by_scrutiny, true, view.contract);
+    const scrutinySelection = request.modelOverride ? { kind: "none" } : tablePick;
+    const configuredChain = resolveModelChain(execution);
+    const fullChain = scrutinySelection.kind === "selected" ? resolveModelChain({ ...execution, model: scrutinySelection.model }) : configuredChain;
+    const configuredModel = configuredChain[0];
     const modelChain = request.modelOverride ? [request.modelOverride] : fullChain;
-    const requestedModel = request.modelOverride ?? configuredModel;
+    const requestedModel = request.modelOverride ?? fullChain[0];
     if (request.thinkingOverride !== undefined && !THINKING_LEVELS.includes(request.thinkingOverride)) {
       return reject("invalid_thinking_override", {
         thinkingOverride: request.thinkingOverride,
@@ -26665,6 +26721,8 @@ class NativeActivationHost {
       requested_model: requestedModel,
       resolved_model: resolvedModel,
       model_override: Boolean(request.modelOverride),
+      model_by_scrutiny: scrutinySelection.kind === "selected" ? scrutinySelection.level : null,
+      model_by_scrutiny_fallback: scrutinySelection.kind === "fallback" ? scrutinySelection.reason : null,
       thinking_level: thinkingLevel ?? null,
       thinking_override: request.thinkingOverride !== undefined,
       workspace: workspace.worktreePath,
@@ -26934,6 +26992,18 @@ class NativeActivationHost {
           note: "contextRefs changed between prompt render and binding; re-dispatch to render the current context",
           rendered_context_hash: resolvedContext.hash,
           bound_context_hash: boundContextHash
+        });
+      }
+      if (request.modelOverride) {
+        await journalModelOverrideDecision(workItems, {
+          issueRef,
+          participantId,
+          activationId,
+          specialist: request.specialist,
+          override: request.modelOverride,
+          requestedBy: requestedByParticipantId,
+          replacedModel: tablePick.kind === "selected" ? { source: `${tablePick.level} model_by_scrutiny pick`, model: tablePick.model } : { source: "specialist model", model: configuredModel },
+          on: "dispatch"
         });
       }
       const createSessionForModel = (model) => createVerifiedSession(model, { viaFallback: true });
@@ -27908,10 +27978,23 @@ class NativeActivationHost {
       } catch {}
       record.unsubscribe();
       record.session = nextSession;
+      const replacedModel = record.snapshot.requestedModel;
       record.snapshot.requestedModel = overrideName;
       record.snapshot.resolvedModel = overrideResolved;
       record.snapshot.modelOverride = true;
       record.snapshot.piSessionId = nextSession.sessionId;
+      if (record.snapshot.issueRef) {
+        await journalModelOverrideDecision(record.workItems, {
+          issueRef: record.snapshot.issueRef,
+          participantId: record.snapshot.participantId,
+          activationId,
+          specialist: record.snapshot.specialist,
+          override: overrideName,
+          requestedBy: undefined,
+          replacedModel: { source: "previous attempt", model: replacedModel },
+          on: "retry"
+        });
+      }
       reusedSession = false;
     } else {
       record.unsubscribe();

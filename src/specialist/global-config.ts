@@ -23,6 +23,7 @@ import * as z from 'zod';
 import {
   ExtensionToggleSchema,
   KebabCase,
+  ModelByScrutinySchema,
   OVERRIDE_ALLOWED_EXECUTION_FIELDS,
   OVERRIDE_ALLOWED_MANDATORY_RULES_FIELDS,
   OVERRIDE_ALLOWED_NESTED_EXECUTION_PATHS,
@@ -99,6 +100,13 @@ export const OverrideExecutionSchema = z.object({
   model: z.string().nullable(),
   fallback_model: z.string().nullable(),
   fallback_models: z.array(z.string()).nullable().optional(),
+  /**
+   * Model per Issue SCRUTINY level (SPECIALISTS-4542). Listed in `OVERRIDE_ALLOWED_EXECUTION_FIELDS`
+   * (a model-selection field, like `model` and `fallback_models`), so it is settable here too.
+   * Not in the seeded template: a table is opt-in, and a null placeholder in every entry would only
+   * add churn to `sp init --global` and `sp doctor`.
+   */
+  model_by_scrutiny: ModelByScrutinySchema.nullable().optional(),
   timeout_ms: z.number().nullable(),
   stall_timeout_ms: z.number().nullable(),
   interactive: z.boolean().nullable().optional(),

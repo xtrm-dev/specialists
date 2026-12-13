@@ -670,6 +670,16 @@ describe('KAN-90 — global override layer + null-model hard fail', () => {
     expect(spec.specialist.execution.fallback_models).toEqual(['nano-gpt/moonshotai/kimi-k2.5', 'openai-codex/gpt-5.4']);
   });
 
+  it('global user.json can set model_by_scrutiny on a package specialist (SPECIALISTS-4542)', async () => {
+    await writeFile(join(tmpProject, 'config', 'specialists', 'demo.specialist.json'), BASE_SPEC());
+    const table = { LOW: 'flash/model', HIGH: 'anthropic/claude-sonnet-5-5' };
+    await writeGlobalUserJson({ demo: { execution: { model_by_scrutiny: table } } });
+
+    const spec = await loader.get('demo');
+
+    expect(spec.specialist.execution.model_by_scrutiny).toEqual(table);
+  });
+
   it('blocked prompt.system preset reference is stripped before resolution', async () => {
     await writeFile(join(tmpProject, 'config', 'presets.json'), JSON.stringify({
       foo: {
