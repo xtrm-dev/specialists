@@ -104,11 +104,11 @@ describe('pr-reviewer package specialist', () => {
     expect(system).toContain('mutation runs keep `(ulimit -v 2000000; timeout 120 ...)`, one mutant at a time');
   });
 
-  it('lints the findings body mechanically before posting and leaves the header to the shim', async () => {
+  it('leaves the header and the body lint to the review tool, and keeps the marker rule', async () => {
     const system = (await loadPrReviewer()).specialist.prompt.system ?? '';
 
-    expect(system).toContain('This exact command must exit 0, and a body that fails it is fixed and re-linted, never posted');
-    expect(system).toContain('Do NOT write any hidden marker');
+    expect(system).toContain('never work around a refusal');
+    expect(system).toContain('do NOT write any hidden marker');
     expect(system).not.toContain('mmd-review');
   });
 
@@ -123,54 +123,16 @@ describe('pr-reviewer package specialist', () => {
     expect(sharedReviewer).not.toContain('PR Review Verdict');
   });
 
-  it('executes the lint command from the prompt: a good body passes, a self-written header or a second verdict fails', async () => {
+  it('leaves line 1 and the body lint to the review tool (CORE-2907)', async () => {
     const system = (await loadPrReviewer()).specialist.prompt.system ?? '';
-    const start = system.indexOf('f=<body file>;');
-    expect(start).toBeGreaterThan(0);
-    const end = system.indexOf('`. Then post', start);
-    expect(end).toBeGreaterThan(start);
-    const lint = system.slice(start + 'f=<body file>;'.length, end).replace(/^\s+/, '');
-
-    const dir = tempDir('pr-reviewer-lint-');
-    try {
-      const run = (name: string, body: string) => {
-        const file = join(dir, name);
-        writeFileSync(file, body);
-        return spawnSync('bash', ['-c', `f=${JSON.stringify(file)}; ${lint}`], { encoding: 'utf8' });
-      };
-      const header = 'Review by pr-reviewer (Muse Spark) at head 0123456789ab';
-      const good = `${header}\n\n## PR Review Verdict\n- Verdict: PARTIAL\n\n## Findings\n- one thing\n`;
-      expect(run('good.md', good).status, 'good body must pass the prompt lint').toBe(0);
-
-      // A body with no header line fails line 1.
-      expect(run('no-header.md', '## PR Review Verdict\n- Verdict: PARTIAL\n').status).not.toBe(0);
-      // Two verdict lines fail.
-      expect(run('two-verdicts.md', `${good}- Verdict: PASS\n`).status).not.toBe(0);
-      // A self-written hidden marker fails.
-      expect(run('marker.md', `${header}\n<!-- agent=me run=x -->\n\n## PR Review Verdict\n- Verdict: PASS\n`).status).not.toBe(0);
-      // An absolute host path fails.
-      expect(run('path.md', `${good}- see /home/someone/file.ts\n`).status).not.toBe(0);
-      // The size cap fails on its own: drop the cap clause and this body passes.
-      expect(run('big.md', `${good}${'x'.repeat(60000)}\n`).status).not.toBe(0);
-      // The section clause fails on its own: drop the grep and this body passes.
-      expect(run('no-section.md', `${header}\n\n- Verdict: PARTIAL\n`).status).not.toBe(0);
-      // Line 1 is pinned, not merely prefix-matched: another role, an 11-hex or a
-      // 13-hex head, trailing text after the head, and a model that starts with
-      // whitespace all fail. Each case is a mutant killer — widening pr-reviewer
-      // to [a-z-]+, {12} to {3}, dropping the trailing $, or [^)]* opening to a
-      // leading space must turn one of these red.
-      expect(run('other-role.md', 'Review by other-role (Muse Spark) at head 0123456789ab\n\n## PR Review Verdict\n- Verdict: PASS\n').status, 'another role must fail line 1').not.toBe(0);
-      expect(run('short-head.md', 'Review by pr-reviewer (Muse Spark) at head 0123456789a\n\n## PR Review Verdict\n- Verdict: PASS\n').status, 'an 11-hex head must fail line 1').not.toBe(0);
-      expect(run('long-head.md', 'Review by pr-reviewer (Muse Spark) at head 0123456789abc\n\n## PR Review Verdict\n- Verdict: PASS\n').status, 'a 13-hex head must fail line 1').not.toBe(0);
-      expect(run('trailing-text.md', 'Review by pr-reviewer (Muse Spark) at head 0123456789ab (delta from 0123456789ab)\n\n## PR Review Verdict\n- Verdict: PASS\n').status, 'trailing text after the head must fail line 1').not.toBe(0);
-      expect(run('leading-space-model.md', 'Review by pr-reviewer ( Muse Spark) at head 0123456789ab\n\n## PR Review Verdict\n- Verdict: PASS\n').status, 'a model name starting with whitespace must fail line 1').not.toBe(0);
-      // Parity with the shim: a verdict line must start at column 0, so an
-      // indented one fails the lint instead of reaching the shim and being
-      // refused there.
-      expect(run('indented.md', `${header}\n\n## PR Review Verdict\n  - Verdict: PARTIAL\n`).status).not.toBe(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    // The prompt no longer carries the shell lint or tells the model to type line 1.
+    expect(system).not.toContain('f=<body file>;');
+    expect(system).not.toContain('grep -Ec');
+    expect(system).not.toContain('Lint the body before you post');
+    expect(system).toContain('Do NOT write line 1');
+    // The reviewer still names the head it read: the tool pins the review to it.
+    expect(system).toContain('--comment --head <sha> --body-file <body file>');
+    expect(system).toContain('The tool lints the body when it posts');
   });
 
   it('refuses to post outside the reviewer role instead of working around the shim', async () => {
