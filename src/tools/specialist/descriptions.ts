@@ -283,6 +283,11 @@ export const SPECIALIST_DISPATCH_PARAMS = {
     'resuming it. The forced replacement is journaled on the Issue (and emitted as a forensic ' +
     'event) because re-seating a reviewer that already holds the findings is a decision. Also the ' +
     'way to re-review a head that is already recorded, or to replace a reviewer stuck on an ask.',
+  host_budget_override:
+    'Operator override of the host budget (memory pressure, available memory, load, live agent cap) ' +
+    'for THIS dispatch only: the reason you give is written to the xt audit log and, when the ' +
+    'dispatch names an Issue, to that Issue\'s Journal. Use it only on the operator\'s word. Absent ' +
+    'means the gate applies; a dispatch the gate refuses comes back as host_budget_exceeded.',
   model_override:
     'Override the configured model for THIS activation only. An unavailable model is refused before ' +
     'the session is created, never silently replaced.',

@@ -45,6 +45,8 @@ const openBudget = join(isolated, 'host-budget-open.json');
 writeFileSync(openBudget, JSON.stringify({ psiFullAvg10Max: 100, memAvailableMinGb: 0, load1Max: 1e9, agentCap: 1e9 }));
 process.env.XTRM_HOST_BUDGET_CONFIG = openBudget;
 delete process.env.XTRM_HOST_BUDGET_OVERRIDE;
+// A host built without an injected reporter writes its live-agents file here, never into ~/.xtrm.
+process.env.XTRM_LIVE_AGENTS_DIR = join(isolated, 'live-agents');
 
 // Anchor on this file's repository, not process.cwd(), so the forbid is stable
 // regardless of where vitest was invoked from. Guard env is cleared first so the

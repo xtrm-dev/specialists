@@ -68,13 +68,28 @@ leaves forensic evidence. The order is fixed:
    created or claimed, the host runs `xt budget check --json`: the same gate
    and the same thresholds (`~/.xtrm/config/host-budget.json`) that
    `xt claude|pi|codex` apply to a launch (PSI full avg10, MemAvailable, load1,
-   live agent processes). A failing gate refuses as `host_budget_exceeded`,
-   and the note lists each reading with its limit. An operator override is
-   `XTRM_HOST_BUDGET_OVERRIDE=<reason>` in the dispatching process; `xt`
-   records it in its audit log and in the dispatch's Issue Journal. A gate
-   that cannot run (`xt` missing, too old to know `budget`, timed out) does
-   not refuse: the host emits `host_budget_unchecked`. A resume of a live
-   PR-review family reviewer starts no new process and is not gated.
+   live agents). Live agents are agent processes plus the in-process
+   activations that hosts report (the host writes
+   `~/.xtrm/state/live-agents/<pid>.json`, `xtrm.live-agents.v1`, counting the
+   live activations that have no child `claude` process). `sp run` runs the
+   same gate. Outcomes:
+   - A failing gate refuses as `host_budget_exceeded`, and the note lists each
+     reading with its limit.
+   - `xt` started and did not answer in 5 s: the gate fails closed and refuses
+     (`gate_timeout` in the note).
+   - The gate could not run (`xt` missing, too old to know `budget`, a crash,
+     unreadable output): the dispatch proceeds, but never silently. The
+     response carries `host_budget: {status: "unchecked", detail}`, the host
+     writes a runtime warning (tag `host-budget`) and emits
+     `host_budget_unchecked`.
+   - Operator override, per dispatch: `host_budget_override: "<reason>"` on
+     `specialist_dispatch` (`--host-budget-override <reason>` on `sp run`),
+     passed to `xt budget check --override`, which writes its audit log and
+     the Issue Journal. The response then carries
+     `host_budget: {status: "overridden"}`. `XTRM_HOST_BUDGET_OVERRIDE` in the
+     host's environment is the host-wide form.
+   A resume of a live PR-review family reviewer starts no new process and is
+   not gated.
 2. **Workspace resolution.** The workspace is resolved before the work gate.
    It defaults to the coordinator's own working directory: a writer does not
    get a new worktree, and there is no per-activation worktree provisioning

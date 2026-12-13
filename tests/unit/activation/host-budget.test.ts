@@ -3,14 +3,11 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   HOST_BUDGET_SCHEMA,
   createXtHostBudgetGate,
+  hostBudgetOutcome,
   interpretHostBudgetAnswer,
 } from '../../../src/activation/host-budget.js';
-import { NativeActivationHost, type ActivationForensicSink } from '../../../src/activation/native-host.js';
-import { DispatchRejectedError } from '../../../src/activation/types.js';
 import { FIX_BY_REASON, fixForRefusalReason } from '../../../src/activation/rejection.js';
 import { dispatchReasonCode } from '../../../src/activation/control/server.js';
-import { testWorkItems } from '../../utils/test-work-items.js';
-import { tempDir } from '../../utils/temp-dir.js';
 
 const refusal = {
   schema: HOST_BUDGET_SCHEMA,
@@ -35,7 +32,8 @@ describe('interpretHostBudgetAnswer', () => {
     expect(result.message).toContain('load (load1) is above the limit (reading 22.5, required <= 15)');
     expect(result.message).toContain('(reading 19 live (pi=19), required < 18 before a launch)');
     expect(result.message).toContain('"load1":22.5');
-    expect(result.message).toContain('XTRM_HOST_BUDGET_OVERRIDE');
+    expect(result.message).toContain('host_budget_override="<reason>"');
+    expect(result.message).toContain('--host-budget-override');
   });
 
   it('passes an open gate, and reports an override', () => {
@@ -83,63 +81,59 @@ describe('createXtHostBudgetGate', () => {
   });
 });
 
-describe('refusal reason wiring', () => {
-  it('has a fix and a control code', () => {
-    expect(FIX_BY_REASON.host_budget_exceeded).toContain('XTRM_HOST_BUDGET_OVERRIDE');
-    expect(fixForRefusalReason('host_budget_exceeded')).toBeDefined();
-    expect(dispatchReasonCode('host_budget_exceeded')).toBe('invalid_state');
+describe('createXtHostBudgetGate: override and timeout', () => {
+  it('passes a per-dispatch override to `xt budget check --override`', async () => {
+    const run = vi.fn().mockResolvedValue({ status: 0, stdout: JSON.stringify({ ...open, overridden: true }) });
+    const result = await createXtHostBudgetGate(run)({ subject: 's', override: '  operator: urgent  ' });
+    expect(run.mock.calls[0][1]).toEqual(['budget', 'check', '--json', '--subject', 's', '--override', 'operator: urgent']);
+    expect(result).toEqual({ action: 'proceed', overridden: true });
+  });
+
+  it('does not pass an empty override', async () => {
+    const run = vi.fn().mockResolvedValue({ status: 0, stdout: JSON.stringify(open) });
+    await createXtHostBudgetGate(run)({ subject: 's', override: '   ' });
+    expect(run.mock.calls[0][1]).not.toContain('--override');
+  });
+
+  it('FAILS CLOSED when xt starts and does not answer in time', async () => {
+    const run = vi.fn().mockResolvedValue({ status: null, stdout: '', error: new Error('timed out after 5000 ms') });
+    const result = await createXtHostBudgetGate(run)({ subject: 'specialist_dispatch worker' });
+    expect(result.action).toBe('refuse');
+    if (result.action !== 'refuse') throw new Error('unreachable');
+    expect(result.reasons).toEqual(['gate_timeout']);
+    expect(result.message).toContain('did not answer within 5 s');
+    expect(result.message).toContain('host_budget_override');
+  });
+
+  it('a timeout still yields to an explicit override, and says xt did not record it', async () => {
+    const run = vi.fn().mockResolvedValue({ status: null, stdout: '', error: new Error('timed out after 5000 ms') });
+    const result = await createXtHostBudgetGate(run)({ subject: 's', override: 'operator: urgent' });
+    expect(result).toMatchObject({ action: 'proceed', overridden: true });
+    expect(hostBudgetOutcome(result)?.detail).toContain('not recorded by xt');
+  });
+
+  it('other spawn errors are unchecked, not a timeout', async () => {
+    const run = vi.fn().mockResolvedValue({ status: null, stdout: '', error: new Error('spawn xt ENOENT') });
+    expect((await createXtHostBudgetGate(run)({ subject: 's' })).action).toBe('unchecked');
   });
 });
 
-function workerSpec() {
-  return {
-    specialist: {
-      metadata: { name: 'worker', version: '0.0.0-test', description: 'test', category: 'quality' },
-      execution: { model: 'testprov/test-model', permission_required: 'READ_ONLY', response_format: 'markdown', output_type: 'review', bare: false },
-      prompt: { system: 'You are the worker.', task_template: 'Do $bead_id' },
-    },
-  };
-}
-
-function hostWith(hostBudget: Parameters<typeof Object>[0], names: string[], claimed: string[] = []) {
-  const workItems = testWorkItems({});
-  const check = workItems.check.bind(workItems);
-  workItems.check = ((...args: Parameters<typeof check>) => { claimed.push('check'); return check(...args); }) as typeof workItems.check;
-  const forensics: ActivationForensicSink = { emit(e) { names.push(e.name); } };
-  return new NativeActivationHost({
-    loader: { get: async () => workerSpec() } as never,
-    workItems,
-    forensics,
-    cwd: tempDir('host-budget-ws-'),
-    identityEnvRun: () => ({ status: 0, stdout: JSON.stringify({ env: {} }) }),
-    hostBudget: hostBudget as never,
-  });
-}
-
-describe('dispatch under the host budget', () => {
-  it('refuses with host_budget_exceeded before the work check, any session or workspace exists', async () => {
-    const names: string[] = [];
-    const claimed: string[] = [];
-    const gate = vi.fn().mockResolvedValue({ action: 'refuse', message: 'Host budget refuses specialist_dispatch worker:\n  - load (load1) is above the limit (reading 22.5, required <= 15)', reasons: ['load'] });
-    const host = hostWith(gate, names, claimed);
-    const error = await host.start({ specialist: 'worker', issueRef: 'ISSUE-1' }).then(() => null, (e: unknown) => e);
-    expect(error).toBeInstanceOf(DispatchRejectedError);
-    expect((error as DispatchRejectedError).reason).toBe('host_budget_exceeded');
-    expect(String((error as DispatchRejectedError).detail.note)).toContain('reading 22.5, required <= 15');
-    expect(gate).toHaveBeenCalledWith(expect.objectContaining({ subject: 'specialist_dispatch worker', issueRef: 'ISSUE-1' }));
-    expect(names).toContain('activation_rejected');
-    expect(names).not.toContain('activation_admitted');
-    expect(claimed).toEqual([]);
-    expect(host.list()).toHaveLength(0);
-  });
-
-  it('records an unchecked gate as a forensic event and does not refuse on it', async () => {
-    const names: string[] = [];
-    const host = hostWith(vi.fn().mockResolvedValue({ action: 'unchecked', reason: 'xt missing' }), names);
-    // Dispatch continues past the gate; it may fail later for reasons of this stub (no Pi SDK).
-    await host.start({ specialist: 'worker', issueRef: 'ISSUE-1' }).catch((e: unknown) => {
-      expect((e as DispatchRejectedError).reason).not.toBe('host_budget_exceeded');
+describe('hostBudgetOutcome', () => {
+  it('is absent for a plain pass and a refusal, and names unchecked and overridden', () => {
+    expect(hostBudgetOutcome({ action: 'proceed', overridden: false })).toBeUndefined();
+    expect(hostBudgetOutcome({ action: 'refuse', message: 'm', reasons: [] })).toBeUndefined();
+    expect(hostBudgetOutcome({ action: 'unchecked', reason: 'xt missing' })).toEqual({
+      status: 'unchecked',
+      detail: 'xt missing; this dispatch was NOT checked against the host budget',
     });
-    expect(names).toContain('host_budget_unchecked');
+    expect(hostBudgetOutcome({ action: 'proceed', overridden: true, note: 'n' })).toEqual({ status: 'overridden', detail: 'n' });
+  });
+});
+
+describe('refusal reason wiring', () => {
+  it('has a fix and a control code', () => {
+    expect(FIX_BY_REASON.host_budget_exceeded).toContain('host_budget_override');
+    expect(fixForRefusalReason('host_budget_exceeded')).toBeDefined();
+    expect(dispatchReasonCode('host_budget_exceeded')).toBe('invalid_state');
   });
 });

@@ -190,7 +190,7 @@ export const FIX_BY_REASON: Record<DispatchRefusalReason, string> = {
   review_pr_required:
     'This Issue holds more than one PR review family, so pr is required to say which one the dispatch means. Pass pr with owner/repo#123.',
   host_budget_exceeded:
-    'The host budget refuses a new activation: memory pressure, available memory, load or the live agent cap. The note lists each reading and its limit. Retry when the host recovers or reap an agent; an operator override is XTRM_HOST_BUDGET_OVERRIDE=<reason> in the dispatching process (recorded in the audit log and the Issue Journal).',
+    'The host budget refuses a new activation: memory pressure, available memory, load, the live agent cap, or the gate did not answer in time (it fails closed). The note lists each reading and its limit. Retry when the host recovers or reap an agent; the operator override is host_budget_override="<reason>" on this dispatch (recorded in the xt audit log and the Issue Journal).',
 };
 
 /**

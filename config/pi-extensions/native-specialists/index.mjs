@@ -2410,6 +2410,11 @@ export default function nativeSpecialistsExtension(pi, options = {}) {
       pr: Type.Optional(Type.String({ description: SPECIALIST_DISPATCH_PARAMS.pr })),
       head_sha: Type.Optional(Type.String({ description: SPECIALIST_DISPATCH_PARAMS.head_sha })),
       fresh: Type.Optional(Type.Boolean({ description: SPECIALIST_DISPATCH_PARAMS.fresh })),
+      host_budget_override: Type.Optional(
+        Type.String({
+          description: SPECIALIST_DISPATCH_PARAMS.host_budget_override,
+        }),
+      ),
       model_override: Type.Optional(
         Type.String({
           description: SPECIALIST_DISPATCH_PARAMS.model_override,
@@ -2592,6 +2597,7 @@ export default function nativeSpecialistsExtension(pi, options = {}) {
           ...(epicContextDepth !== undefined && (!inline || parentRef) ? { epicContextDepth } : {}),
           ...(reviewGate.review ? { review: reviewGate.review } : {}),
           surface: 'pi-extension',
+          ...(typeof params.host_budget_override === 'string' && params.host_budget_override.trim() ? { hostBudgetOverride: params.host_budget_override.trim() } : {}),
           ...(params.model_override ? { modelOverride: params.model_override } : {}),
           ...(params.thinking_override ? { thinkingOverride: params.thinking_override } : {}),
           ...(dispatcher.participant ? { requestedByParticipantId: dispatcher.participant } : {}),
@@ -2619,6 +2625,8 @@ export default function nativeSpecialistsExtension(pi, options = {}) {
               // SPECIALISTS-4545: whether this dispatch started, resumed or replaced the family's
               // reviewer, and the heads involved. Absent for an ordinary dispatch.
               ...(handle.review ? { review: reviewOutcomePayload(handle.review) } : {}),
+              // CORE-2920: present only when the dispatch was not a plain pass of the host budget.
+              ...(handle.hostBudget ? { host_budget: handle.hostBudget } : {}),
               // Inline dispatch creates durable Substrate work. Surface the primary Issue ref
               // and retain created_bead_id only as a compatibility alias for old consumers.
               ...(inline

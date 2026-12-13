@@ -2,18 +2,26 @@
  * CORE-2920: the host budget gate at dispatch.
  *
  * `xt claude|pi|codex` refuse a launch the host cannot carry (memory pressure, available
- * memory, load, live agent processes). A specialist activation is a launch too, so the
- * dispatch runs the SAME gate through the same command, `xt budget check`: one set of
- * thresholds (Core's `~/.xtrm/config/host-budget.json`), one override record, one refusal text.
- * Nothing here restates a threshold.
+ * memory, load, live agents). A specialist activation is a launch too, so the dispatch runs the
+ * SAME gate through the same command, `xt budget check`: one set of thresholds (Core's
+ * `~/.xtrm/config/host-budget.json`), one override record, one refusal text. Nothing here
+ * restates a threshold. `sp run` calls the same gate.
  *
- * Fail-open only where the gate cannot run: `xt` missing, too old to know `budget`, timing out
- * or answering something other than the `xtrm.host-budget.v1` object. That case is reported as
- * `unchecked` and journaled as a forensic event, never as a pass. A host that answers and says
- * "refuse" always refuses.
+ * Outcomes, and what each one means for the caller:
+ *  - `proceed`   the gate answered and the host has room (or an override was recorded).
+ *  - `refuse`    the gate answered "no", OR it started and did not answer in time. A host busy
+ *                enough that `xt` cannot answer is a host the budget exists for, so a timeout
+ *                fails CLOSED. An operator override still goes through.
+ *  - `unchecked` the gate could not run at all: `xt` missing, `xt` without `budget`, a crash or
+ *                output that is not the `xtrm.host-budget.v1` object. The dispatch is NOT
+ *                refused (the host would be unusable on an old install) but it is never reported
+ *                as a pass: the caller records a runtime warning and puts `host_budget` on the
+ *                dispatch response, so the dispatcher sees that this run was ungated.
  *
- * The operator override is `XTRM_HOST_BUDGET_OVERRIDE=<reason>` in the dispatching process's
- * environment; `xt budget check` records it in its audit log and in the Issue's Journal.
+ * The operator override is per dispatch: `host_budget_override: "<reason>"` on
+ * `specialist_dispatch`, or `--host-budget-override <reason>` on `sp run`. Both go to
+ * `xt budget check --override`, which writes its audit log and the Issue Journal.
+ * `XTRM_HOST_BUDGET_OVERRIDE` in the host's environment is the host-wide form.
  */
 
 import { defaultDispatcherRun, type DispatcherRun } from './dispatcher-identity.js';
@@ -26,6 +34,8 @@ export interface HostBudgetGateInput {
   subject: string;
   /** The Issue the dispatch is bound to, when known; the override decision is journaled there. */
   issueRef?: string;
+  /** The operator's reason for dispatching past a refusal. Absent means no override. */
+  override?: string;
   env?: NodeJS.ProcessEnv;
   cwd?: string;
 }
@@ -37,6 +47,13 @@ export type HostBudgetGateResult =
 
 export type HostBudgetGate = (input: HostBudgetGateInput) => Promise<HostBudgetGateResult>;
 
+/** What a dispatch response says about the gate when it was not a plain pass. */
+export interface HostBudgetOutcome {
+  status: 'unchecked' | 'overridden';
+  /** Why the gate did not run, or the override note. */
+  detail: string;
+}
+
 interface HostBudgetAnswer {
   schema?: unknown;
   ok?: unknown;
@@ -47,6 +64,10 @@ interface HostBudgetAnswer {
   thresholds?: unknown;
   message?: unknown;
 }
+
+const OVERRIDE_ADVICE =
+  'Retry when the host recovers, or reap an agent. Operator override, recorded in the audit log and the Issue Journal: '
+  + 'host_budget_override="<reason>" on specialist_dispatch (--host-budget-override on sp run).';
 
 function describeFailure(failure: unknown): { reason: string; line: string } {
   const f = (failure ?? {}) as { reason?: unknown; message?: unknown; reading?: unknown; threshold?: unknown };
@@ -79,27 +100,59 @@ export function interpretHostBudgetAnswer(stdout: string, subject: string): Host
     `Host budget refuses ${subject}:`,
     ...failures.map((f) => `  - ${f.line}`),
     `  readings: ${readings}`,
-    '  Thresholds live in the Core host budget config (`xt budget check` shows them). '
-      + 'Retry when the host recovers, or reap an agent. Operator override, recorded in the audit log: '
-      + 'set XTRM_HOST_BUDGET_OVERRIDE="<reason>" in the dispatching process.',
+    `  Thresholds live in the Core host budget config (\`xt budget check\` shows them). ${OVERRIDE_ADVICE}`,
   ];
   return { action: 'refuse', message: lines.join('\n'), reasons: failures.map((f) => f.reason) };
+}
+
+function timedOut(error: unknown): boolean {
+  return error instanceof Error && /timed out/i.test(error.message);
 }
 
 /** The gate backed by the `xt` CLI. `run` is injectable so a test needs no `xt`. */
 export function createXtHostBudgetGate(run: DispatcherRun = defaultDispatcherRun): HostBudgetGate {
   return async (input) => {
-    const args = ['budget', 'check', '--json', '--subject', input.subject, ...(input.issueRef ? ['--issue', input.issueRef] : [])];
+    const override = input.override?.trim();
+    const args = [
+      'budget', 'check', '--json', '--subject', input.subject,
+      ...(input.issueRef ? ['--issue', input.issueRef] : []),
+      ...(override ? ['--override', override] : []),
+    ];
     let result;
     try {
       result = await run('xt', args, { cwd: input.cwd, env: input.env ?? process.env, timeoutMs: HOST_BUDGET_TIMEOUT_MS });
     } catch (error) {
       return { action: 'unchecked', reason: `xt budget check threw ${error instanceof Error ? error.name : 'an error'}` };
     }
-    if (result.error) return { action: 'unchecked', reason: `xt budget check could not run: ${result.error instanceof Error ? result.error.message : String(result.error)}` };
+    if (result.error) {
+      if (timedOut(result.error)) {
+        const seconds = HOST_BUDGET_TIMEOUT_MS / 1000;
+        // Fails closed: a host too busy for `xt` to answer is the host the budget protects.
+        if (override) {
+          return { action: 'proceed', overridden: true, note: `xt budget check timed out after ${seconds} s; the override "${override}" was not recorded by xt` };
+        }
+        return {
+          action: 'refuse',
+          reasons: ['gate_timeout'],
+          message: `Host budget refuses ${input.subject}:\n  - xt budget check did not answer within ${seconds} s; a host this busy is refused (the gate fails closed on a timeout)\n  ${OVERRIDE_ADVICE}`,
+        };
+      }
+      return { action: 'unchecked', reason: `xt budget check could not run: ${result.error instanceof Error ? result.error.message : String(result.error)}` };
+    }
     // Exit 1 is the gate's own refusal; its JSON is still on stdout. Anything else (an `xt`
     // without the `budget` command exits non-zero with usage on stderr) means the gate did not run.
     if (result.status !== 0 && result.status !== 1) return { action: 'unchecked', reason: `xt budget check exited ${result.status ?? 'without a status'}` };
     return interpretHostBudgetAnswer(result.stdout, input.subject);
   };
+}
+
+/** The `host_budget` field of a dispatch response, or undefined for a plain pass. */
+export function hostBudgetOutcome(result: HostBudgetGateResult): HostBudgetOutcome | undefined {
+  if (result.action === 'unchecked') {
+    return { status: 'unchecked', detail: `${result.reason}; this dispatch was NOT checked against the host budget` };
+  }
+  if (result.action === 'proceed' && result.overridden) {
+    return { status: 'overridden', detail: result.note ?? 'the host budget was overridden by the dispatcher' };
+  }
+  return undefined;
 }
