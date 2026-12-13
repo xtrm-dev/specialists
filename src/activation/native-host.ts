@@ -1279,7 +1279,7 @@ export class NativeActivationHost {
    * several awaits. This synchronous claim closes the window between the lookup and the
    * registration, so two dispatches in the same tick cannot both start a reviewer.
    */
-  private readonly reviewFamilyInFlight = new Set<string>();
+  private readonly reviewFamilyInFlight = new Map<string, string>();
 
   /** The operator control socket, created on first {@link startControlChannel} (XTRM-1062). */
   private controlServer?: Promise<ControlServerHandle | null>;
@@ -1487,6 +1487,7 @@ export class NativeActivationHost {
 
     const reject = (reason: string, detail: Record<string, unknown> = {}): never => {
       // All first, so no refusal path can forget any of them.
+      releaseFamilyGuard();
       releaseLeaseOnRefusal();
       releaseClaimForRefusal();
       removeWorkspaceOnRefusal();
@@ -1511,6 +1512,19 @@ export class NativeActivationHost {
     // synchronously and released when this start() settles, either way (pr-review 2026-12-13, LOW).
     let reviewOutcome: ReviewDispatchOutcome | undefined;
     let reviewGuardKey: string | undefined;
+    /**
+     * Release the in-flight family claim, whoever ends this dispatch and however.
+     *
+     * Called from `reject()` (every refusal, including the ones thrown before admission),
+     * from the resume return, and from the admission `finally`. A claim left behind is worse
+     * than the race it prevents: every later head for the family — and `fresh:true` itself —
+     * is refused `reviewer_family_busy` until the host restarts.
+     */
+    const releaseFamilyGuard = (): void => {
+      if (!reviewGuardKey) return;
+      this.reviewFamilyInFlight.delete(reviewGuardKey);
+      reviewGuardKey = undefined;
+    };
     if (request.review) {
       if (request.specialist !== PR_REVIEWER_SPECIALIST) {
         return reject('review_params_unsupported', {
@@ -1537,14 +1551,15 @@ export class NativeActivationHost {
           note: 'review parameters need an issueRef or a pr to name the review family',
         });
       }
-      if (this.reviewFamilyInFlight.has(reviewFamily)) {
+      const admitting = this.reviewFamilyInFlight.get(reviewFamily);
+      if (admitting) {
         return reject('reviewer_family_busy', {
-          activationId: 'pending',
-          note: `another dispatch for PR family '${reviewFamily}' is being admitted right now, so `
-            + 'starting a second reviewer would duplicate the family. Wait for it to return.',
+          activationId: admitting,
+          note: `dispatch ${admitting} for PR family '${reviewFamily}' is being admitted right now, `
+            + 'so starting a second reviewer would duplicate the family. Wait for it to return.',
         });
       }
-      this.reviewFamilyInFlight.add(reviewFamily);
+      this.reviewFamilyInFlight.set(reviewFamily, activationId);
       reviewGuardKey = reviewFamily;
       const decision = await this.decideReviewFamily({
         request,
@@ -1555,11 +1570,19 @@ export class NativeActivationHost {
         },
         familyKey: reviewFamily,
         activationId,
+        attemptId,
         participantId,
+        specialist: request.specialist,
         emit,
         reject,
       });
-      if (decision.resumed) return decision.resumed;
+      if (decision.resumed) {
+        // The resume IS the answer for this family; the claim has done its job. Released here
+        // because this return sits before the admission try whose `finally` owns the
+        // started path (pr-review 2026-12-13, HIGH: a leaked claim wedges the family).
+        releaseFamilyGuard();
+        return decision.resumed;
+      }
       reviewOutcome = decision.outcome;
     }
 
@@ -1567,7 +1590,12 @@ export class NativeActivationHost {
     // process serves. Not awaited into the refusal path — a backlog must never refuse a
     // dispatch — but awaited here so the pass has finished before any new settlement is
     // written, which keeps the reconciliation reads and the writes from interleaving.
-    await this.republishOncePerProcess();
+    try {
+      await this.republishOncePerProcess();
+    } catch (error) {
+      releaseFamilyGuard();
+      throw error;
+    }
 
     const specialist = await this.loader.get(request.specialist).catch((error: unknown) => {
       // SPECIALISTS-4442: a Specialist the operator allow list names but cannot give a bridged
@@ -2917,7 +2945,7 @@ export class NativeActivationHost {
     } finally {
       // The family is claimable again as soon as this dispatch has started, been refused, or
       // returned the resumed handle: the registry row (or the refusal) is the durable answer.
-      if (reviewGuardKey) this.reviewFamilyInFlight.delete(reviewGuardKey);
+      releaseFamilyGuard();
     }
   }
 
@@ -2935,11 +2963,26 @@ export class NativeActivationHost {
     review: ReviewRequest;
     familyKey: string;
     activationId: string;
+    attemptId: string;
     participantId: string;
+    specialist: string;
     emit: (name: string, payload?: Record<string, unknown>) => void;
     reject: (reason: string, detail?: Record<string, unknown>) => never;
   }): Promise<{ resumed?: ActivationHandle; outcome: ReviewDispatchOutcome }> {
     const { review, familyKey, emit, reject } = args;
+    const familyRows = this.registry.list().filter((row) =>
+      row.specialist === PR_REVIEWER_SPECIALIST && row.reviewFamilyKey === familyKey);
+    const distinctPrs = new Set(familyRows.map((row) => row.reviewPr).filter((value): value is string => Boolean(value)));
+    if (!review.pr && distinctPrs.size > 1) {
+      // The caller named the Issue but not which PR: with two families under it, the newest row
+      // would be picked for reasons the caller never stated (pr-review 2026-12-13, LOW).
+      return reject('review_pr_required', {
+        familyKey,
+        note: `PR family '${familyKey}' holds ${distinctPrs.size} PRs (${[...distinctPrs].sort().join(', ')}), `
+          + 'so a dispatch that names no pr cannot say which one it means.',
+      });
+    }
+
     // Newest first, and the NEWEST match decides. An older row must not speak for a family that
     // now has a newer reviewer: after `fresh` replaced a running reviewer, the superseded one is
     // still live, and refusing on its behalf would block the reviewer that actually holds the
@@ -2980,7 +3023,9 @@ export class NativeActivationHost {
         request: args.request,
         familyKey,
         activationId: args.activationId,
+        attemptId: args.attemptId,
         participantId: args.participantId,
+        specialist: args.specialist,
         replaced,
         head: review.head,
       });
@@ -3083,6 +3128,8 @@ export class NativeActivationHost {
         kind: 'note',
         participantId: args.participantId,
         activationId: record.snapshot.activationId,
+        attemptId: handle.attemptId,
+        specialist: record.snapshot.specialist,
         summary: `PR family ${familyKey}${pr ? ` (${pr})` : ''} at head ${review.head ?? 'unnamed'} `
           + `was served by pr-reviewer ${record.snapshot.activationId}, which is bound to `
           + `${issue.pinnedRef}${record.snapshot.issueRevision !== undefined ? ` (revision ${record.snapshot.issueRevision})` : ''}. `
@@ -3122,12 +3169,20 @@ export class NativeActivationHost {
     }
   }
 
-  /** One best-effort durable note on an Issue; evidence never refuses a dispatch. */
+  /**
+   * One best-effort durable note on an Issue.
+   *
+   * Evidence never refuses a dispatch, so a failure here does not fail the dispatch — but it is
+   * NOT silent: a family decision that reached the caller without its durable record leaves a
+   * forensic event as the surviving trace (pr-review 2026-12-13, LOW).
+   */
   private async journalReviewNote(args: {
     issueRef: string;
     kind: 'note' | 'decision';
     participantId: string;
     activationId: string;
+    attemptId: string;
+    specialist: string;
     summary: string;
   }): Promise<void> {
     if (!args.issueRef.trim()) return;
@@ -3140,8 +3195,20 @@ export class NativeActivationHost {
         activationId: args.activationId,
         summary: args.summary.replace(/[\u0000-\u001f\u007f]+/g, ' '),
       });
-    } catch {
-      // Evidence only; the dispatch stands without it.
+    } catch (error) {
+      this.forensics.emit({
+        activationId: args.activationId,
+        attemptId: args.attemptId,
+        participantId: args.participantId,
+        specialist: args.specialist,
+        beadId: args.issueRef,
+        name: 'review_family_note_failed',
+        payload: {
+          kind: args.kind,
+          issue_ref: args.issueRef,
+          reason: error instanceof Error ? error.message : String(error),
+        },
+      });
     }
   }
 
@@ -3156,7 +3223,9 @@ export class NativeActivationHost {
     request: ActivationRequest;
     familyKey: string;
     activationId: string;
+    attemptId: string;
     participantId: string;
+    specialist: string;
     replaced: ActivationSnapshot;
     head?: string;
   }): Promise<void> {
@@ -3167,6 +3236,8 @@ export class NativeActivationHost {
       kind: 'decision',
       participantId: args.participantId,
       activationId: args.activationId,
+      attemptId: args.attemptId,
+      specialist: args.specialist,
       summary: `fresh pr-reviewer for PR family ${args.familyKey}: forced a new reviewer over `
         + `${args.replaced.activationId} (state ${args.replaced.state}`
         + `${args.replaced.reviewHead ? `, head ${args.replaced.reviewHead}` : ''}); `

@@ -253,23 +253,23 @@ describe('control channel — verbs', () => {
   // drift alarm.
 
   const DISPATCH_REFUSALS: Array<[reason: string, code: string, sites: string[]]> = [
-    ['unknown_activation', 'not_found', ['native-host.ts:4150', 'native-host.ts:4714', 'native-host.ts:4777']],
-    ['not_resumable', 'invalid_state', ['native-host.ts:4157', 'native-host.ts:4780']],
-    ['not_steerable', 'invalid_state', ['native-host.ts:4723']],
+    ['unknown_activation', 'not_found', ['native-host.ts:4221', 'native-host.ts:4785', 'native-host.ts:4848']],
+    ['not_resumable', 'invalid_state', ['native-host.ts:4228', 'native-host.ts:4851']],
+    ['not_steerable', 'invalid_state', ['native-host.ts:4794']],
     ['workspace_held_by_another_writer', 'invalid_state', ['workspace-lease.ts:555', 'workspace-lease.ts:586']],
     ['workspace_lease_uncertain', 'invalid_state', ['workspace-lease.ts:561', 'workspace-lease.ts:623']],
     ['workspace_lease_not_held_by_caller', 'invalid_state', ['workspace-lease.ts:631']],
     ['model_unavailable', 'bad_request', [
-      'native-host.ts:2649',
-      'native-host.ts:2672',
-      'native-host.ts:2691',
-      'native-host.ts:2725',
-      'native-host.ts:4192',
+      'native-host.ts:2677',
+      'native-host.ts:2700',
+      'native-host.ts:2719',
+      'native-host.ts:2753',
+      'native-host.ts:4263',
     ]],
-    ['claude_bridge_route_model_mismatch', 'bad_request', ['native-host.ts:4177']],
+    ['claude_bridge_route_model_mismatch', 'bad_request', ['native-host.ts:4248']],
     ['workspace_isolation_unavailable', 'internal', ['workspace-lease.ts:212']],
-    ['tool_contract_unsatisfied', 'internal', ['native-host.ts:2605']],
-    ['system_prompt_not_applied', 'internal', ['native-host.ts:2751']],
+    ['tool_contract_unsatisfied', 'internal', ['native-host.ts:2633']],
+    ['system_prompt_not_applied', 'internal', ['native-host.ts:2779']],
   ];
 
   it('classifies the host’s structured dispatch refusals by what the request can fix', async () => {

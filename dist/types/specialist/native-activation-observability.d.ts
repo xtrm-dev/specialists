@@ -61,6 +61,7 @@ export declare const NATIVE_LIFECYCLE_OBSERVABILITY_GAPS: Readonly<{
     readonly review_family_fresh: "Family re-seat decision; journaled on the Issue as a decision and projected on the dispatch result (mode/fresh).";
     readonly reviewer_family_resumed: "Family delta resume; the activation_resumed arm carries review_family (key/pr/head/previous_head) for the same attempt.";
     readonly reviewer_family_resume_failed: "A refused family resume rethrows the underlying refusal (lease/model), which its own emit records; this name adds only the family key.";
+    readonly review_family_note_failed: "The family note on the Issue is best-effort (a missing store must not refuse a dispatch), so its failure has no timeline row; this event is the only surviving trace that the decision reached the caller without its durable record.";
 }>;
 /** Pi session signals intentionally omitted from the legacy-compatible timeline. */
 export declare const NATIVE_SESSION_OBSERVABILITY_GAPS: Readonly<{

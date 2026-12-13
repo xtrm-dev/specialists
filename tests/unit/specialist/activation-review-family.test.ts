@@ -224,6 +224,106 @@ describe('PR-review family — one reviewer per family', () => {
     expect(host.inspect(first.activationId)?.state).toBe('settled');
   });
 
+  it('resumes the same reviewer for every successive head (HIGH review finding: leak)', async () => {
+    const session = fakeSession();
+    const { host } = newHost(session);
+
+    const first = await dispatch(host, { review: { pr: PR, head: HEAD_A } });
+    await first.result;
+    const second = await dispatch(host, { review: { pr: PR, head: HEAD_B } });
+    await second.result;
+    // The third head is the one the leaked in-flight claim used to refuse forever.
+    const third = await dispatch(host, { review: { pr: PR, head: HEAD_C } });
+    await third.result;
+
+    expect(second.activationId).toBe(first.activationId);
+    expect(third.activationId).toBe(first.activationId);
+    expect(second.review?.mode).toBe('resumed');
+    expect(third.review?.mode).toBe('resumed');
+    expect(host.inspect(first.activationId)?.reviewHead).toBe(HEAD_C);
+    expect(host.list()).toHaveLength(1);
+    expect(session.prompts).toHaveLength(3);
+  });
+
+  it('releases the family claim on a refusal, so the next dispatch is served (HIGH review finding)', async () => {
+    const session = fakeSession();
+    session.holdOpen = true;
+    const { host } = newHost(session);
+
+    const running = await dispatch(host, { review: { pr: PR, head: HEAD_A } });
+    const refused = await dispatch(host, { review: { pr: PR, head: HEAD_B } }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect((refused as DispatchRejectedError).reason).toBe('reviewer_family_busy');
+    // The refusal must name the activation being admitted, not a placeholder.
+    expect((refused as DispatchRejectedError).detail.activationId).toBe(running.activationId);
+
+    // Same-head refusal releases too, and `fresh:true` is not wedged behind a leaked claim.
+    session.holdOpen = false;
+    const fresh = await dispatch(host, { review: { pr: PR, head: HEAD_B, fresh: true } });
+    expect(fresh.review?.mode).toBe('fresh');
+    await fresh.result;
+
+    // And the family is served normally afterwards.
+    const next = await dispatch(host, { review: { pr: PR, head: HEAD_C } });
+    expect(next.activationId).toBe(fresh.activationId);
+    expect(next.review?.mode).toBe('resumed');
+    await next.result;
+  });
+
+  it('releases the family claim after a same-head refusal', async () => {
+    const session = fakeSession();
+    const { host } = newHost(session);
+
+    const first = await dispatch(host, { review: { pr: PR, head: HEAD_A } });
+    await first.result;
+    await dispatch(host, { review: { pr: PR, head: HEAD_A } }).then(() => null, (e: unknown) => e);
+
+    const next = await dispatch(host, { review: { pr: PR, head: HEAD_B } });
+    expect(next.activationId).toBe(first.activationId);
+    expect(next.review?.mode).toBe('resumed');
+    await next.result;
+  });
+
+  it('refuses a pr-less dispatch when the Issue holds more than one PR family', async () => {
+    const session = fakeSession();
+    const { host } = newHost(session);
+
+    const a = await dispatch(host, { review: { pr: PR, head: HEAD_A } });
+    await a.result;
+    const b = await dispatch(host, { review: { pr: 'xtrm-dev/specialists#603', head: HEAD_B } });
+    await b.result;
+
+    const error = await dispatch(host, { review: { head: HEAD_C } }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(DispatchRejectedError);
+    expect((error as DispatchRejectedError).reason).toBe('review_pr_required');
+    expect(String((error as DispatchRejectedError).detail.note)).toContain('#602');
+    expect(String((error as DispatchRejectedError).detail.note)).toContain('#603');
+  });
+
+  it('leaves a forensic trace when the family note cannot be journaled', async () => {
+    const session = fakeSession();
+    const { host, workItems, forensics } = newHost(session);
+    const first = await dispatch(host, { review: { pr: PR, head: HEAD_A } });
+    await first.result;
+    workItems.journal = async () => { throw new Error('substrate store gone'); };
+
+    const otherIssue = await host.start({
+      specialist: 'pr-reviewer',
+      issueRef: 'ISSUE-2',
+      review: { pr: PR, head: HEAD_B },
+    });
+    // The dispatch stands...
+    expect(otherIssue.activationId).toBe(first.activationId);
+    // ...and the missing durable record is not silent.
+    expect(forensics.names).toContain('review_family_note_failed');
+    await otherIssue.result;
+  });
+
   it('starts a new reviewer for a DIFFERENT PR under the same Issue (HIGH review finding)', async () => {
     const session = fakeSession();
     const { host } = newHost(session);

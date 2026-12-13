@@ -82,6 +82,7 @@ export const DISPATCH_REFUSAL_REASONS = [
   'review_family_required',
   'reviewer_family_busy',
   'review_head_unchanged',
+  'review_pr_required',
 ] as const;
 
 export type DispatchRefusalReason = (typeof DISPATCH_REFUSAL_REASONS)[number];
@@ -185,6 +186,8 @@ export const FIX_BY_REASON: Record<DispatchRefusalReason, string> = {
     'A pr-reviewer already owns this PR family in a live state. Answer its ask with specialist_reply, steer or stop it, or pass fresh:true to replace it with a new reviewer.',
   review_head_unchanged:
     'The family reviewer already holds this head, so nothing was dispatched and no turn was spent. If a review for this head is genuinely missing, pass fresh:true to force one.',
+  review_pr_required:
+    'This Issue holds more than one PR review family, so pr is required to say which one the dispatch means. Pass pr with owner/repo#123.',
 };
 
 /**

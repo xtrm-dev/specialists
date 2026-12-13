@@ -24133,7 +24133,8 @@ var DISPATCH_REASON_CODES = {
   invalid_head_sha: "bad_request",
   review_family_required: "bad_request",
   reviewer_family_busy: "invalid_state",
-  review_head_unchanged: "invalid_state"
+  review_head_unchanged: "invalid_state",
+  review_pr_required: "bad_request"
 };
 function dispatchReasonCode(reason) {
   return Object.prototype.hasOwnProperty.call(DISPATCH_REASON_CODES, reason) ? DISPATCH_REASON_CODES[reason] : undefined;
@@ -24432,7 +24433,8 @@ var NATIVE_LIFECYCLE_OBSERVABILITY_GAPS = Object.freeze({
   compaction_completed: "Suppressed compatibility alias; the raw Pi compaction_end event is canonical.",
   review_family_fresh: "Family re-seat decision; journaled on the Issue as a decision and projected on the dispatch result (mode/fresh).",
   reviewer_family_resumed: "Family delta resume; the activation_resumed arm carries review_family (key/pr/head/previous_head) for the same attempt.",
-  reviewer_family_resume_failed: "A refused family resume rethrows the underlying refusal (lease/model), which its own emit records; this name adds only the family key."
+  reviewer_family_resume_failed: "A refused family resume rethrows the underlying refusal (lease/model), which its own emit records; this name adds only the family key.",
+  review_family_note_failed: "The family note on the Issue is best-effort (a missing store must not refuse a dispatch), so its failure has no timeline row; this event is the only surviving trace that the decision reached the caller without its durable record."
 });
 var NATIVE_SESSION_OBSERVABILITY_GAPS = Object.freeze({
   agent_start: "turn_start is the canonical turn boundary.",
@@ -26045,7 +26047,7 @@ class NativeActivationHost {
   republished = false;
   env;
   registry = new FleetRegistry;
-  reviewFamilyInFlight = new Set;
+  reviewFamilyInFlight = new Map;
   controlServer;
   fleetEpoch = 0;
   fleetWaiters = new Set;
@@ -26124,6 +26126,7 @@ class NativeActivationHost {
       release();
     };
     const reject = (reason, detail = {}) => {
+      releaseFamilyGuard();
       releaseLeaseOnRefusal();
       releaseClaimForRefusal();
       removeWorkspaceOnRefusal();
@@ -26137,6 +26140,12 @@ class NativeActivationHost {
     };
     let reviewOutcome;
     let reviewGuardKey;
+    const releaseFamilyGuard = () => {
+      if (!reviewGuardKey)
+        return;
+      this.reviewFamilyInFlight.delete(reviewGuardKey);
+      reviewGuardKey = undefined;
+    };
     if (request.review) {
       if (request.specialist !== PR_REVIEWER_SPECIALIST) {
         return reject("review_params_unsupported", {
@@ -26163,13 +26172,14 @@ class NativeActivationHost {
           note: "review parameters need an issueRef or a pr to name the review family"
         });
       }
-      if (this.reviewFamilyInFlight.has(reviewFamily)) {
+      const admitting = this.reviewFamilyInFlight.get(reviewFamily);
+      if (admitting) {
         return reject("reviewer_family_busy", {
-          activationId: "pending",
-          note: `another dispatch for PR family '${reviewFamily}' is being admitted right now, so ` + "starting a second reviewer would duplicate the family. Wait for it to return."
+          activationId: admitting,
+          note: `dispatch ${admitting} for PR family '${reviewFamily}' is being admitted right now, ` + "so starting a second reviewer would duplicate the family. Wait for it to return."
         });
       }
-      this.reviewFamilyInFlight.add(reviewFamily);
+      this.reviewFamilyInFlight.set(reviewFamily, activationId);
       reviewGuardKey = reviewFamily;
       const decision = await this.decideReviewFamily({
         request,
@@ -26180,15 +26190,24 @@ class NativeActivationHost {
         },
         familyKey: reviewFamily,
         activationId,
+        attemptId,
         participantId,
+        specialist: request.specialist,
         emit,
         reject
       });
-      if (decision.resumed)
+      if (decision.resumed) {
+        releaseFamilyGuard();
         return decision.resumed;
+      }
       reviewOutcome = decision.outcome;
     }
-    await this.republishOncePerProcess();
+    try {
+      await this.republishOncePerProcess();
+    } catch (error) {
+      releaseFamilyGuard();
+      throw error;
+    }
     const specialist = await this.loader.get(request.specialist).catch((error) => {
       if (error instanceof ClaudeBridgeRouteModelMismatchError) {
         return reject("claude_bridge_route_model_mismatch", {
@@ -26995,12 +27014,19 @@ class NativeActivationHost {
     } catch (error) {
       throw error;
     } finally {
-      if (reviewGuardKey)
-        this.reviewFamilyInFlight.delete(reviewGuardKey);
+      releaseFamilyGuard();
     }
   }
   async decideReviewFamily(args) {
     const { review, familyKey, emit, reject } = args;
+    const familyRows = this.registry.list().filter((row) => row.specialist === PR_REVIEWER_SPECIALIST && row.reviewFamilyKey === familyKey);
+    const distinctPrs = new Set(familyRows.map((row) => row.reviewPr).filter((value) => Boolean(value)));
+    if (!review.pr && distinctPrs.size > 1) {
+      return reject("review_pr_required", {
+        familyKey,
+        note: `PR family '${familyKey}' holds ${distinctPrs.size} PRs (${[...distinctPrs].sort().join(", ")}), ` + "so a dispatch that names no pr cannot say which one it means."
+      });
+    }
     const matches = matchingFamilyActivations(this.registry.list(), familyKey, review.pr);
     const newest = matches[0];
     const prFields = {
@@ -27032,7 +27058,9 @@ class NativeActivationHost {
         request: args.request,
         familyKey,
         activationId: args.activationId,
+        attemptId: args.attemptId,
         participantId: args.participantId,
+        specialist: args.specialist,
         replaced,
         head: review.head
       });
@@ -27120,6 +27148,8 @@ class NativeActivationHost {
         kind: "note",
         participantId: args.participantId,
         activationId: record.snapshot.activationId,
+        attemptId: handle.attemptId,
+        specialist: record.snapshot.specialist,
         summary: `PR family ${familyKey}${pr ? ` (${pr})` : ""} at head ${review.head ?? "unnamed"} ` + `was served by pr-reviewer ${record.snapshot.activationId}, which is bound to ` + `${issue.pinnedRef}${record.snapshot.issueRevision !== undefined ? ` (revision ${record.snapshot.issueRevision})` : ""}. ` + "This Issue was not bound to that activation: the reviewer was told to use it as " + "context only and to escalate any conflict between the two contracts."
       });
     }
@@ -27153,7 +27183,21 @@ class NativeActivationHost {
         activationId: args.activationId,
         summary: args.summary.replace(/[\u0000-\u001f\u007f]+/g, " ")
       });
-    } catch {}
+    } catch (error) {
+      this.forensics.emit({
+        activationId: args.activationId,
+        attemptId: args.attemptId,
+        participantId: args.participantId,
+        specialist: args.specialist,
+        beadId: args.issueRef,
+        name: "review_family_note_failed",
+        payload: {
+          kind: args.kind,
+          issue_ref: args.issueRef,
+          reason: error instanceof Error ? error.message : String(error)
+        }
+      });
+    }
   }
   async journalFreshReviewer(args) {
     const issueRef = (args.request.issueRef ?? "").trim();
@@ -27164,6 +27208,8 @@ class NativeActivationHost {
       kind: "decision",
       participantId: args.participantId,
       activationId: args.activationId,
+      attemptId: args.attemptId,
+      specialist: args.specialist,
       summary: `fresh pr-reviewer for PR family ${args.familyKey}: forced a new reviewer over ` + `${args.replaced.activationId} (state ${args.replaced.state}` + `${args.replaced.reviewHead ? `, head ${args.replaced.reviewHead}` : ""}); ` + `new activation ${args.activationId} reviews head ${args.head ?? "unnamed"}.`
     });
   }
@@ -28428,7 +28474,8 @@ var DISPATCH_REFUSAL_REASONS = [
   "invalid_head_sha",
   "review_family_required",
   "reviewer_family_busy",
-  "review_head_unchanged"
+  "review_head_unchanged",
+  "review_pr_required"
 ];
 var FIX_BY_REASON = {
   unknown_specialist: "Check specialist_list for the exact Specialist name and re-dispatch with a known name.",
@@ -28476,7 +28523,8 @@ var FIX_BY_REASON = {
   invalid_head_sha: "The head is not a commit SHA. Pass the PR head from `gh pr view --json headRefOid` (7-40 hex characters).",
   review_family_required: "A review dispatch needs a family. Pass issue_ref, or pr with owner/repo#123.",
   reviewer_family_busy: "A pr-reviewer already owns this PR family in a live state. Answer its ask with specialist_reply, steer or stop it, or pass fresh:true to replace it with a new reviewer.",
-  review_head_unchanged: "The family reviewer already holds this head, so nothing was dispatched and no turn was spent. If a review for this head is genuinely missing, pass fresh:true to force one."
+  review_head_unchanged: "The family reviewer already holds this head, so nothing was dispatched and no turn was spent. If a review for this head is genuinely missing, pass fresh:true to force one.",
+  review_pr_required: "This Issue holds more than one PR review family, so pr is required to say which one the dispatch means. Pass pr with owner/repo#123."
 };
 function fixForRefusalReason(reason) {
   if (!reason)

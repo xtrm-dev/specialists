@@ -110,6 +110,7 @@ export const NATIVE_EMIT_INVENTORY = Object.freeze([
   // SPECIALISTS-4545 PR-review family: the dispatch decision, the delta resume and a refused
   // resume. Deliberately unpersisted, with reasons in NATIVE_LIFECYCLE_OBSERVABILITY_GAPS.
   'review_family_fresh',
+  'review_family_note_failed',
   'reviewer_family_resume_failed',
   'reviewer_family_resumed',
   // SPECIALISTS-120 settlement capture: the snapshot and its failure each get their own name,

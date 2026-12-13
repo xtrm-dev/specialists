@@ -690,7 +690,13 @@ export declare class NativeActivationHost {
      * Best-effort: an unreadable revision yields no revision line, never a refused dispatch.
      */
     private reviewIssueContext;
-    /** One best-effort durable note on an Issue; evidence never refuses a dispatch. */
+    /**
+     * One best-effort durable note on an Issue.
+     *
+     * Evidence never refuses a dispatch, so a failure here does not fail the dispatch — but it is
+     * NOT silent: a family decision that reached the caller without its durable record leaves a
+     * forensic event as the surviving trace (pr-review 2026-12-13, LOW).
+     */
     private journalReviewNote;
     /**
      * Record a forced reviewer replacement on the Issue.

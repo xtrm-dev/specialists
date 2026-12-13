@@ -103,12 +103,7 @@ export declare function validateReviewParams(args: {
     headSha?: string;
     fresh?: boolean;
 }): ReviewParamValidation;
-/**
- * The resume prompt for a new head.
- *
- * The reviewer keeps its context and its findings; this prompt names only what changed. It is a
- * delta review instruction, never a re-dispatch: the child must not re-read unaffected files.
- */
+/** What the resumed reviewer needs to know about the Issue this dispatch names. */
 export interface ReviewIssueContext {
     /** The Issue this dispatch names, when it names one. */
     ref?: string;
@@ -118,6 +113,12 @@ export interface ReviewIssueContext {
     pinnedRef?: string;
     pinnedRevision?: number;
 }
+/**
+ * The resume prompt for a new head.
+ *
+ * The reviewer keeps its context and its findings; this prompt names only what changed. It is a
+ * delta review instruction, never a re-dispatch: the child must not re-read unaffected files.
+ */
 export declare function deltaReviewPrompt(args: {
     familyKey: string;
     pr?: string;
