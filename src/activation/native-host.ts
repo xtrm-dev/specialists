@@ -1395,13 +1395,13 @@ export class NativeActivationHost {
     // before it, a store or loader error); one try/finally cannot be forgotten by a later edit.
     const claimKey = this.reviewClaimKey(request);
     if (!claimKey) return this.startDispatch(request, activationId, attemptId);
-    const holder = this.reviewFamilyInFlight.get(claimKey);
-    if (holder !== undefined) {
-      return this.startDispatch(request, activationId, attemptId, { key: claimKey, holder });
+    const heldBy = this.reviewFamilyInFlight.get(claimKey);
+    if (heldBy !== undefined) {
+      return this.startDispatch(request, activationId, attemptId, heldBy);
     }
     this.reviewFamilyInFlight.set(claimKey, activationId);
     try {
-      return await this.startDispatch(request, activationId, attemptId, { key: claimKey });
+      return await this.startDispatch(request, activationId, attemptId);
     } finally {
       this.reviewFamilyInFlight.delete(claimKey);
     }
@@ -1429,7 +1429,7 @@ export class NativeActivationHost {
     request: ActivationRequest,
     activationId: ActivationId,
     attemptId: AttemptId,
-    reviewClaim?: { key: string; holder?: string },
+    heldBy?: string,
   ): Promise<ActivationHandle> {
     // `::` is the house separator for every participant kind in deriveParticipantId
     // (`orch::`, `node::`, `<container>::emitter::`), and it is what the identity
@@ -1580,10 +1580,10 @@ export class NativeActivationHost {
           note: 'review parameters need an issueRef or a pr to name the review family',
         });
       }
-      if (reviewClaim?.holder) {
+      if (heldBy !== undefined) {
         return reject('reviewer_family_busy', {
-          activationId: reviewClaim.holder,
-          note: `dispatch ${reviewClaim.holder} for PR family '${reviewFamily}' is being admitted `
+          activationId: heldBy,
+          note: `dispatch ${heldBy} for PR family '${reviewFamily}' is being admitted `
             + 'right now, so starting a second reviewer would duplicate the family. Wait for it to '
             + 'return.',
         });
