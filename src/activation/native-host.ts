@@ -2419,26 +2419,6 @@ export class NativeActivationHost {
       tools: effectiveToolContract.toolsList.join(','),
       custom_tools: `${ASK_TOOL},${ESCALATE_TOOL}`,
     });
-    if (request.modelOverride) {
-      // An explicit override is a decision a later reader must be able to find on the Issue; the
-      // table pick is derivable from the pinned SCRUTINY, an override is not. Written only after
-      // admission: every refusal above (thinking override, model gate, tool contract, pre-scripts,
-      // bridge, lease) means no activation ran on this model, and a corrected redispatch would
-      // otherwise stack one entry per refused attempt.
-      await journalModelOverrideDecision(workItems, {
-        issueRef,
-        participantId,
-        activationId,
-        specialist: request.specialist,
-        override: request.modelOverride,
-        requestedBy: requestedByParticipantId,
-        replacedModel: tablePick.kind === 'selected'
-          ? { source: `${tablePick.level} model_by_scrutiny pick`, model: tablePick.model }
-          : { source: 'specialist model', model: configuredModel },
-        on: 'dispatch',
-      });
-    }
-
     emit('activation_starting', { pi_session_id: null });
 
     // The ask/escalate tools are CUSTOM tools, admitted alongside the resolved allowlist
@@ -2912,6 +2892,27 @@ export class NativeActivationHost {
         note: 'contextRefs changed between prompt render and binding; re-dispatch to render the current context',
         rendered_context_hash: resolvedContext.hash,
         bound_context_hash: boundContextHash,
+      });
+    }
+
+    // Admission is complete: the session exists on the model that will run and the binding pins it.
+    // An explicit override is a decision a later reader must be able to find on the Issue; the table
+    // pick is derivable from the pinned SCRUTINY, an override is not. It is written here, after the
+    // LAST refusal in this method (thinking override, model gate, tool contract, pre-scripts, bridge
+    // route, lease, system prompt, binding, context hash). Anything earlier records a decision for an
+    // activation that never ran, and each corrected redispatch would stack another entry.
+    if (request.modelOverride) {
+      await journalModelOverrideDecision(workItems, {
+        issueRef,
+        participantId,
+        activationId,
+        specialist: request.specialist,
+        override: request.modelOverride,
+        requestedBy: requestedByParticipantId,
+        replacedModel: tablePick.kind === 'selected'
+          ? { source: `${tablePick.level} model_by_scrutiny pick`, model: tablePick.model }
+          : { source: 'specialist model', model: configuredModel },
+        on: 'dispatch',
       });
     }
 
@@ -4418,7 +4419,9 @@ export class NativeActivationHost {
           specialist: record.snapshot.specialist,
           override: overrideName,
           requestedBy: undefined,
-          // The model this attempt actually ran on (a table pick or the spec model), not the spec model.
+          // The model this attempt was REQUESTED on (a table pick, the spec model or an earlier
+          // override). After a fallback walk it may have run on `resolvedModel`; the entry names the
+          // requested one, which is the choice the override replaces.
           replacedModel: { source: 'previous attempt', model: replacedModel },
           on: 'retry',
         });

@@ -146,8 +146,9 @@ and lives in the specialist definition:
 - An explicit `model_override` (dispatch or retry) wins over the table and writes exactly one
   `decision` journal entry on the Issue, naming the override model and the model it replaced (the
   table pick, the spec model, or the previous attempt's model on a retry). The entry is written only
-  once the activation is admitted: a dispatch refused for an unavailable model, an invalid thinking
-  override, a tool contract, a pre-script or a lease writes none. A journal failure warns and never
+  once the activation is admitted and bound: a dispatch refused for an unavailable model, an invalid
+  thinking override, a tool contract, a pre-script, a lease, a claude-bridge route, a failed
+  ExecutionBinding (`issue_binding_failed`) or a changed context (`context_changed`) writes none. A journal failure warns and never
   blocks the dispatch.
 - No table, no Issue (an inline contract has its SCRUTINY at creation and is covered), or an
   unreadable or unmapped level keeps `execution.model`. The unreadable case warns once per process

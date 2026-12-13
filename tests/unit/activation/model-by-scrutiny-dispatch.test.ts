@@ -85,6 +85,10 @@ function setup(options: {
   journalThrows?: boolean;
   failFirst?: boolean;
   fallbackModels?: string[];
+  /** `bind` throws, as a Substrate dispatch gate that refuses the binding does. */
+  bindThrows?: boolean;
+  /** The context hash the prompt is rendered from; the test double's binding pins 'context-test'. */
+  renderedContextHash?: string;
 }) {
   const journal: Journaled[] = [];
   const base = testWorkItems({ description: DESCRIPTION });
@@ -95,6 +99,8 @@ function setup(options: {
       const contract = { ...(view.contract as object), ...(options.scrutiny === undefined ? {} : { scrutiny: options.scrutiny }) };
       return { ...view, contract };
     },
+    ...(options.bindThrows ? { bind: () => { throw new Error('substrate refused the binding'); } } : {}),
+    ...(options.renderedContextHash ? { resolvedContext: async () => ({ hash: options.renderedContextHash!, entries: [] }) } : {}),
     journal: async (ref, kind, opts) => {
       if (options.journalThrows) throw new Error('journal down');
       journal.push({ ref, kind, summary: opts?.summary });
@@ -301,5 +307,30 @@ describe('model_by_scrutiny on dispatch (SPECIALISTS-4542)', () => {
     const snap = host.inspect(first.activationId)!;
     expect(snap.requestedModel).toBe(SONNET);
     expect(snap.resolvedModel).toBe(SONNET);
+  });
+
+  // Re-review of PR #604: refusals AFTER activation_admitted must not leave a decision either.
+  const OVERRIDE_REQUEST = {
+    specialist: 'worker', issueRef: 'ISSUE-1', requestedByParticipantId: 'coordinator',
+    modelOverride: 'testprov/override-model',
+  } as const;
+
+  it('writes NO decision when the override dispatch is refused at the binding (issue_binding_failed)', async () => {
+    const { host, journal } = setup({ table: TABLE, scrutiny: 'HIGH', bindThrows: true });
+    await expect(host.start({ ...OVERRIDE_REQUEST })).rejects.toMatchObject({ reason: 'issue_binding_failed' });
+    expect(journal.filter((entry) => entry.kind === 'decision')).toHaveLength(0);
+  });
+
+  it('writes NO decision when the override dispatch is refused for a changed context (context_changed)', async () => {
+    const { host, journal } = setup({ table: TABLE, scrutiny: 'HIGH', renderedContextHash: 'stale-hash' });
+    await expect(host.start({ ...OVERRIDE_REQUEST })).rejects.toMatchObject({ reason: 'context_changed' });
+    expect(journal.filter((entry) => entry.kind === 'decision')).toHaveLength(0);
+  });
+
+  it('still writes exactly one decision when the same override dispatch is admitted', async () => {
+    const { host, journal } = setup({ table: TABLE, scrutiny: 'HIGH', renderedContextHash: 'context-test' });
+    const handle = await host.start({ ...OVERRIDE_REQUEST });
+    await handle.result;
+    expect(journal.filter((entry) => entry.kind === 'decision')).toHaveLength(1);
   });
 });
