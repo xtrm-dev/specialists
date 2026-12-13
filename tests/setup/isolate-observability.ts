@@ -25,7 +25,7 @@
 import { afterAll } from 'vitest';
 import { rmSync, writeFileSync } from 'node:fs';
 
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { resolveObservabilityDbLocation } from '../../src/specialist/observability-db.js';
 import { createObservabilitySqliteClientAtPath } from '../../src/specialist/observability-sqlite.js';
 import { tempDir } from '../utils/temp-dir.js';
@@ -45,6 +45,10 @@ const openBudget = join(isolated, 'host-budget-open.json');
 writeFileSync(openBudget, JSON.stringify({ psiFullAvg10Max: 100, memAvailableMinGb: 0, load1Max: 1e9, agentCap: 1e9 }));
 process.env.XTRM_HOST_BUDGET_CONFIG = openBudget;
 delete process.env.XTRM_HOST_BUDGET_OVERRIDE;
+// A dispatch runs `xt budget check`. The suite puts a stub `xt` first on PATH that answers an open
+// gate (and forwards every other xt command), so no test depends on the host's load or on the
+// installed xt. Gate tests inject their own gate or run.
+process.env.PATH = `${resolve('tests/fixtures/bin')}${delimiter}${process.env.PATH ?? ''}`;
 // A host built without an injected reporter writes its live-agents file here, never into ~/.xtrm.
 process.env.XTRM_LIVE_AGENTS_DIR = join(isolated, 'live-agents');
 

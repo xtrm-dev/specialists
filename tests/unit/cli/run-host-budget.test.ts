@@ -38,9 +38,15 @@ describe('sp run host budget gate', () => {
     expect(out.lines.join('')).toContain('NOT checked');
   });
 
-  it('a detached child of a --background run does not run the gate a second time', async () => {
+  it('a detached child of a --background run does not run the gate a second time, says so, and consumes the marker', async () => {
     const gate = vi.fn<HostBudgetGate>();
-    expect(await gateRunOnHostBudget(args, { gate, env: { [HOST_BUDGET_CHECKED_ENV]: '1' } })).toBeNull();
+    const env: NodeJS.ProcessEnv = { [HOST_BUDGET_CHECKED_ENV]: '1' };
+    const out = say();
+    expect(await gateRunOnHostBudget(args, { gate, env, stderr: out.stderr })).toBeNull();
     expect(gate).not.toHaveBeenCalled();
+    expect(out.lines.join('')).toContain('was gated by its --background parent');
+    // Consumed: a process started under this child no longer inherits the skip.
+    expect(env[HOST_BUDGET_CHECKED_ENV]).toBeUndefined();
+    expect(await gateRunOnHostBudget(args, { gate: async () => ({ action: 'refuse', reasons: [], message: 'refused' }), env, stderr: out.stderr })).toBe(1);
   });
 });

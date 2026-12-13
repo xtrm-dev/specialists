@@ -1704,6 +1704,9 @@ export class NativeActivationHost {
       runtimeWarn('host-budget', `${request.specialist} dispatched UNCHECKED: ${hostBudgetResult.detail}`);
       emit('host_budget_unchecked', { reason: hostBudgetResult.detail });
     } else if (hostBudgetResult?.status === 'overridden') {
+      // `xt budget check` writes the audit log and the Journal; this line is the host's own durable
+      // record, and the only one when xt never ran (a timeout the dispatcher overrode).
+      runtimeWarn('host-budget', `${request.specialist} dispatched OVERRIDDEN ("${request.hostBudgetOverride ?? ''}"): ${hostBudgetResult.detail}`);
       emit('host_budget_overridden', { note: hostBudgetResult.detail });
     }
 

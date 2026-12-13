@@ -219,7 +219,9 @@ describe('dispatch under the host budget', () => {
     expect(gate.mock.calls[0][0].override).toBe('operator: urgent');
     expect(handle.hostBudget).toEqual({ status: 'overridden', detail: 'Host budget overridden for specialist_dispatch worker' });
     expect(names).toContain('host_budget_overridden');
-    expect(warned).toEqual([]);
+    // The host's own durable record, for the case xt never ran (a timeout the dispatcher overrode).
+    expect(warned).toHaveLength(1);
+    expect(warned[0].message).toContain('OVERRIDDEN ("operator: urgent")');
   });
 
   it('the dispatch tool accepts host_budget_override and forwards it', async () => {

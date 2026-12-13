@@ -85,7 +85,9 @@ leaves forensic evidence. The order is fixed:
    - Operator override, per dispatch: `host_budget_override: "<reason>"` on
      `specialist_dispatch` (`--host-budget-override <reason>` on `sp run`),
      passed to `xt budget check --override`, which writes its audit log and
-     the Issue Journal. The response then carries
+     the Issue Journal. The host also writes a runtime warning (tag
+     `host-budget`), the only record when `xt` never ran (a timeout the
+     dispatcher overrode). The response then carries
      `host_budget: {status: "overridden"}`. `XTRM_HOST_BUDGET_OVERRIDE` in the
      host's environment is the host-wide form.
    A resume of a live PR-review family reviewer starts no new process and is

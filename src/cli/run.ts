@@ -1689,7 +1689,14 @@ export async function gateRunOnHostBudget(
 ): Promise<number | null> {
   const env = deps.env ?? process.env;
   const say = deps.stderr ?? ((text: string) => { process.stderr.write(text); });
-  if (env[HOST_BUDGET_CHECKED_ENV] === '1') return null;
+  if (env[HOST_BUDGET_CHECKED_ENV] === '1') {
+    // The marker is consumed here, once: left in the environment it would be inherited by every
+    // process under this child (an `sp run` started from a background specialist's bash tool, a new
+    // window of the tmux session) and skip their gate silently. The skip itself is said on stderr.
+    delete env[HOST_BUDGET_CHECKED_ENV];
+    say(`host budget: sp run ${args.name} was gated by its --background parent; not checked again\n`);
+    return null;
+  }
   const gate = deps.gate ?? createXtHostBudgetGate();
   const result = await gate({
     subject: `sp run ${args.name}`,
@@ -1797,7 +1804,9 @@ export async function run(): Promise<void> {
     const cwd = process.cwd();
     const launchStartedAt = Date.now();
     const innerArgs = process.argv.slice(2).filter(a => a !== '--background');
-    const cmd = `${process.execPath} ${process.argv[1]} ${innerArgs.map(shellQuote).join(' ')}`;
+    // The marker rides on the child's command line, not on the tmux session env: a session env is
+    // inherited by every later window of that session, and would skip their gate silently.
+    const cmd = `${HOST_BUDGET_CHECKED_ENV}=1 ${process.execPath} ${process.argv[1]} ${innerArgs.map(shellQuote).join(' ')}`;
 
     let childPid: number | undefined;
     let childExitCode: number | undefined;
@@ -1809,11 +1818,9 @@ export async function run(): Promise<void> {
     // Propagate runtime origin to the detached child (spec §13.2). The child's
     // own TMUX_PANE resolves to the sp-* feed pane — the propagated value keeps
     // the binding on the ORIGINAL invoking pane.
-    const propagatedEnv: Record<string, string> = {
-      ...(ambientRuntimeOrigin ? { [SPECIALISTS_RUNTIME_ORIGIN_V1]: encodePropagatedOrigin(ambientRuntimeOrigin) } : {}),
-      // The gate ran above; the detached child must not run it (and log an override) again.
-      [HOST_BUDGET_CHECKED_ENV]: '1',
-    };
+    const propagatedEnv: Record<string, string> = ambientRuntimeOrigin
+      ? { [SPECIALISTS_RUNTIME_ORIGIN_V1]: encodePropagatedOrigin(ambientRuntimeOrigin) }
+      : {};
 
     if (isTmuxAvailable()) {
       const suffix = randomBytes(3).toString('hex');
@@ -1834,7 +1841,8 @@ export async function run(): Promise<void> {
         detached: true,
         stdio: ['ignore', 'ignore', 'pipe'],
         cwd,
-        env: { ...process.env, ...propagatedEnv },
+        // The gate ran above; the detached child must not run it (and log an override) again.
+        env: { ...process.env, ...propagatedEnv, [HOST_BUDGET_CHECKED_ENV]: '1' },
       });
       const childStderr = child.stderr;
       if (childStderr) {
