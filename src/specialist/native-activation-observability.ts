@@ -88,6 +88,15 @@ export const NATIVE_LIFECYCLE_OBSERVABILITY_GAPS = Object.freeze({
   retry_completed: 'Suppressed compatibility alias; the raw Pi auto_retry_end event is canonical.',
   compaction_started: 'Suppressed compatibility alias; the raw Pi compaction_start event is canonical.',
   compaction_completed: 'Suppressed compatibility alias; the raw Pi compaction_end event is canonical.',
+  // SPECIALISTS-4545 PR-review families: dispatch decisions, not turn boundaries. The facts a
+  // reader needs are already durable — the `activation_resumed` mapper arm carries the family
+  // delta in its payload, a forced replacement is journaled on the Issue as a decision, and the
+  // resume failure follows the lease/model event that caused it. No legacy timeline kind exists
+  // for "which reviewer took this head", so adding one here would duplicate rather than record.
+  review_family_fresh: 'Family re-seat decision; journaled on the Issue as a decision and projected on the dispatch result (mode/fresh).',
+  reviewer_family_resumed: 'Family delta resume; the activation_resumed arm carries review_family (key/pr/head/previous_head) for the same attempt.',
+  reviewer_family_resume_failed: 'A refused family resume rethrows the underlying refusal (lease/model), which its own emit records; this name adds only the family key.',
+  review_family_note_failed: 'The family note on the Issue is best-effort (a missing store must not refuse a dispatch), so its failure has no timeline row; this event is the only surviving trace that the decision reached the caller without its durable record.',
 } as const);
 
 /** Pi session signals intentionally omitted from the legacy-compatible timeline. */

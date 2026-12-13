@@ -115,6 +115,29 @@ prompt's task source; a missing or empty section set refuses at the gate,
 and inline-contract text is validated against the 7-section + `SCRUTINY`
 shape before anything is created.
 
+## PR-review families
+
+One reviewer owns one PR family, and a new head goes to that reviewer as a
+delta review instead of to a cold one (SPECIALISTS-4545). The rule is
+enforced at dispatch, not left to coordinator memory: a `pr-reviewer`
+dispatch carrying `pr` and/or `head_sha` looks up the family first.
+
+The family key is the Issue ref when the dispatch names one (`issue:<ref>`),
+falling back to the normalised `owner/repo#N` pair (`pr:<pair>`) — the
+lookup prefers an exact family key and then accepts a reviewer that already
+recorded the same PR. A reviewer in `settled` or `waiting` is resumed with
+`head_sha` as `previous head..head`; the activation id is reused and the
+attempt advances. `needs_reply`, `escalated`, `starting`, `running`,
+`stopping` and `uncertain` hold the family and refuse a second dispatch as
+`reviewer_family_busy`, naming the activation and the action to take.
+
+A failed activation is never resumed; the dispatch starts a new reviewer
+with the family recorded on it. `fresh: true` forces a new reviewer over a
+live one, emits `review_family_fresh`, and journals the replacement as a
+`decision` on the Issue. The dispatch result carries a `review` block
+(`mode`, `family_key`, `pr`, `head`, `previous_head`) so a coordinator can
+see which activation served the head.
+
 ## Workspaces: run in place
 
 Writers run in the coordinator's own working directory. The session `cwd`

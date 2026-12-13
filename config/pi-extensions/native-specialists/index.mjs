@@ -47,6 +47,8 @@ import {
   FEED_DEFAULT_LIMIT,
   FEED_MAX_LIMIT,
   validateContractText,
+  validateReviewParams,
+  reviewOutcomePayload,
   NativeActivationHost,
   resolveModelChain,
   resolveObservabilityDbLocation,
@@ -1758,6 +1760,17 @@ const Envelope = Type.Object({
     inputs: Type.Number(),
     outputs: Type.Number(),
   })),
+  // SPECIALISTS-4545: how a pr-reviewer dispatch was served by the PR family — started, resumed
+  // with a new head as a delta review, or forced fresh. Absent for an ordinary dispatch.
+  review: Type.Optional(Type.Object({
+    mode: Type.Optional(Type.String()),
+    family_key: Type.Optional(Type.String()),
+    pr: Type.Optional(Type.String()),
+    head: Type.Optional(Type.String()),
+    previous_head: Type.Optional(Type.String()),
+    previous_activation_id: Type.Optional(Type.String()),
+    previous_state: Type.Optional(Type.String()),
+  })),
   // Refusal fields. `rejected` is a gate refusal (a refused contract, an
   // unreclaimable lease); `error` is "no such activation / no such message_id".
   reason: Type.Optional(Type.String()),
@@ -2394,6 +2407,9 @@ export default function nativeSpecialistsExtension(pi, options = {}) {
           },
         ),
       ),
+      pr: Type.Optional(Type.String({ description: SPECIALIST_DISPATCH_PARAMS.pr })),
+      head_sha: Type.Optional(Type.String({ description: SPECIALIST_DISPATCH_PARAMS.head_sha })),
+      fresh: Type.Optional(Type.Boolean({ description: SPECIALIST_DISPATCH_PARAMS.fresh })),
       model_override: Type.Optional(
         Type.String({
           description: SPECIALIST_DISPATCH_PARAMS.model_override,
@@ -2518,6 +2534,21 @@ export default function nativeSpecialistsExtension(pi, options = {}) {
           }
         }
 
+        // SPECIALISTS-4545: the review-family parameters are gated HERE, before any dispatcher
+        // lookup, with the SAME validator the MCP surface uses. A malformed locator is the
+        // caller's to fix; it never reaches the host as a half-named family.
+        const reviewGate = validateReviewParams({
+          specialist: params.specialist,
+          issueRef: workRef,
+          inline: Boolean(inline),
+          pr: params.pr,
+          headSha: params.head_sha,
+          fresh: params.fresh,
+        });
+        if (!reviewGate.ok) {
+          return resultOf(inlineRejectionResult(reviewGate.code, undefined, reviewGate.reason, reviewGate.fix));
+        }
+
         // SPECIALISTS-4503: this extension runs INSIDE the dispatching lead, so its env
         // already names the dispatcher (own SUBSTRATE_HOLDER + agent name) and the live Pi
         // session supplies the coordinator session id. One value, used by both sinks.
@@ -2559,6 +2590,7 @@ export default function nativeSpecialistsExtension(pi, options = {}) {
           // Honoured for an existing issue always; for an inline contract only when
           // parent_ref gives the created issue a lineage to walk.
           ...(epicContextDepth !== undefined && (!inline || parentRef) ? { epicContextDepth } : {}),
+          ...(reviewGate.review ? { review: reviewGate.review } : {}),
           surface: 'pi-extension',
           ...(params.model_override ? { modelOverride: params.model_override } : {}),
           ...(params.thinking_override ? { thinkingOverride: params.thinking_override } : {}),
@@ -2584,6 +2616,9 @@ export default function nativeSpecialistsExtension(pi, options = {}) {
         return resultOf(annexBuildIdentity({
               status: 'dispatched',
               ...view,
+              // SPECIALISTS-4545: whether this dispatch started, resumed or replaced the family's
+              // reviewer, and the heads involved. Absent for an ordinary dispatch.
+              ...(handle.review ? { review: reviewOutcomePayload(handle.review) } : {}),
               // Inline dispatch creates durable Substrate work. Surface the primary Issue ref
               // and retain created_bead_id only as a compatibility alias for old consumers.
               ...(inline

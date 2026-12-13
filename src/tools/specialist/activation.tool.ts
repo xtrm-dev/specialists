@@ -41,6 +41,7 @@ import { fileURLToPath } from 'node:url';
 import type { NativeActivationHost } from '../../activation/native-host.js';
 import { describeBuildIdentity, isBuildStale, readBuildId } from '../../activation/build-identity.js';
 import { validateContractText } from '../../activation/contract-sections.js';
+import { reviewOutcomePayload, validateReviewParams } from '../../activation/pr-review-family.js';
 import { FIX_BY_REASON, renderRejection } from '../../activation/rejection.js';
 import { THINKING_LEVELS } from '../../activation/types.js';
 import type { ActivationSnapshot, ActivationTokenUsage } from '../../activation/types.js';
@@ -369,6 +370,12 @@ export const specialistDispatchSchema = z.object({
   kind: z.enum(['task', 'bug', 'research', 'decision', 'followup']).optional().describe(
     SPECIALIST_DISPATCH_PARAMS.kind,
   ),
+  // PR-review family (SPECIALISTS-4545). Deliberately plain strings at the schema layer: a
+  // malformed locator must reach execute and come back as the shared structured refusal, not
+  // as an opaque MCP validation error.
+  pr: z.string().optional().describe(SPECIALIST_DISPATCH_PARAMS.pr),
+  head_sha: z.string().optional().describe(SPECIALIST_DISPATCH_PARAMS.head_sha),
+  fresh: z.boolean().optional().describe(SPECIALIST_DISPATCH_PARAMS.fresh),
   // Deliberately a bare number, not min(1).max(2): out-of-range values must reach
   // execute and come back as a structured refusal via the shared renderer, not as a
   // zod throw that surfaces as an opaque MCP error (server.ts parses before execute).
@@ -560,6 +567,25 @@ export function createSpecialistDispatchTool(
           }
         }
 
+        // SPECIALISTS-4545: the review-family parameters are gated here, before any lookup or
+        // creation, with the SAME validator the Pi surface uses. A malformed locator is the
+        // caller's to fix; it must come back as a structured refusal, not an MCP validation error.
+        const reviewGate = validateReviewParams({
+          specialist: input.specialist,
+          issueRef: issueRefValue,
+          inline: Boolean(inline),
+          pr: input.pr,
+          headSha: input.head_sha,
+          fresh: input.fresh,
+        });
+        if (!reviewGate.ok) {
+          return renderRejection({
+            reason: reviewGate.code,
+            detail: { note: reviewGate.reason },
+            fix: reviewGate.fix,
+          }, build());
+        }
+
         // SPECIALISTS-4503: one dispatcher value per dispatch, resolved AFTER this tool's own
         // gates (a dispatch refused by them never spawns `xt`) and used by BOTH sinks — the
         // request's Substrate fields and the activation env overlay. A dispatch that
@@ -594,6 +620,7 @@ export function createSpecialistDispatchTool(
           // Honoured for an existing issue always; for an inline contract only when
           // parent_ref gives the created issue a lineage to walk.
           ...(epicContextDepth !== undefined && (!inline || parentRef) ? { epicContextDepth } : {}),
+          ...(reviewGate.review ? { review: reviewGate.review } : {}),
           surface: 'mcp',
           ...(input.model_override ? { modelOverride: input.model_override } : {}),
           ...(input.thinking_override ? { thinkingOverride: input.thinking_override } : {}),
@@ -649,6 +676,9 @@ export function createSpecialistDispatchTool(
           status: 'dispatched' as const,
           ...view,
           ...notice,
+          // SPECIALISTS-4545: whether this dispatch started, resumed or replaced the family's
+          // reviewer, and the heads involved. Absent for an ordinary dispatch.
+          ...(handle.review ? { review: reviewOutcomePayload(handle.review) } : {}),
           // Inline dispatch creates durable Substrate work. Surface the Issue ref
           // explicitly; retain the old created_bead_* names only as compatibility aliases
           // for consumers that predate the semantic cutover.

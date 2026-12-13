@@ -156,6 +156,19 @@ import {
   type PiModelDescriptor,
 } from './model-gate.js';
 import { FleetRegistry, RESUMABLE_STATES, RETRYABLE_STATES, nextAttemptId, type ActivationRecord } from './registry.js';
+import {
+  deltaReviewPrompt,
+  FAMILY_BUSY_STATES,
+  FAMILY_RESUMABLE_STATES,
+  matchingFamilyActivations,
+  normalizeHeadSha,
+  normalizePrRef,
+  PR_REVIEWER_SPECIALIST,
+  reviewFamilyKey,
+  type ReviewDispatchOutcome,
+  type ReviewIssueContext,
+  type ReviewRequest,
+} from './pr-review-family.js';
 import { publishSettlement, republishPendingSettlements, type SettlementSubject } from './settlement-publication.js';
 import { createFileSettlementStore, type SettlementStore } from './settlement-store.js';
 import { join } from 'node:path';
@@ -164,11 +177,13 @@ import { NULL_AUTHORITY_WRITER, type AuthorityWriter } from './authority-store.j
 import {
   DispatchRejectedError,
   type ActivationHandle,
+  type ActivationId,
   type ActivationRequest,
   type ActivationResult,
   type ActivationSnapshot,
   type ActivationState,
   type ActivationTokenUsage,
+  type AttemptId,
   type LiveActivationStats,
   THINKING_LEVELS,
   type WorkspaceAccess,
@@ -1259,6 +1274,14 @@ export class NativeActivationHost {
   private readonly env: Record<string, string | undefined>;
 
   private readonly registry = new FleetRegistry();
+  /**
+   * PR families whose dispatch is being admitted RIGHT NOW (SPECIALISTS-4545).
+   *
+   * The registry row is the durable answer to "who owns this family", but it is written after
+   * several awaits. This synchronous claim closes the window between the lookup and the
+   * registration, so two dispatches in the same tick cannot both start a reviewer.
+   */
+  private readonly reviewFamilyInFlight = new Map<string, string>();
 
   /** The operator control socket, created on first {@link startControlChannel} (XTRM-1062). */
   private controlServer?: Promise<ControlServerHandle | null>;
@@ -1366,6 +1389,48 @@ export class NativeActivationHost {
   async start(request: ActivationRequest): Promise<ActivationHandle> {
     const activationId = `act:${randomUUID().slice(0, 12)}`;
     const attemptId = `att:${activationId.slice(4)}:1`;
+    // SPECIALISTS-4545: the in-flight family claim has exactly ONE release boundary — this
+    // wrapper's `finally`. Enumerating exits inside the dispatch body was tried and leaked on
+    // every error path that does not go through `reject()` (a refused resume, a lease thrown
+    // before it, a store or loader error); one try/finally cannot be forgotten by a later edit.
+    const claimKey = this.reviewClaimKey(request);
+    if (!claimKey) return this.startDispatch(request, activationId, attemptId);
+    const heldBy = this.reviewFamilyInFlight.get(claimKey);
+    if (heldBy !== undefined) {
+      return this.startDispatch(request, activationId, attemptId, heldBy);
+    }
+    this.reviewFamilyInFlight.set(claimKey, activationId);
+    try {
+      return await this.startDispatch(request, activationId, attemptId);
+    } finally {
+      this.reviewFamilyInFlight.delete(claimKey);
+    }
+  }
+
+  /**
+   * The family key this dispatch would claim, or undefined when it claims none.
+   *
+   * A malformed `pr` claims nothing: `startDispatch` owns that refusal and says why. Only a
+   * pr-reviewer dispatch with review parameters joins a family.
+   */
+  private reviewClaimKey(request: ActivationRequest): string | undefined {
+    if (!request.review || request.specialist !== PR_REVIEWER_SPECIALIST) return undefined;
+    const rawPr = (request.review.pr ?? '').trim();
+    const pr = rawPr ? normalizePrRef(rawPr) : undefined;
+    if (rawPr && !pr) return undefined;
+    return reviewFamilyKey({ issueRef: request.issueRef, pr });
+  }
+
+  /**
+   * The dispatch body. `start()` owns the in-flight family claim; this method owns everything
+   * else, and must not take or release that claim.
+   */
+  private async startDispatch(
+    request: ActivationRequest,
+    activationId: ActivationId,
+    attemptId: AttemptId,
+    heldBy?: string,
+  ): Promise<ActivationHandle> {
     // `::` is the house separator for every participant kind in deriveParticipantId
     // (`orch::`, `node::`, `<container>::emitter::`), and it is what the identity
     // migration writes. A single colon here would produce a participant_id that no
@@ -1477,6 +1542,70 @@ export class NativeActivationHost {
         ...detail,
       });
     };
+
+    // SPECIALISTS-4545: one reviewer per PR family. When this dispatch names a review family
+    // and a live pr-reviewer already owns it, the new head goes to THAT reviewer as a delta
+    // review. The decision lives here, at the shared choke point, so the Pi extension and the
+    // MCP server cannot drift into two behaviours. `fresh` forces a new activation and journals
+    // the forced choice; a failed or terminal activation is never resumed (the constraint).
+    //
+    // Placed BEFORE the first await on purpose: registration happens after several awaits
+    // (loader, work boundary), so two concurrent first dispatches for one family could both
+    // decide "nobody owns it" and start two reviewers. The in-flight claim is taken
+    // synchronously and released when this start() settles, either way (pr-review 2026-12-13, LOW).
+    let reviewOutcome: ReviewDispatchOutcome | undefined;
+    if (request.review) {
+      if (request.specialist !== PR_REVIEWER_SPECIALIST) {
+        return reject('review_params_unsupported', {
+          note: 'review parameters (pr, head_sha, fresh) are accepted for a pr-reviewer dispatch only',
+        });
+      }
+      const rawPr = (request.review.pr ?? '').trim();
+      const pr = rawPr ? normalizePrRef(rawPr) : undefined;
+      if (rawPr && !pr) {
+        return reject('invalid_pr_ref', {
+          note: 'the review PR locator is not a usable owner/repo#N or GitHub PR URL',
+        });
+      }
+      const rawHead = (request.review.head ?? '').trim();
+      const head = rawHead ? normalizeHeadSha(rawHead) : undefined;
+      if (rawHead && !head) {
+        return reject('invalid_head_sha', {
+          note: 'the review head is not a commit SHA (7-40 hex characters)',
+        });
+      }
+      const reviewFamily = reviewFamilyKey({ issueRef: request.issueRef, pr });
+      if (!reviewFamily) {
+        return reject('review_family_required', {
+          note: 'review parameters need an issueRef or a pr to name the review family',
+        });
+      }
+      if (heldBy !== undefined) {
+        return reject('reviewer_family_busy', {
+          activationId: heldBy,
+          note: `dispatch ${heldBy} for PR family '${reviewFamily}' is being admitted `
+            + 'right now, so starting a second reviewer would duplicate the family. Wait for it to '
+            + 'return.',
+        });
+      }
+      const decision = await this.decideReviewFamily({
+        request,
+        review: {
+          ...(pr ? { pr } : {}),
+          ...(head ? { head } : {}),
+          ...(request.review.fresh === true ? { fresh: true } : {}),
+        },
+        familyKey: reviewFamily,
+        activationId,
+        attemptId,
+        participantId,
+        specialist: request.specialist,
+        emit,
+        reject,
+      });
+      if (decision.resumed) return decision.resumed;
+      reviewOutcome = decision.outcome;
+    }
 
     // SPECIALISTS-54: drain the pending-publication backlog before the first dispatch this
     // process serves. Not awaited into the refusal path — a backlog must never refuse a
@@ -2759,6 +2888,15 @@ export class NativeActivationHost {
       turnCount: 0,
       // Captured once at dispatch from the validated contract; the tick stays an in-memory read.
       ...(purpose ? { purpose } : {}),
+      // PR-review family (SPECIALISTS-4545): recorded on the activation that OWNS the family, so
+      // the next dispatch for the same PR can find it and resume it instead of starting cold.
+      ...(reviewOutcome
+        ? {
+          reviewFamilyKey: reviewOutcome.familyKey,
+          ...(reviewOutcome.pr ? { reviewPr: reviewOutcome.pr } : {}),
+          ...(reviewOutcome.head ? { reviewHead: reviewOutcome.head } : {}),
+        }
+        : {}),
       startedAt,
       lastActivityAt: startedAt,
       ...(toolContractNotes.length > 0 ? { toolContractNotes } : {}),
@@ -2813,6 +2951,7 @@ export class NativeActivationHost {
       access, workspace, resolvedModel,
       stepContract,
       result,
+      ...(reviewOutcome ? { review: reviewOutcome } : {}),
     };
     } catch (error) {
       // No cleanup of its own: every early end is already handled by `reject()` above, and a
@@ -2820,6 +2959,302 @@ export class NativeActivationHost {
       // is visible rather than implied by the absence of a catch.
       throw error;
     }
+  }
+
+  /**
+   * Decide whether this review dispatch starts a reviewer or hands its head to the live one.
+   *
+   * Reached only for a `pr-reviewer` dispatch that carries review parameters. The doctrine rule,
+   * made mechanical: a settled or waiting reviewer that owns the family takes the new head as a
+   * delta review; a busy reviewer refuses rather than becoming a second one; a FAILED activation
+   * is never resumed (a new reviewer starts); `fresh` replaces the live reviewer and journals the
+   * forced choice on the Issue.
+   */
+  private async decideReviewFamily(args: {
+    request: ActivationRequest;
+    review: ReviewRequest;
+    familyKey: string;
+    activationId: string;
+    attemptId: string;
+    participantId: string;
+    specialist: string;
+    emit: (name: string, payload?: Record<string, unknown>) => void;
+    reject: (reason: string, detail?: Record<string, unknown>) => never;
+  }): Promise<{ resumed?: ActivationHandle; outcome: ReviewDispatchOutcome }> {
+    const { review, familyKey, emit, reject } = args;
+    const familyRows = this.registry.list().filter((row) =>
+      row.specialist === PR_REVIEWER_SPECIALIST && row.reviewFamilyKey === familyKey);
+    const distinctPrs = new Set(familyRows.map((row) => row.reviewPr).filter((value): value is string => Boolean(value)));
+    if (!review.pr && distinctPrs.size > 1) {
+      // The caller named the Issue but not which PR: with two families under it, the newest row
+      // would be picked for reasons the caller never stated (pr-review 2026-12-13, LOW).
+      return reject('review_pr_required', {
+        familyKey,
+        note: `PR family '${familyKey}' holds ${distinctPrs.size} PRs (${[...distinctPrs].sort().join(', ')}), `
+          + 'so a dispatch that names no pr cannot say which one it means.',
+      });
+    }
+
+    // Newest first, and the NEWEST match decides. An older row must not speak for a family that
+    // now has a newer reviewer: after `fresh` replaced a running reviewer, the superseded one is
+    // still live, and refusing on its behalf would block the reviewer that actually holds the
+    // findings (pr-review 2026-12-13, MEDIUM).
+    const matches = matchingFamilyActivations(this.registry.list(), familyKey, review.pr);
+    const newest = matches[0];
+    const prFields = {
+      ...(review.pr ? { pr: review.pr } : {}),
+      ...(review.head ? { head: review.head } : {}),
+    };
+    const started = (): ReviewDispatchOutcome => ({ mode: 'started', familyKey, ...prFields });
+
+    if (review.fresh === true) {
+      // `fresh` over a live family is a decision, not an implementation detail: name the reviewer
+      // it replaces on the Issue, so the next reader can see the family was re-seated on purpose.
+      const replaced = newest
+        && (FAMILY_RESUMABLE_STATES.has(newest.state) || FAMILY_BUSY_STATES.has(newest.state))
+        ? newest
+        : undefined;
+      if (!replaced) return { outcome: started() };
+      const outcome: ReviewDispatchOutcome = {
+        mode: 'fresh',
+        familyKey,
+        ...prFields,
+        ...(replaced.reviewHead ? { previousHead: replaced.reviewHead } : {}),
+        previousActivationId: replaced.activationId,
+        previousState: replaced.state,
+      };
+      emit('review_family_fresh', {
+        family_key: familyKey,
+        pr: review.pr ?? null,
+        head: review.head ?? null,
+        previous_activation_id: replaced.activationId,
+        previous_state: replaced.state,
+        previous_head: replaced.reviewHead ?? null,
+      });
+      await this.journalFreshReviewer({
+        request: args.request,
+        familyKey,
+        activationId: args.activationId,
+        attemptId: args.attemptId,
+        participantId: args.participantId,
+        specialist: args.specialist,
+        replaced,
+        head: review.head,
+      });
+      return { outcome };
+    }
+
+    if (newest && FAMILY_BUSY_STATES.has(newest.state)) {
+      // A second reviewer for one family is exactly what the rule exists to prevent. The refusal
+      // is structured and names the live activation, so the coordinator can act on it.
+      return reject('reviewer_family_busy', {
+        activationId: newest.activationId,
+        note: `pr-reviewer ${newest.activationId} already owns PR family '${familyKey}' in state `
+          + `'${newest.state}', so a second reviewer would duplicate the family. `
+          + (newest.state === 'needs_reply' || newest.state === 'escalated'
+            ? 'Answer its outstanding ask with specialist_reply, then dispatch the new head.'
+            : 'Steer it with specialist_steer, wait for it to settle, or pass fresh:true to replace it.'),
+      });
+    }
+
+    // No finished reviewer holds the family: a failed or disposed one is deliberately not
+    // resumed, so this dispatch starts a new activation with the family recorded on it.
+    if (!newest || !FAMILY_RESUMABLE_STATES.has(newest.state)) return { outcome: started() };
+    const record = this.registry.get(newest.activationId);
+    if (!record) return { outcome: started() }; // disposed between projection and lookup
+
+    const previousHead = record.snapshot.reviewHead;
+    if (review.head && previousHead === review.head) {
+      // A resume would spend a turn on `git diff A..A`. Refuse and name the head; `fresh` is the
+      // explicit way to ask for a review of a head the runtime already recorded.
+      return reject('review_head_unchanged', {
+        activationId: newest.activationId,
+        head: review.head,
+        note: `pr-reviewer ${newest.activationId} already holds head ${review.head} for PR family `
+          + `'${familyKey}', so nothing was dispatched. Pass fresh:true if that review is missing.`,
+      });
+    }
+
+    const pr = review.pr ?? record.snapshot.reviewPr;
+    const issue = await this.reviewIssueContext(args.request, record.snapshot);
+    const delta = {
+      familyKey,
+      ...(pr ? { pr } : {}),
+      ...(review.head ? { head: review.head } : {}),
+      ...(previousHead ? { previousHead } : {}),
+      ...(issue ? { issue } : {}),
+    };
+    const outcome: ReviewDispatchOutcome = {
+      mode: 'resumed',
+      familyKey,
+      ...(pr ? { pr } : {}),
+      ...(review.head ? { head: review.head } : {}),
+      ...(previousHead ? { previousHead } : {}),
+      previousActivationId: record.snapshot.activationId,
+      previousState: newest.state,
+    };
+    let handle: ActivationHandle;
+    try {
+      handle = await this.resume(record.snapshot.activationId, deltaReviewPrompt(delta), { review: delta });
+    } catch (error) {
+      this.forensics.emit({
+        activationId: record.snapshot.activationId,
+        attemptId: record.snapshot.attemptId,
+        participantId: record.snapshot.participantId,
+        specialist: record.snapshot.specialist,
+        beadId: record.snapshot.issueRef,
+        name: 'reviewer_family_resume_failed',
+        payload: {
+          family_key: familyKey,
+          head: review.head ?? null,
+          previous_head: previousHead ?? null,
+          reason: error instanceof DispatchRejectedError ? error.reason : 'unexpected_error',
+        },
+      });
+      throw error;
+    }
+    // Advance the recorded head only after the resume was admitted: a refused resume must not
+    // move the family to a head nobody reviewed.
+    if (review.head) record.snapshot.reviewHead = review.head;
+    if (pr && !record.snapshot.reviewPr) record.snapshot.reviewPr = pr;
+    this.save(record.snapshot);
+    this.forensics.emit({
+      activationId: record.snapshot.activationId,
+      attemptId: handle.attemptId,
+      participantId: record.snapshot.participantId,
+      specialist: record.snapshot.specialist,
+      beadId: record.snapshot.issueRef,
+      name: 'reviewer_family_resumed',
+      payload: {
+        family_key: familyKey,
+        pr: pr ?? null,
+        head: review.head ?? null,
+        previous_head: previousHead ?? null,
+      },
+    });
+    if (issue?.ref && issue.pinnedRef && issue.ref !== issue.pinnedRef) {
+      // The resume kept the reviewer's own contract: record that the OTHER Issue's context was
+      // handed to it as context only, so the second Issue's provenance is not a blank (MEDIUM).
+      await this.journalReviewNote({
+        issueRef: issue.ref,
+        kind: 'note',
+        participantId: args.participantId,
+        activationId: record.snapshot.activationId,
+        attemptId: handle.attemptId,
+        specialist: record.snapshot.specialist,
+        summary: `PR family ${familyKey}${pr ? ` (${pr})` : ''} at head ${review.head ?? 'unnamed'} `
+          + `was served by pr-reviewer ${record.snapshot.activationId}, which is bound to `
+          + `${issue.pinnedRef}${record.snapshot.issueRevision !== undefined ? ` (revision ${record.snapshot.issueRevision})` : ''}. `
+          + 'This Issue was not bound to that activation: the reviewer was told to use it as '
+          + 'context only and to escalate any conflict between the two contracts.',
+      });
+    }
+    return { resumed: { ...handle, review: outcome }, outcome };
+  }
+
+  /**
+   * What the resumed reviewer needs to know about the Issue this dispatch names.
+   *
+   * A resume keeps the reviewer's own pinned contract, so a dispatch that names a DIFFERENT
+   * Issue (the repo+PR fallback) or a NEWER revision of the same one must say so in the prompt
+   * rather than let the child believe its contract was re-pinned (pr-review 2026-12-13, MEDIUM).
+   * Best-effort: an unreadable revision yields no revision line, never a refused dispatch.
+   */
+  private async reviewIssueContext(
+    request: ActivationRequest,
+    snapshot: ActivationSnapshot,
+  ): Promise<ReviewIssueContext | undefined> {
+    const pinnedRef = snapshot.issueRef;
+    const pinnedRevision = snapshot.issueRevision;
+    const ref = (request.issueRef ?? '').trim();
+    const base: ReviewIssueContext = {
+      ...(ref ? { ref } : {}),
+      ...(pinnedRef ? { pinnedRef } : {}),
+      ...(pinnedRevision !== undefined ? { pinnedRevision } : {}),
+    };
+    if (!ref) return Object.keys(base).length > 0 ? base : undefined;
+    try {
+      const view = await this.resolveWorkItems().then((boundary) => boundary.view(ref));
+      return view?.revision !== undefined ? { ...base, revision: view.revision } : base;
+    } catch {
+      return base;
+    }
+  }
+
+  /**
+   * One best-effort durable note on an Issue.
+   *
+   * Evidence never refuses a dispatch, so a failure here does not fail the dispatch — but it is
+   * NOT silent: a family decision that reached the caller without its durable record leaves a
+   * forensic event as the surviving trace (pr-review 2026-12-13, LOW).
+   */
+  private async journalReviewNote(args: {
+    issueRef: string;
+    kind: 'note' | 'decision';
+    participantId: string;
+    activationId: string;
+    attemptId: string;
+    specialist: string;
+    summary: string;
+  }): Promise<void> {
+    if (!args.issueRef.trim()) return;
+    try {
+      const boundary = await this.resolveWorkItems();
+      // Line-oriented durable record: flatten every value so a caller-supplied newline cannot
+      // forge an extra line (the same rule the creation note follows).
+      await boundary.journal(args.issueRef.trim(), args.kind, {
+        participantId: args.participantId,
+        activationId: args.activationId,
+        summary: args.summary.replace(/[\u0000-\u001f\u007f]+/g, ' '),
+      });
+    } catch (error) {
+      this.forensics.emit({
+        activationId: args.activationId,
+        attemptId: args.attemptId,
+        participantId: args.participantId,
+        specialist: args.specialist,
+        beadId: args.issueRef,
+        name: 'review_family_note_failed',
+        payload: {
+          kind: args.kind,
+          issue_ref: args.issueRef,
+          reason: error instanceof Error ? error.message : String(error),
+        },
+      });
+    }
+  }
+
+  /**
+   * Record a forced reviewer replacement on the Issue.
+   *
+   * Best-effort by the same contract as the ad-hoc creation note: evidence must never refuse a
+   * dispatch. A PR-only family has no Issue to write to; its forensic `review_family_fresh` event
+   * is the durable record in that case.
+   */
+  private async journalFreshReviewer(args: {
+    request: ActivationRequest;
+    familyKey: string;
+    activationId: string;
+    attemptId: string;
+    participantId: string;
+    specialist: string;
+    replaced: ActivationSnapshot;
+    head?: string;
+  }): Promise<void> {
+    const issueRef = (args.request.issueRef ?? '').trim();
+    if (!issueRef) return;
+    await this.journalReviewNote({
+      issueRef,
+      kind: 'decision',
+      participantId: args.participantId,
+      activationId: args.activationId,
+      attemptId: args.attemptId,
+      specialist: args.specialist,
+      summary: `fresh pr-reviewer for PR family ${args.familyKey}: forced a new reviewer over `
+        + `${args.replaced.activationId} (state ${args.replaced.state}`
+        + `${args.replaced.reviewHead ? `, head ${args.replaced.reviewHead}` : ''}); `
+        + `new activation ${args.activationId} reviews head ${args.head ?? 'unnamed'}.`,
+    });
   }
 
   /**
@@ -4413,7 +4848,13 @@ export class NativeActivationHost {
    * The host's own lifecycle listener is re-subscribed so forensics for the new attempt
    * carry the new `attemptId` rather than the one closed over at `start()`.
    */
-  async resume(activationId: string, prompt: string): Promise<ActivationHandle> {
+  async resume(activationId: string, prompt: string, opts: {
+    /**
+     * PR-review family continuity (SPECIALISTS-4545). Recorded on the resume event so a delta
+     * review can be told apart from an ordinary resume when the forensic log is the only evidence.
+     */
+    review?: { familyKey: string; pr?: string; head?: string; previousHead?: string };
+  } = {}): Promise<ActivationHandle> {
     const record = this.registry.get(activationId);
     if (!record) {
       throw new DispatchRejectedError('unknown_activation', { activationId });
@@ -4460,6 +4901,16 @@ export class NativeActivationHost {
       model_override: record.snapshot.modelOverride,
       thinking_level: record.snapshot.thinkingLevel ?? null,
       thinking_override: record.snapshot.thinkingOverride,
+      ...(opts.review
+        ? {
+          review_family: {
+            key: opts.review.familyKey,
+            pr: opts.review.pr ?? null,
+            head: opts.review.head ?? null,
+            previous_head: opts.review.previousHead ?? null,
+          },
+        }
+        : {}),
     });
 
     record.unsubscribe();

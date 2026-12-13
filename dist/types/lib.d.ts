@@ -8,6 +8,8 @@ export { resolveExecutionExtensionSelection } from './pi/session.js';
 export { validateBeforeRun } from './specialist/runner.js';
 export { NativeActivationHost } from './activation/native-host.js';
 export type { NativeActivationHostDeps, ActivationForensicSink, ActivationAttachment } from './activation/native-host.js';
+export { deltaReviewPrompt, FAMILY_BUSY_STATES, FAMILY_RESUMABLE_STATES, matchingFamilyActivations, normalizeHeadSha, normalizePrRef, PR_REVIEWER_SPECIALIST, reviewFamilyKey, reviewOutcomePayload, validateReviewParams, } from './activation/pr-review-family.js';
+export type { ReviewDispatchOutcome, ReviewParamValidation, ReviewRefusalCode, ReviewRequest, } from './activation/pr-review-family.js';
 export { createWorkItemBoundary, openWorkItemBoundary, openSubstrateDb, resolveWorkItemDbPath, selectWorkItemStore, NULL_WORK_ITEMS, } from './activation/workitem-store.js';
 export { createRemoteWorkItemPorts, createReopeningService, isDroppedLink } from './activation/workitem-remote.js';
 export type { RemoteWorkItemService, RemoteProjectTarget } from './activation/workitem-remote.js';

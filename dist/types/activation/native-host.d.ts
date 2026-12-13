@@ -596,6 +596,14 @@ export declare class NativeActivationHost {
     private republished;
     private readonly env;
     private readonly registry;
+    /**
+     * PR families whose dispatch is being admitted RIGHT NOW (SPECIALISTS-4545).
+     *
+     * The registry row is the durable answer to "who owns this family", but it is written after
+     * several awaits. This synchronous claim closes the window between the lookup and the
+     * registration, so two dispatches in the same tick cannot both start a reviewer.
+     */
+    private readonly reviewFamilyInFlight;
     /** The operator control socket, created on first {@link startControlChannel} (XTRM-1062). */
     private controlServer?;
     /**
@@ -663,6 +671,53 @@ export declare class NativeActivationHost {
      * silently is indistinguishable from one that never happened.
      */
     start(request: ActivationRequest): Promise<ActivationHandle>;
+    /**
+     * The family key this dispatch would claim, or undefined when it claims none.
+     *
+     * A malformed `pr` claims nothing: `startDispatch` owns that refusal and says why. Only a
+     * pr-reviewer dispatch with review parameters joins a family.
+     */
+    private reviewClaimKey;
+    /**
+     * The dispatch body. `start()` owns the in-flight family claim; this method owns everything
+     * else, and must not take or release that claim.
+     */
+    private startDispatch;
+    /**
+     * Decide whether this review dispatch starts a reviewer or hands its head to the live one.
+     *
+     * Reached only for a `pr-reviewer` dispatch that carries review parameters. The doctrine rule,
+     * made mechanical: a settled or waiting reviewer that owns the family takes the new head as a
+     * delta review; a busy reviewer refuses rather than becoming a second one; a FAILED activation
+     * is never resumed (a new reviewer starts); `fresh` replaces the live reviewer and journals the
+     * forced choice on the Issue.
+     */
+    private decideReviewFamily;
+    /**
+     * What the resumed reviewer needs to know about the Issue this dispatch names.
+     *
+     * A resume keeps the reviewer's own pinned contract, so a dispatch that names a DIFFERENT
+     * Issue (the repo+PR fallback) or a NEWER revision of the same one must say so in the prompt
+     * rather than let the child believe its contract was re-pinned (pr-review 2026-12-13, MEDIUM).
+     * Best-effort: an unreadable revision yields no revision line, never a refused dispatch.
+     */
+    private reviewIssueContext;
+    /**
+     * One best-effort durable note on an Issue.
+     *
+     * Evidence never refuses a dispatch, so a failure here does not fail the dispatch — but it is
+     * NOT silent: a family decision that reached the caller without its durable record leaves a
+     * forensic event as the surviving trace (pr-review 2026-12-13, LOW).
+     */
+    private journalReviewNote;
+    /**
+     * Record a forced reviewer replacement on the Issue.
+     *
+     * Best-effort by the same contract as the ad-hoc creation note: evidence must never refuse a
+     * dispatch. A PR-only family has no Issue to write to; its forensic `review_family_fresh` event
+     * is the durable record in that case.
+     */
+    private journalFreshReviewer;
     /**
      * The shared work boundary for this host.
      *
@@ -1023,7 +1078,18 @@ export declare class NativeActivationHost {
      * The host's own lifecycle listener is re-subscribed so forensics for the new attempt
      * carry the new `attemptId` rather than the one closed over at `start()`.
      */
-    resume(activationId: string, prompt: string): Promise<ActivationHandle>;
+    resume(activationId: string, prompt: string, opts?: {
+        /**
+         * PR-review family continuity (SPECIALISTS-4545). Recorded on the resume event so a delta
+         * review can be told apart from an ordinary resume when the forensic log is the only evidence.
+         */
+        review?: {
+            familyKey: string;
+            pr?: string;
+            head?: string;
+            previousHead?: string;
+        };
+    }): Promise<ActivationHandle>;
 }
 /**
  * Default title for an issue auto-created from an inline contract (XT-108): the
