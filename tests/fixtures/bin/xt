@@ -6,14 +6,8 @@ if [ "$1" = "budget" ] && [ "$2" = "check" ]; then
   printf '%s\n' '{"schema":"xtrm.host-budget.v1","ok":true,"action":"proceed","overridden":false,"failures":[],"message":null}'
   exit 0
 fi
+# Find the real xt: this directory is removed from PATH one entry at a time, with no IFS change.
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-rest=
-old_ifs=$IFS
-IFS=:
-for dir in $PATH; do
-  [ "$dir" = "$here" ] && continue
-  rest="${rest:+$rest:}$dir"
-done
-IFS=$old_ifs
+rest=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$here" | paste -sd: -)
 real=$(PATH="$rest" command -v xt) || { echo "xt: not found" >&2; exit 127; }
 exec "$real" "$@"

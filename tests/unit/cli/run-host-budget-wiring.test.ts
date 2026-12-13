@@ -2,10 +2,13 @@
 // run() itself, not just exist as a helper. Each test below fails when one wire is cut:
 //   - the gate call in run()                      -> "refuses before any session starts"
 //   - the `--host-budget-override` argv parse     -> "forwards --host-budget-override"
-//   - the child marker on the --background child  -> "marks the --background child"
+//   - the child marker on the --background child  -> "marks the --background child" (tmux and the
+//     detached-spawn fallback used when tmux is absent)
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as childProcess from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -114,6 +117,36 @@ describe('sp run is gated inside run()', () => {
     expect(command).toContain(`${HOST_BUDGET_CHECKED_ENV}=1 `);
     // ... and NOT in the tmux session env, which every later window of that session would inherit.
     expect(env).not.toHaveProperty(HOST_BUDGET_CHECKED_ENV);
+  });
+
+  it('marks the detached child too when tmux is absent (the spawn fallback), without touching the parent env', async () => {
+    gate.mockResolvedValue({ action: 'proceed', overridden: false });
+    process.argv = ['node', '/repo/src/index.ts', 'run', 'code-review', '--prompt', 'hello', '--background', '--host-budget-override', 'operator: urgent'];
+    vi.spyOn(tmuxUtils, 'isTmuxAvailable').mockReturnValue(false);
+    const createTmux = vi.spyOn(tmuxUtils, 'createTmuxSession').mockImplementation(() => {});
+    vi.spyOn(childProcess, 'spawnSync').mockImplementation(((cmd: string) => {
+      if (cmd === 'xtmux') return { status: 1, stdout: '', stderr: '', error: undefined };
+      throw new Error(`unexpected spawnSync: ${cmd}`);
+    }) as never);
+    const child = Object.assign(new EventEmitter(), { stderr: new PassThrough(), pid: 4242, unref: () => {} });
+    const spawned = vi.spyOn(childProcess, 'spawn').mockReturnValue(child as never);
+    let latestReads = 0;
+    vi.spyOn(fs, 'readFileSync').mockImplementation((path: unknown) => {
+      if (String(path).endsWith('/.specialists/jobs/latest')) {
+        latestReads += 1;
+        return latestReads === 1 ? 'old-job' : 'job-from-child';
+      }
+      throw new Error('unexpected path');
+    });
+    await expect(run()).rejects.toThrow('exit:0');
+    expect(createTmux).not.toHaveBeenCalled();
+    expect(gate).toHaveBeenCalledTimes(1);
+    const [, childArgs, options] = spawned.mock.calls[0] as unknown as [string, string[], { env: Record<string, string> }];
+    expect(options.env[HOST_BUDGET_CHECKED_ENV]).toBe('1');
+    // The child is re-invoked with the override too, so it can only skip, not re-gate: the marker is what stops it.
+    expect(childArgs).toContain('--host-budget-override');
+    // The marker is for the child only: the parent's own environment is untouched.
+    expect(process.env[HOST_BUDGET_CHECKED_ENV]).toBeUndefined();
   });
 
   it('the --background parent is not launched at all when the gate refuses', async () => {

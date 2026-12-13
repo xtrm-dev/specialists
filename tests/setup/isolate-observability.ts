@@ -48,7 +48,9 @@ delete process.env.XTRM_HOST_BUDGET_OVERRIDE;
 // A dispatch runs `xt budget check`. The suite puts a stub `xt` first on PATH that answers an open
 // gate (and forwards every other xt command), so no test depends on the host's load or on the
 // installed xt. Gate tests inject their own gate or run.
-process.env.PATH = `${resolve('tests/fixtures/bin')}${delimiter}${process.env.PATH ?? ''}`;
+// Anchored to this file, not the cwd: a vitest started from another directory must not silently fall
+// back to the installed xt.
+process.env.PATH = `${resolve(import.meta.dirname, '../fixtures/bin')}${delimiter}${process.env.PATH ?? ''}`;
 // A host built without an injected reporter writes its live-agents file here, never into ~/.xtrm.
 process.env.XTRM_LIVE_AGENTS_DIR = join(isolated, 'live-agents');
 
