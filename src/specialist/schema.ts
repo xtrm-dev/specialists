@@ -20,6 +20,16 @@ export const ExecutionSchema = z.object({
   mode: z.enum(['tool', 'skill', 'auto']).default('auto'),
   model: z.string().nullable(),
   surface_models: z.record(z.string()).optional(),
+  /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
+   *  names an Issue takes the model for that revision's level, an explicit override still wins,
+   *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
+   *  same table through `sp view --raw`. */
+  model_by_scrutiny: z.object({
+    LOW: z.string().min(1).optional(),
+    MEDIUM: z.string().min(1).optional(),
+    HIGH: z.string().min(1).optional(),
+    CRITICAL: z.string().min(1).optional(),
+  }).strict().optional(),
   fallback_model: z.string().nullable().optional(),
   fallback_models: z.array(z.string()).nullable().optional(),
   timeout_ms: z.number().default(120_000),

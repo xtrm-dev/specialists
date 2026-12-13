@@ -121,6 +121,39 @@ the route.
 - Pinning one model is `model_override`: it replaces the chain with `[override]`, so no fallback
   entry can be reached regardless of the failure class.
 
+### Model by Issue scrutiny (`execution.model_by_scrutiny`)
+
+A Specialist can pick its model from the SCRUTINY of the Issue it is dispatched against, so a HIGH
+contract does not run on a flash model because a lead forgot `model_override`. The table is opt-in
+and lives in the specialist definition:
+
+```json
+"execution": {
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "model_by_scrutiny": {
+    "LOW": "opencode-go/deepseek-v4.1-flash",
+    "MEDIUM": "opencode-go/deepseek-v4.1-flash",
+    "HIGH": "anthropic/claude-sonnet-5-5",
+    "CRITICAL": "anthropic/claude-sonnet-5-5"
+  }
+}
+```
+
+- The native host reads SCRUTINY from the **pinned revision** of the Issue it admits, then takes the
+  model for that level. `execution.model` stays the configured model, so an activation record whose
+  `requested_model` differs from `configured_model` shows the table acted, and the
+  `activation_admitted` event carries `model_by_scrutiny` (the level that picked the model).
+- An explicit `model_override` (dispatch or retry) wins over the table and writes exactly one
+  `decision` journal entry on the Issue naming the override model. A journal failure warns and never
+  blocks the dispatch.
+- No table, no Issue (an inline contract has its SCRUTINY at creation and is covered), or an
+  unreadable or unmapped level keeps `execution.model`. The unreadable case warns once per process
+  and sets `model_by_scrutiny_fallback` (the reason) on `activation_admitted`; it never blocks a dispatch.
+- A missing level key falls back to `execution.model`. `fallback_models` still follow the selected
+  model.
+- `xt pi|claude --issue <ref>` reads this same table from `sp view <role> --raw`; there is no second
+  mapping in `xtrm-dev/core`.
+
 ### Permission tiers
 
 The tier coarse-grains the native pi tools your specialist gets. The full resolved tool list also includes GitNexus tools. Specialists uses the project override at `.specialists/catalog/index.json` when present; otherwise it uses the package-canonical `config/catalog/index.json`. A discovered malformed or unreadable project override fails closed instead of falling back. See [manifest.md](manifest.md) for the complete picture.
