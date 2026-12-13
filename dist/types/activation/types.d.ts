@@ -13,6 +13,7 @@
 import type { PiUsageVerbatim, SessionUsageCost } from '../specialist/session-metrics-contract.js';
 import type { StepContract } from './step-contract.js';
 import type { DispatcherIdentity } from './dispatcher-identity.js';
+import type { ReviewDispatchOutcome, ReviewRequest } from './pr-review-family.js';
 /** Stable logical participant identity — the role, across activations. */
 export type ParticipantId = string;
 /** One activation of a participant. Canonical runtime identity; maps to job_id. */
@@ -99,6 +100,14 @@ export interface ActivationRequest {
      * Distinct from the CLI's downward --context-depth over completed blockers.
      */
     epicContextDepth?: number;
+    /**
+     * PR-review family identity (SPECIALISTS-4545).
+     *
+     * Present when the dispatch names a PR and/or a head for a `pr-reviewer`. The host resumes a
+     * live reviewer that already owns the family instead of starting a cold one, unless `fresh`
+     * forces a new activation. Absent means an ordinary dispatch with no family semantics.
+     */
+    review?: ReviewRequest;
     /**
      * Inline task contract, used INSTEAD of issueRef: the host creates the issue
      * through the work boundary (validation → create → attest → claim) and
@@ -192,6 +201,15 @@ export interface ActivationSnapshot {
     turnCount?: number;
     /** Cumulative spend counts from the session event stream. Absent until the first usage event. */
     tokenUsage?: ActivationTokenUsage;
+    /**
+     * PR-review family this activation owns (SPECIALISTS-4545). Absent for every other dispatch.
+     * `reviewFamilyKey` is the Issue ref when one was named, else the repo+PR pair; `reviewPr` is
+     * kept separately so the repo+PR fallback can match a reviewer dispatched under another Issue.
+     */
+    reviewFamilyKey?: string;
+    reviewPr?: string;
+    /** The head this activation last reviewed. Advanced on every family resume. */
+    reviewHead?: string;
     /**
      * One-line purpose excerpt captured once at dispatch from the BOUND Issue contract
      * (first meaningful SCOPE line, else SUCCESS). Absent when unreadable — never fabricated.
@@ -334,6 +352,12 @@ export interface ActivationHandle {
     stepContract: StepContract;
     /** Resolves when the activation reaches a validated result. */
     result: Promise<ActivationResult>;
+    /**
+     * How the PR-review family served this dispatch (SPECIALISTS-4545): absent for an ordinary
+     * dispatch, `resumed` when an existing reviewer took the new head, `fresh` when the caller
+     * forced a new reviewer over a live one. Lets a coordinator see the reuse in the tool result.
+     */
+    review?: ReviewDispatchOutcome;
 }
 /** Structured dispatch refusal. Every refusal is forensic evidence. */
 export declare class DispatchRejectedError extends Error {

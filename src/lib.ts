@@ -44,6 +44,26 @@ export { validateBeforeRun } from './specialist/runner.js';
 
 export { NativeActivationHost } from './activation/native-host.js';
 export type { NativeActivationHostDeps, ActivationForensicSink, ActivationAttachment } from './activation/native-host.js';
+// PR-review family (SPECIALISTS-4545): one vocabulary for both coordinator surfaces. The Pi
+// extension gates and projects with these same functions, so the two fronts cannot drift.
+export {
+  deltaReviewPrompt,
+  FAMILY_BUSY_STATES,
+  FAMILY_RESUMABLE_STATES,
+  matchingFamilyActivations,
+  normalizeHeadSha,
+  normalizePrRef,
+  PR_REVIEWER_SPECIALIST,
+  reviewFamilyKey,
+  reviewOutcomePayload,
+  validateReviewParams,
+} from './activation/pr-review-family.js';
+export type {
+  ReviewDispatchOutcome,
+  ReviewParamValidation,
+  ReviewRefusalCode,
+  ReviewRequest,
+} from './activation/pr-review-family.js';
 export {
   createWorkItemBoundary,
   openWorkItemBoundary,

@@ -76,6 +76,11 @@ export const DISPATCH_REFUSAL_REASONS = [
   'unknown_activation',
   'not_resumable',
   'not_steerable',
+  'review_params_unsupported',
+  'invalid_pr_ref',
+  'invalid_head_sha',
+  'review_family_required',
+  'reviewer_family_busy',
 ] as const;
 
 export type DispatchRefusalReason = (typeof DISPATCH_REFUSAL_REASONS)[number];
@@ -167,6 +172,16 @@ export const FIX_BY_REASON: Record<DispatchRefusalReason, string> = {
     'That activation state cannot be resumed or retried here. Use resume for settled or waiting, retry for failed, steer for running, and reply for outstanding asks.',
   not_steerable:
     'Steer only redirects running activations. Use resume for settled or waiting, retry for failed, and reply for outstanding asks.',
+  review_params_unsupported:
+    'pr, head_sha and fresh only apply to a pr-reviewer dispatch. Drop them, or dispatch pr-reviewer for a PR review.',
+  invalid_pr_ref:
+    'The PR locator is not usable. Pass owner/repo#123 or the GitHub PR URL, e.g. xtrm-dev/specialists#602.',
+  invalid_head_sha:
+    'The head is not a commit SHA. Pass the PR head from `gh pr view --json headRefOid` (7-40 hex characters).',
+  review_family_required:
+    'A review dispatch needs a family. Pass issue_ref, or pr with owner/repo#123.',
+  reviewer_family_busy:
+    'A pr-reviewer already owns this PR family in a live state. Answer its ask with specialist_reply, steer or stop it, or pass fresh:true to replace it with a new reviewer.',
 };
 
 /**

@@ -664,6 +664,24 @@ export declare class NativeActivationHost {
      */
     start(request: ActivationRequest): Promise<ActivationHandle>;
     /**
+     * Decide whether this review dispatch starts a reviewer or hands its head to the live one.
+     *
+     * Reached only for a `pr-reviewer` dispatch that carries review parameters. The doctrine rule,
+     * made mechanical: a settled or waiting reviewer that owns the family takes the new head as a
+     * delta review; a busy reviewer refuses rather than becoming a second one; a FAILED activation
+     * is never resumed (a new reviewer starts); `fresh` replaces the live reviewer and journals the
+     * forced choice on the Issue.
+     */
+    private decideReviewFamily;
+    /**
+     * Record a forced reviewer replacement on the Issue.
+     *
+     * Best-effort by the same contract as the ad-hoc creation note: evidence must never refuse a
+     * dispatch. A PR-only family has no Issue to write to; its forensic `review_family_fresh` event
+     * is the durable record in that case.
+     */
+    private journalFreshReviewer;
+    /**
      * The shared work boundary for this host.
      *
      * Injected wins. Otherwise the canonical store opens lazily on first
@@ -1023,7 +1041,18 @@ export declare class NativeActivationHost {
      * The host's own lifecycle listener is re-subscribed so forensics for the new attempt
      * carry the new `attemptId` rather than the one closed over at `start()`.
      */
-    resume(activationId: string, prompt: string): Promise<ActivationHandle>;
+    resume(activationId: string, prompt: string, opts?: {
+        /**
+         * PR-review family continuity (SPECIALISTS-4545). Recorded on the resume event so a delta
+         * review can be told apart from an ordinary resume when the forensic log is the only evidence.
+         */
+        review?: {
+            familyKey: string;
+            pr?: string;
+            head?: string;
+            previousHead?: string;
+        };
+    }): Promise<ActivationHandle>;
 }
 /**
  * Default title for an issue auto-created from an inline contract (XT-108): the

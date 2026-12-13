@@ -24127,7 +24127,12 @@ var DISPATCH_REASON_CODES = {
   workspace_lease_not_held_by_caller: "invalid_state",
   unknown_activation: "not_found",
   not_resumable: "invalid_state",
-  not_steerable: "invalid_state"
+  not_steerable: "invalid_state",
+  review_params_unsupported: "bad_request",
+  invalid_pr_ref: "bad_request",
+  invalid_head_sha: "bad_request",
+  review_family_required: "bad_request",
+  reviewer_family_busy: "invalid_state"
 };
 function dispatchReasonCode(reason) {
   return Object.prototype.hasOwnProperty.call(DISPATCH_REASON_CODES, reason) ? DISPATCH_REASON_CODES[reason] : undefined;
@@ -24423,7 +24428,10 @@ var NATIVE_LIFECYCLE_OBSERVABILITY_GAPS = Object.freeze({
   retry_started: "Suppressed compatibility alias; the raw Pi auto_retry_start event is canonical.",
   retry_completed: "Suppressed compatibility alias; the raw Pi auto_retry_end event is canonical.",
   compaction_started: "Suppressed compatibility alias; the raw Pi compaction_start event is canonical.",
-  compaction_completed: "Suppressed compatibility alias; the raw Pi compaction_end event is canonical."
+  compaction_completed: "Suppressed compatibility alias; the raw Pi compaction_end event is canonical.",
+  review_family_fresh: "Family re-seat decision; journaled on the Issue as a decision and projected on the dispatch result (mode/fresh).",
+  reviewer_family_resumed: "Family delta resume; the activation_resumed arm carries review_family (key/pr/head/previous_head) for the same attempt.",
+  reviewer_family_resume_failed: "A refused family resume rethrows the underlying refusal (lease/model), which its own emit records; this name adds only the family key."
 });
 var NATIVE_SESSION_OBSERVABILITY_GAPS = Object.freeze({
   agent_start: "turn_start is the canonical turn boundary.",
@@ -24976,6 +24984,140 @@ function nextAttemptId(current) {
 }
 var RESUMABLE_STATES = new Set(["settled", "waiting", "needs_reply", "escalated"]);
 var RETRYABLE_STATES = new Set(["failed"]);
+
+// src/activation/pr-review-family.ts
+var PR_REVIEWER_SPECIALIST = "pr-reviewer";
+var FAMILY_RESUMABLE_STATES = new Set([
+  "settled",
+  "waiting"
+]);
+var FAMILY_BUSY_STATES = new Set([
+  "starting",
+  "running",
+  "stopping",
+  "needs_reply",
+  "escalated",
+  "uncertain"
+]);
+var PR_SHORTHAND = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)#(\d+)$/;
+var PR_URL = /^https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/pull\/(\d+)(?:[/?#].*)?$/i;
+var PR_PATH = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/pull\/(\d+)$/i;
+var HEAD_SHA = /^[0-9a-f]{7,40}$/;
+function normalizePrRef(raw) {
+  const value = (raw ?? "").trim();
+  if (!value)
+    return;
+  const match = PR_SHORTHAND.exec(value) ?? PR_URL.exec(value) ?? PR_PATH.exec(value);
+  if (!match)
+    return;
+  const [, owner, repo, number] = match;
+  const n = Number(number);
+  if (!Number.isSafeInteger(n) || n <= 0)
+    return;
+  return `${owner.toLowerCase()}/${repo.toLowerCase()}#${n}`;
+}
+function normalizeHeadSha(raw) {
+  const value = (raw ?? "").trim().toLowerCase();
+  return HEAD_SHA.test(value) ? value : undefined;
+}
+function reviewFamilyKey(args) {
+  const issueRef = (args.issueRef ?? "").trim();
+  if (issueRef)
+    return `issue:${issueRef}`;
+  return args.pr ? `pr:${args.pr}` : undefined;
+}
+function validateReviewParams(args) {
+  const rawPr = (args.pr ?? "").trim();
+  const rawHead = (args.headSha ?? "").trim();
+  const fresh = args.fresh === true;
+  if (!rawPr && !rawHead && !fresh)
+    return { ok: true };
+  if (args.specialist !== PR_REVIEWER_SPECIALIST) {
+    return {
+      ok: false,
+      code: "review_params_unsupported",
+      reason: "pr, head_sha and fresh only apply to a pr-reviewer dispatch — they name a review " + `family, and '${args.specialist}' has none`,
+      fix: "Drop pr/head_sha/fresh, or dispatch pr-reviewer for a PR review."
+    };
+  }
+  if (args.inline) {
+    return {
+      ok: false,
+      code: "review_params_unsupported",
+      reason: "pr, head_sha and fresh cannot be used with an inline contract — the host creates " + "that Issue during dispatch, so the review family cannot be keyed before it exists",
+      fix: "Dispatch pr-reviewer against an existing issue_ref when the review family must be reused."
+    };
+  }
+  const pr = normalizePrRef(rawPr);
+  if (rawPr && !pr) {
+    return {
+      ok: false,
+      code: "invalid_pr_ref",
+      reason: `pr '${rawPr}' is not a usable PR locator — the family key would be a guess`,
+      fix: "Use owner/repo#123 or the GitHub PR URL, e.g. xtrm-dev/specialists#602."
+    };
+  }
+  const head = normalizeHeadSha(rawHead);
+  if (rawHead && !head) {
+    return {
+      ok: false,
+      code: "invalid_head_sha",
+      reason: `head_sha '${rawHead}' is not a commit id — a delta review needs a real head`,
+      fix: "Pass the commit SHA (7-40 hex characters), e.g. the PR head from `gh pr view --json headRefOid`."
+    };
+  }
+  if (!pr && !(args.issueRef ?? "").trim()) {
+    return {
+      ok: false,
+      code: "review_family_required",
+      reason: "pr, head_sha and fresh need a review family, and neither issue_ref nor pr names one",
+      fix: "Pass issue_ref for the family, or pr with owner/repo#123."
+    };
+  }
+  return {
+    ok: true,
+    review: {
+      ...pr ? { pr } : {},
+      ...head ? { head } : {},
+      ...fresh ? { fresh: true } : {}
+    }
+  };
+}
+function deltaReviewPrompt(args) {
+  const lines = [
+    "PR-review family resume (delta review, SPECIALISTS-4545).",
+    `Family: ${args.familyKey}.`,
+    args.pr ? `PR: ${args.pr}.` : "PR: the one named in your pinned Issue contract.",
+    args.head ? `New head to review: ${args.head}.` : "New head: not named in this dispatch — read the current head with `gh pr view <pr> --json headRefOid`.",
+    args.previousHead ? `Previously reviewed head: ${args.previousHead}.` : "Previously reviewed head: none recorded by the runtime — use the head in your own prior verdict.",
+    "",
+    "One reviewer owns this family. This dispatch resumed you instead of starting a cold reviewer,",
+    "because your context already holds the findings.",
+    args.previousHead && args.head ? `Audit only \`git diff ${args.previousHead}..${args.head}\` (plus any regression it introduces).` : "Audit only the range since the head you last reviewed.",
+    "Carry your prior findings forward as a checklist, re-run the mandatory checks at the new head",
+    "(CI rollup, OCR preflight with --from <previous> --to <new>, head pin), post ONE formal review",
+    "at the new head, and escalate the verdict as usual. Do not re-review unaffected files."
+  ];
+  return lines.join(`
+`);
+}
+function reviewOutcomePayload(outcome) {
+  return {
+    mode: outcome.mode,
+    family_key: outcome.familyKey,
+    ...outcome.pr ? { pr: outcome.pr } : {},
+    ...outcome.head ? { head: outcome.head } : {},
+    ...outcome.previousHead ? { previous_head: outcome.previousHead } : {},
+    ...outcome.previousActivationId ? { previous_activation_id: outcome.previousActivationId } : {},
+    ...outcome.previousState ? { previous_state: outcome.previousState } : {}
+  };
+}
+function matchingFamilyActivations(activations, familyKey, pr) {
+  const rows = activations.filter((a) => a.specialist === PR_REVIEWER_SPECIALIST);
+  const exact = rows.filter((a) => a.reviewFamilyKey === familyKey);
+  const byPr = pr ? rows.filter((a) => a.reviewFamilyKey !== familyKey && a.reviewPr === pr) : [];
+  return [...exact, ...byPr].sort((a, b) => b.startedAt - a.startedAt);
+}
 
 // src/activation/settlement-lease.ts
 import { unlinkSync as unlinkSync4 } from "node:fs";
@@ -25984,6 +26126,50 @@ class NativeActivationHost {
       });
     };
     await this.republishOncePerProcess();
+    let reviewOutcome;
+    if (request.review) {
+      if (request.specialist !== PR_REVIEWER_SPECIALIST) {
+        return reject("review_params_unsupported", {
+          note: "review parameters (pr, head_sha, fresh) are accepted for a pr-reviewer dispatch only"
+        });
+      }
+      const rawPr = (request.review.pr ?? "").trim();
+      const pr = rawPr ? normalizePrRef(rawPr) : undefined;
+      if (rawPr && !pr) {
+        return reject("invalid_pr_ref", {
+          note: "the review PR locator is not a usable owner/repo#N or GitHub PR URL"
+        });
+      }
+      const rawHead = (request.review.head ?? "").trim();
+      const head = rawHead ? normalizeHeadSha(rawHead) : undefined;
+      if (rawHead && !head) {
+        return reject("invalid_head_sha", {
+          note: "the review head is not a commit SHA (7-40 hex characters)"
+        });
+      }
+      const reviewFamily = reviewFamilyKey({ issueRef: request.issueRef, pr });
+      if (!reviewFamily) {
+        return reject("review_family_required", {
+          note: "review parameters need an issueRef or a pr to name the review family"
+        });
+      }
+      const decision = await this.decideReviewFamily({
+        request,
+        review: {
+          ...pr ? { pr } : {},
+          ...head ? { head } : {},
+          ...request.review.fresh === true ? { fresh: true } : {}
+        },
+        familyKey: reviewFamily,
+        activationId,
+        participantId,
+        emit,
+        reject
+      });
+      if (decision.resumed)
+        return decision.resumed;
+      reviewOutcome = decision.outcome;
+    }
     const specialist = await this.loader.get(request.specialist).catch((error) => {
       if (error instanceof ClaudeBridgeRouteModelMismatchError) {
         return reject("claude_bridge_route_model_mismatch", {
@@ -26734,6 +26920,11 @@ class NativeActivationHost {
         thinkingOverride: request.thinkingOverride !== undefined,
         turnCount: 0,
         ...purpose ? { purpose } : {},
+        ...reviewOutcome ? {
+          reviewFamilyKey: reviewOutcome.familyKey,
+          ...reviewOutcome.pr ? { reviewPr: reviewOutcome.pr } : {},
+          ...reviewOutcome.head ? { reviewHead: reviewOutcome.head } : {}
+        } : {},
         startedAt,
         lastActivityAt: startedAt,
         ...toolContractNotes.length > 0 ? { toolContractNotes } : {},
@@ -26779,11 +26970,135 @@ class NativeActivationHost {
         workspace,
         resolvedModel,
         stepContract,
-        result
+        result,
+        ...reviewOutcome ? { review: reviewOutcome } : {}
       };
     } catch (error) {
       throw error;
     }
+  }
+  async decideReviewFamily(args) {
+    const { review, familyKey, emit, reject } = args;
+    const matches = matchingFamilyActivations(this.registry.list(), familyKey, review.pr);
+    const resumable = matches.find((a) => FAMILY_RESUMABLE_STATES.has(a.state));
+    const busy = matches.find((a) => FAMILY_BUSY_STATES.has(a.state));
+    const prFields = {
+      ...review.pr ? { pr: review.pr } : {},
+      ...review.head ? { head: review.head } : {}
+    };
+    const started = () => ({ mode: "started", familyKey, ...prFields });
+    if (review.fresh === true) {
+      const replaced = resumable ?? busy;
+      if (!replaced)
+        return { outcome: started() };
+      const outcome = {
+        mode: "fresh",
+        familyKey,
+        ...prFields,
+        ...replaced.reviewHead ? { previousHead: replaced.reviewHead } : {},
+        previousActivationId: replaced.activationId,
+        previousState: replaced.state
+      };
+      emit("review_family_fresh", {
+        family_key: familyKey,
+        pr: review.pr ?? null,
+        head: review.head ?? null,
+        previous_activation_id: replaced.activationId,
+        previous_state: replaced.state,
+        previous_head: replaced.reviewHead ?? null
+      });
+      await this.journalFreshReviewer({
+        request: args.request,
+        familyKey,
+        activationId: args.activationId,
+        participantId: args.participantId,
+        replaced,
+        head: review.head
+      });
+      return { outcome };
+    }
+    if (busy) {
+      return reject("reviewer_family_busy", {
+        activationId: busy.activationId,
+        note: `pr-reviewer ${busy.activationId} already owns PR family '${familyKey}' in state ` + `'${busy.state}', so a second reviewer would duplicate the family. ` + (busy.state === "needs_reply" || busy.state === "escalated" ? "Answer its outstanding ask with specialist_reply, then dispatch the new head." : "Steer it with specialist_steer, wait for it to settle, or pass fresh:true to replace it.")
+      });
+    }
+    if (!resumable)
+      return { outcome: started() };
+    const record = this.registry.get(resumable.activationId);
+    if (!record)
+      return { outcome: started() };
+    const previousHead = record.snapshot.reviewHead;
+    const pr = review.pr ?? record.snapshot.reviewPr;
+    const delta = {
+      familyKey,
+      ...pr ? { pr } : {},
+      ...review.head ? { head: review.head } : {},
+      ...previousHead ? { previousHead } : {}
+    };
+    const outcome = {
+      mode: "resumed",
+      familyKey,
+      ...pr ? { pr } : {},
+      ...review.head ? { head: review.head } : {},
+      ...previousHead ? { previousHead } : {},
+      previousActivationId: record.snapshot.activationId,
+      previousState: resumable.state
+    };
+    let handle;
+    try {
+      handle = await this.resume(record.snapshot.activationId, deltaReviewPrompt(delta), { review: delta });
+    } catch (error) {
+      this.forensics.emit({
+        activationId: record.snapshot.activationId,
+        attemptId: record.snapshot.attemptId,
+        participantId: record.snapshot.participantId,
+        specialist: record.snapshot.specialist,
+        beadId: record.snapshot.issueRef,
+        name: "reviewer_family_resume_failed",
+        payload: {
+          family_key: familyKey,
+          head: review.head ?? null,
+          previous_head: previousHead ?? null,
+          reason: error instanceof DispatchRejectedError ? error.reason : "unexpected_error"
+        }
+      });
+      throw error;
+    }
+    if (review.head)
+      record.snapshot.reviewHead = review.head;
+    if (pr && !record.snapshot.reviewPr)
+      record.snapshot.reviewPr = pr;
+    this.save(record.snapshot);
+    this.forensics.emit({
+      activationId: record.snapshot.activationId,
+      attemptId: handle.attemptId,
+      participantId: record.snapshot.participantId,
+      specialist: record.snapshot.specialist,
+      beadId: record.snapshot.issueRef,
+      name: "reviewer_family_resumed",
+      payload: {
+        family_key: familyKey,
+        pr: pr ?? null,
+        head: review.head ?? null,
+        previous_head: previousHead ?? null
+      }
+    });
+    return { resumed: { ...handle, review: outcome }, outcome };
+  }
+  async journalFreshReviewer(args) {
+    const issueRef = (args.request.issueRef ?? "").trim();
+    if (!issueRef)
+      return;
+    try {
+      const boundary = await this.resolveWorkItems();
+      const summary = (`fresh pr-reviewer for PR family ${args.familyKey}: forced a new reviewer over ` + `${args.replaced.activationId} (state ${args.replaced.state}` + `${args.replaced.reviewHead ? `, head ${args.replaced.reviewHead}` : ""}); ` + `new activation ${args.activationId} reviews head ${args.head ?? "unnamed"}.`).replace(/[\u0000-\u001f\u007f]+/g, " ");
+      await boundary.journal(issueRef, "decision", {
+        participantId: args.participantId,
+        activationId: args.activationId,
+        summary
+      });
+    } catch {}
   }
   async resolveWorkItems() {
     if (this.workItemsInjected)
@@ -27796,7 +28111,7 @@ class NativeActivationHost {
   return(attachment) {
     attachment.detach();
   }
-  async resume(activationId, prompt) {
+  async resume(activationId, prompt, opts = {}) {
     const record = this.registry.get(activationId);
     if (!record) {
       throw new DispatchRejectedError("unknown_activation", { activationId });
@@ -27848,7 +28163,15 @@ class NativeActivationHost {
       resolved_model: record.snapshot.resolvedModel,
       model_override: record.snapshot.modelOverride,
       thinking_level: record.snapshot.thinkingLevel ?? null,
-      thinking_override: record.snapshot.thinkingOverride
+      thinking_override: record.snapshot.thinkingOverride,
+      ...opts.review ? {
+        review_family: {
+          key: opts.review.familyKey,
+          pr: opts.review.pr ?? null,
+          head: opts.review.head ?? null,
+          previous_head: opts.review.previousHead ?? null
+        }
+      } : {}
     });
     record.unsubscribe();
     record.unsubscribe = record.session.subscribe((event) => this.onSessionEvent(record.snapshot, event, emit));
@@ -28032,7 +28355,12 @@ var DISPATCH_REFUSAL_REASONS = [
   "workspace_lease_not_held_by_caller",
   "unknown_activation",
   "not_resumable",
-  "not_steerable"
+  "not_steerable",
+  "review_params_unsupported",
+  "invalid_pr_ref",
+  "invalid_head_sha",
+  "review_family_required",
+  "reviewer_family_busy"
 ];
 var FIX_BY_REASON = {
   unknown_specialist: "Check specialist_list for the exact Specialist name and re-dispatch with a known name.",
@@ -28074,7 +28402,12 @@ var FIX_BY_REASON = {
   workspace_lease_not_held_by_caller: "The lease is not held by this activation. Dispatch or resume under the holding activation, or resolve it with specialist_lease_reconcile if the holder is gone.",
   unknown_activation: "No activation exists with that id. Verify the activation_id from specialist_status and retry with the correct id.",
   not_resumable: "That activation state cannot be resumed or retried here. Use resume for settled or waiting, retry for failed, steer for running, and reply for outstanding asks.",
-  not_steerable: "Steer only redirects running activations. Use resume for settled or waiting, retry for failed, and reply for outstanding asks."
+  not_steerable: "Steer only redirects running activations. Use resume for settled or waiting, retry for failed, and reply for outstanding asks.",
+  review_params_unsupported: "pr, head_sha and fresh only apply to a pr-reviewer dispatch. Drop them, or dispatch pr-reviewer for a PR review.",
+  invalid_pr_ref: "The PR locator is not usable. Pass owner/repo#123 or the GitHub PR URL, e.g. xtrm-dev/specialists#602.",
+  invalid_head_sha: "The head is not a commit SHA. Pass the PR head from `gh pr view --json headRefOid` (7-40 hex characters).",
+  review_family_required: "A review dispatch needs a family. Pass issue_ref, or pr with owner/repo#123.",
+  reviewer_family_busy: "A pr-reviewer already owns this PR family in a live state. Answer its ask with specialist_reply, steer or stop it, or pass fresh:true to replace it with a new reviewer."
 };
 function fixForRefusalReason(reason) {
   if (!reason)
@@ -28144,7 +28477,7 @@ var V1_SPECIALIST_TOOL_NAMES = [
   "specialist_lease_reconcile"
 ];
 var SPECIALIST_TOOL_DESCRIPTIONS = {
-  specialist_dispatch: "Dispatch a Specialist on the native in-process runtime. No CLI process is spawned. " + "Provide EITHER issue_ref (a READY Substrate Issue locator) OR contract (an inline 7-section " + "contract plus a SCRUTINY level) — bead_id is a permanent compatibility alias for the same " + "issue_ref value. Provide exactly one work locator/contract. An inline contract is accepted " + "through the SAME pipeline as an existing Issue: structural validation, Substrate Issue " + "creation, readiness attestation, claim, ExecutionBinding, activation. The Issue contract IS " + "the prompt and MUST be complete — PROBLEM, SUCCESS, SCOPE, NON_GOALS, CONSTRAINTS, VALIDATION, " + "OUTPUT plus a SCRUTINY level: eight required parts, not seven; a draft or incomplete Issue is " + "refused here, before a model turn is spent guessing at scope it does not carry — fix the Issue " + "(planning skill), not the dispatch. Returns once the activation is ADMITTED and started, not " + "when it completes. Answer a raised question with specialist_reply. Write-capable Specialists " + "(MEDIUM/HIGH tiers) activate only when they can acquire the workspace lease (as does a read-tier " + "specialist with `lease_waiver: true`, on its isolated worktree); otherwise dispatch is refused " + "with a structured reason. Settlement/result is evidence and does not perform Issue Closure. Each " + "dispatch creates a persistent activation YOU own: stop it with specialist_stop_activation when " + "you are done with it.",
+  specialist_dispatch: "Dispatch a Specialist on the native in-process runtime. No CLI process is spawned. " + "Provide EITHER issue_ref (a READY Substrate Issue locator) OR contract (an inline 7-section " + "contract plus a SCRUTINY level) — bead_id is a permanent compatibility alias for the same " + "issue_ref value. Provide exactly one work locator/contract. An inline contract is accepted " + "through the SAME pipeline as an existing Issue: structural validation, Substrate Issue " + "creation, readiness attestation, claim, ExecutionBinding, activation. The Issue contract IS " + "the prompt and MUST be complete — PROBLEM, SUCCESS, SCOPE, NON_GOALS, CONSTRAINTS, VALIDATION, " + "OUTPUT plus a SCRUTINY level: eight required parts, not seven; a draft or incomplete Issue is " + "refused here, before a model turn is spent guessing at scope it does not carry — fix the Issue " + "(planning skill), not the dispatch. Returns once the activation is ADMITTED and started, not " + "when it completes. Answer a raised question with specialist_reply. Write-capable Specialists " + "(MEDIUM/HIGH tiers) activate only when they can acquire the workspace lease (as does a read-tier " + "specialist with `lease_waiver: true`, on its isolated worktree); otherwise dispatch is refused " + "with a structured reason. Settlement/result is evidence and does not perform Issue Closure. Each " + "dispatch creates a persistent activation YOU own: stop it with specialist_stop_activation when " + "you are done with it. A pr-reviewer dispatch that names a head for a PR family (pr, or an " + "issue_ref whose family already has a live reviewer) RESUMES that reviewer with the new head as " + "a delta review instead of starting a cold one; fresh:true forces a new reviewer and records " + "the replacement on the Issue.",
   specialist_status: "The Fleet: every native activation this process hosts, with its state, and every outstanding " + "question or escalation it is waiting on (answer those with specialist_reply). Compact by default " + "— identity, state, cost, intent per row, settled rows carrying only the result status. Pass " + "full:true for the verbose shape (full ActivationView rows, whole validated results, health " + "sections). Activations stay listed until stopped: a settled entry is either waiting for a " + "follow-up or waiting to be stopped. Stop with specialist_stop_activation every activation you " + "will not resume. No CLI background jobs are shown — this surface only hosts in-process activations.",
   specialist_result: "Read ONE settled activation's complete result as a single object — the drill-down " + "specialist_status deliberately withholds from its compact rows and projects whole only under " + "full:true amidst every other result. Accepts a full activation_id or a unique short prefix (with " + "or without the act: lead). Lookup reads the in-memory results of this process (the same result " + "specialist_status projects); a result from before a restart is not available here. An activation " + "that exists but has no result yet is answered with its state and the tool that owns it (next: " + "running→specialist_steer, blocked→specialist_reply, failed→specialist_retry, " + "settled→specialist_resume). An unknown or ambiguous id is a structured error naming the candidates.",
   specialist_feed: "Read one activation's event feed: tool calls, text, turns, status changes and completion " + "(view 'terminal', default), or every lifecycle event (view 'forensic'). Works on running, settled " + "and earlier-session activations. Pass since_seq (the last call's last_seq) to follow a running one.",
@@ -28180,6 +28513,9 @@ var SPECIALIST_DISPATCH_PARAMS = {
   title: "Optional title for the Substrate Issue created from `contract` (default: `<specialist>: <first " + "PROBLEM line>`). An explicit title wins; blank counts as absent. Ignored when issue_ref (or its " + "bead_id alias) is given.",
   parent_ref: "Parent locator for the Substrate Issue created from `contract` — any locator the shared work " + "boundary resolves. ONLY with contract: refused alongside issue_ref/bead_id, and refused without " + "contract. The parent must exist and not be terminal (done/cancelled/archived; deferred is " + "accepted); the check runs BEFORE anything is created, and creation-with-parent is one atomic step.",
   kind: "Substrate kind for the Substrate Issue created from `contract` (never epic — refused " + "structurally). ONLY with contract: refused alongside issue_ref/bead_id, and refused without " + "contract. Absent means the default from the Specialist output_type (research/analysis give " + "research, everything else gives task).",
+  pr: "pr-reviewer only. PR identity, `owner/repo#123` or a GitHub PR URL. The reviewer family is " + "keyed by issue_ref when one is given, falling back to this repo+PR pair, so a second dispatch " + "for the same PR reaches the reviewer that already read it. Refused for other Specialists and " + "alongside an inline contract.",
+  head_sha: "pr-reviewer only. The commit SHA this dispatch reviews (7-40 hex). With a live family reviewer " + "it becomes the delta range (`previous head..head`) on the resume; absent means the reviewer " + "reads the current PR head itself.",
+  fresh: "pr-reviewer only. Force a NEW reviewer even when a live one owns the PR family instead of " + "resuming it. The forced replacement is journaled on the Issue (and emitted as a forensic " + "event) because re-seating a reviewer that already holds the findings is a decision.",
   model_override: "Override the configured model for THIS activation only. An unavailable model is refused before " + "the session is created, never silently replaced.",
   thinking_override: `Override the definition thinking_level for THIS activation only (${THINKING_LEVELS.join("|")}). ` + "Absent means the definition level. An unknown value is refused before the session is created, " + "never silently replaced.",
   epic_context_depth: "Walk the Substrate Issue parent relation UP this many hops (1 = immediate parent, 2 = parent + " + "grandparent) and render each ancestor contract into the turn-1 '## Epic lineage' section. Must " + "be 1 or 2; anything else is refused. Omit when no lineage is requested. Honoured for an inline " + "contract ONLY when parent_ref is given (a parentless auto-created Issue has no lineage); still " + "dropped for parentless inline creates.",
@@ -28380,6 +28716,9 @@ var specialistDispatchSchema = objectType({
   title: stringType().optional().describe(SPECIALIST_DISPATCH_PARAMS.title),
   parent_ref: stringType().optional().describe(SPECIALIST_DISPATCH_PARAMS.parent_ref),
   kind: enumType(["task", "bug", "research", "decision", "followup"]).optional().describe(SPECIALIST_DISPATCH_PARAMS.kind),
+  pr: stringType().optional().describe(SPECIALIST_DISPATCH_PARAMS.pr),
+  head_sha: stringType().optional().describe(SPECIALIST_DISPATCH_PARAMS.head_sha),
+  fresh: booleanType().optional().describe(SPECIALIST_DISPATCH_PARAMS.fresh),
   epic_context_depth: numberType().optional().describe(SPECIALIST_DISPATCH_PARAMS.epic_context_depth),
   model_override: stringType().optional().describe(SPECIALIST_DISPATCH_PARAMS.model_override),
   thinking_override: enumType(THINKING_LEVELS).optional().describe(SPECIALIST_DISPATCH_PARAMS.thinking_override),
@@ -30033,6 +30372,8 @@ export {
   DISPLAY_SPINNER_FRAMES,
   DISPLAY_SPINNER_FRAME_MS,
   DispatchRejectedError,
+  FAMILY_BUSY_STATES,
+  FAMILY_RESUMABLE_STATES,
   FEED_DEFAULT_LIMIT,
   FEED_LINE_MAX,
   FEED_MAX_LIMIT,
@@ -30044,6 +30385,7 @@ export {
   NativeActivationHost,
   PI_SPECIALIST_TOOL_NAMES,
   PI_TOOL_DESCRIPTION_SUFFIXES,
+  PR_REVIEWER_SPECIALIST,
   ResultNotValidatedError,
   RuntimeEventPusher,
   SPECIALIST_DISPATCH_PARAMS,
@@ -30085,6 +30427,7 @@ export {
   createSpecialistFeedTool,
   createSpecialistLeaseReconcileTool,
   createWorkItemBoundary,
+  deltaReviewPrompt,
   describeBuildIdentity,
   dispatcherFromHostEnv,
   evaluateBeadReadiness,
@@ -30102,7 +30445,10 @@ export {
   isForensicAgentInternal,
   isWorkspaceWriteTool,
   leaseScopeFor,
+  matchingFamilyActivations,
   normalizeDispatcherIdentity,
+  normalizeHeadSha,
+  normalizePrRef,
   openSubstrateDb,
   openWorkItemBoundary,
   parseCompletionBody,
@@ -30124,6 +30470,8 @@ export {
   resolveObservabilityDbLocation,
   resolveRuntimeToolContract,
   resolveWorkItemDbPath,
+  reviewFamilyKey,
+  reviewOutcomePayload,
   runScriptSpecialist as runScript,
   sanitizeDispatcherValue,
   selectWorkItemStore,
@@ -30140,6 +30488,7 @@ export {
   validateBeforeRun,
   validateContractText,
   validateLaunchOutcome,
+  validateReviewParams,
   verifyExactLineCitation,
   warnDispatcherIdentity
 };

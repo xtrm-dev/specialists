@@ -173,6 +173,9 @@ export declare const specialistDispatchSchema: z.ZodObject<{
     title: z.ZodOptional<z.ZodString>;
     parent_ref: z.ZodOptional<z.ZodString>;
     kind: z.ZodOptional<z.ZodEnum<["task", "bug", "research", "decision", "followup"]>>;
+    pr: z.ZodOptional<z.ZodString>;
+    head_sha: z.ZodOptional<z.ZodString>;
+    fresh: z.ZodOptional<z.ZodBoolean>;
     epic_context_depth: z.ZodOptional<z.ZodNumber>;
     model_override: z.ZodOptional<z.ZodString>;
     thinking_override: z.ZodOptional<z.ZodEnum<["off", "minimal", "low", "medium", "high", "xhigh"]>>;
@@ -181,10 +184,13 @@ export declare const specialistDispatchSchema: z.ZodObject<{
 }, "strip", z.ZodTypeAny, {
     specialist: string;
     full?: boolean | undefined;
+    pr?: string | undefined;
     bead_id?: string | undefined;
     kind?: "research" | "task" | "decision" | "bug" | "followup" | undefined;
     title?: string | undefined;
     issue_ref?: string | undefined;
+    head_sha?: string | undefined;
+    fresh?: boolean | undefined;
     contract?: string | undefined;
     model_override?: string | undefined;
     requested_by?: string | undefined;
@@ -195,10 +201,13 @@ export declare const specialistDispatchSchema: z.ZodObject<{
 }, {
     specialist: string;
     full?: boolean | undefined;
+    pr?: string | undefined;
     bead_id?: string | undefined;
     kind?: "research" | "task" | "decision" | "bug" | "followup" | undefined;
     title?: string | undefined;
     issue_ref?: string | undefined;
+    head_sha?: string | undefined;
+    fresh?: boolean | undefined;
     contract?: string | undefined;
     model_override?: string | undefined;
     requested_by?: string | undefined;
@@ -228,6 +237,9 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         title: z.ZodOptional<z.ZodString>;
         parent_ref: z.ZodOptional<z.ZodString>;
         kind: z.ZodOptional<z.ZodEnum<["task", "bug", "research", "decision", "followup"]>>;
+        pr: z.ZodOptional<z.ZodString>;
+        head_sha: z.ZodOptional<z.ZodString>;
+        fresh: z.ZodOptional<z.ZodBoolean>;
         epic_context_depth: z.ZodOptional<z.ZodNumber>;
         model_override: z.ZodOptional<z.ZodString>;
         thinking_override: z.ZodOptional<z.ZodEnum<["off", "minimal", "low", "medium", "high", "xhigh"]>>;
@@ -236,10 +248,13 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
     }, "strip", z.ZodTypeAny, {
         specialist: string;
         full?: boolean | undefined;
+        pr?: string | undefined;
         bead_id?: string | undefined;
         kind?: "research" | "task" | "decision" | "bug" | "followup" | undefined;
         title?: string | undefined;
         issue_ref?: string | undefined;
+        head_sha?: string | undefined;
+        fresh?: boolean | undefined;
         contract?: string | undefined;
         model_override?: string | undefined;
         requested_by?: string | undefined;
@@ -250,10 +265,13 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
     }, {
         specialist: string;
         full?: boolean | undefined;
+        pr?: string | undefined;
         bead_id?: string | undefined;
         kind?: "research" | "task" | "decision" | "bug" | "followup" | undefined;
         title?: string | undefined;
         issue_ref?: string | undefined;
+        head_sha?: string | undefined;
+        fresh?: boolean | undefined;
         contract?: string | undefined;
         model_override?: string | undefined;
         requested_by?: string | undefined;
@@ -289,6 +307,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         created_issue_note?: string | undefined;
         created_bead_id?: string | undefined;
         created_bead_note?: string | undefined;
+        review?: Record<string, unknown> | undefined;
         wake_notice?: undefined;
         activation_id: string;
         participant_id: string;
@@ -349,6 +368,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         created_issue_note?: string | undefined;
         created_bead_id?: string | undefined;
         created_bead_note?: string | undefined;
+        review?: Record<string, unknown> | undefined;
         wake_notice: string;
         activation_id: string;
         participant_id: string;
@@ -409,6 +429,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         created_issue_note?: string | undefined;
         created_bead_id?: string | undefined;
         created_bead_note?: string | undefined;
+        review?: Record<string, unknown> | undefined;
         wake_notice?: undefined;
         activation_id: string;
         specialist: string;
@@ -436,6 +457,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         created_issue_note?: string | undefined;
         created_bead_id?: string | undefined;
         created_bead_note?: string | undefined;
+        review?: Record<string, unknown> | undefined;
         wake_notice: string;
         activation_id: string;
         specialist: string;
@@ -463,6 +485,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         created_issue_note?: string | undefined;
         created_bead_id?: string | undefined;
         created_bead_note?: string | undefined;
+        review?: Record<string, unknown> | undefined;
         wake_notice?: undefined;
         activation_id: string;
         status: "dispatched";
@@ -476,6 +499,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         created_issue_note?: string | undefined;
         created_bead_id?: string | undefined;
         created_bead_note?: string | undefined;
+        review?: Record<string, unknown> | undefined;
         wake_notice: string;
         activation_id: string;
         status: "dispatched";

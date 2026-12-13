@@ -294,6 +294,11 @@ export const DISPATCH_REASON_CODES: Readonly<Record<DispatchRefusalReason, Contr
   unknown_activation: 'not_found',
   not_resumable: 'invalid_state',
   not_steerable: 'invalid_state',
+  review_params_unsupported: 'bad_request',
+  invalid_pr_ref: 'bad_request',
+  invalid_head_sha: 'bad_request',
+  review_family_required: 'bad_request',
+  reviewer_family_busy: 'invalid_state',
 };
 
 /**
