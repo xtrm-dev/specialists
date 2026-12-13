@@ -166,6 +166,7 @@ import {
   PR_REVIEWER_SPECIALIST,
   reviewFamilyKey,
   type ReviewDispatchOutcome,
+  type ReviewIssueContext,
   type ReviewRequest,
 } from './pr-review-family.js';
 import { publishSettlement, republishPendingSettlements, type SettlementSubject } from './settlement-publication.js';
@@ -1271,6 +1272,14 @@ export class NativeActivationHost {
   private readonly env: Record<string, string | undefined>;
 
   private readonly registry = new FleetRegistry();
+  /**
+   * PR families whose dispatch is being admitted RIGHT NOW (SPECIALISTS-4545).
+   *
+   * The registry row is the durable answer to "who owns this family", but it is written after
+   * several awaits. This synchronous claim closes the window between the lookup and the
+   * registration, so two dispatches in the same tick cannot both start a reviewer.
+   */
+  private readonly reviewFamilyInFlight = new Set<string>();
 
   /** The operator control socket, created on first {@link startControlChannel} (XTRM-1062). */
   private controlServer?: Promise<ControlServerHandle | null>;
@@ -1490,18 +1499,18 @@ export class NativeActivationHost {
       });
     };
 
-    // SPECIALISTS-54: drain the pending-publication backlog before the first dispatch this
-    // process serves. Not awaited into the refusal path — a backlog must never refuse a
-    // dispatch — but awaited here so the pass has finished before any new settlement is
-    // written, which keeps the reconciliation reads and the writes from interleaving.
-    await this.republishOncePerProcess();
-
     // SPECIALISTS-4545: one reviewer per PR family. When this dispatch names a review family
     // and a live pr-reviewer already owns it, the new head goes to THAT reviewer as a delta
     // review. The decision lives here, at the shared choke point, so the Pi extension and the
     // MCP server cannot drift into two behaviours. `fresh` forces a new activation and journals
     // the forced choice; a failed or terminal activation is never resumed (the constraint).
+    //
+    // Placed BEFORE the first await on purpose: registration happens after several awaits
+    // (loader, work boundary), so two concurrent first dispatches for one family could both
+    // decide "nobody owns it" and start two reviewers. The in-flight claim is taken
+    // synchronously and released when this start() settles, either way (pr-review 2026-12-13, LOW).
     let reviewOutcome: ReviewDispatchOutcome | undefined;
+    let reviewGuardKey: string | undefined;
     if (request.review) {
       if (request.specialist !== PR_REVIEWER_SPECIALIST) {
         return reject('review_params_unsupported', {
@@ -1528,6 +1537,15 @@ export class NativeActivationHost {
           note: 'review parameters need an issueRef or a pr to name the review family',
         });
       }
+      if (this.reviewFamilyInFlight.has(reviewFamily)) {
+        return reject('reviewer_family_busy', {
+          activationId: 'pending',
+          note: `another dispatch for PR family '${reviewFamily}' is being admitted right now, so `
+            + 'starting a second reviewer would duplicate the family. Wait for it to return.',
+        });
+      }
+      this.reviewFamilyInFlight.add(reviewFamily);
+      reviewGuardKey = reviewFamily;
       const decision = await this.decideReviewFamily({
         request,
         review: {
@@ -1544,6 +1562,12 @@ export class NativeActivationHost {
       if (decision.resumed) return decision.resumed;
       reviewOutcome = decision.outcome;
     }
+
+    // SPECIALISTS-54: drain the pending-publication backlog before the first dispatch this
+    // process serves. Not awaited into the refusal path — a backlog must never refuse a
+    // dispatch — but awaited here so the pass has finished before any new settlement is
+    // written, which keeps the reconciliation reads and the writes from interleaving.
+    await this.republishOncePerProcess();
 
     const specialist = await this.loader.get(request.specialist).catch((error: unknown) => {
       // SPECIALISTS-4442: a Specialist the operator allow list names but cannot give a bridged
@@ -2890,6 +2914,10 @@ export class NativeActivationHost {
       // throw here has nothing left to unwind. Kept as an explicit re-throw so the boundary
       // is visible rather than implied by the absence of a catch.
       throw error;
+    } finally {
+      // The family is claimable again as soon as this dispatch has started, been refused, or
+      // returned the resumed handle: the registry row (or the refusal) is the durable answer.
+      if (reviewGuardKey) this.reviewFamilyInFlight.delete(reviewGuardKey);
     }
   }
 
@@ -2912,9 +2940,12 @@ export class NativeActivationHost {
     reject: (reason: string, detail?: Record<string, unknown>) => never;
   }): Promise<{ resumed?: ActivationHandle; outcome: ReviewDispatchOutcome }> {
     const { review, familyKey, emit, reject } = args;
+    // Newest first, and the NEWEST match decides. An older row must not speak for a family that
+    // now has a newer reviewer: after `fresh` replaced a running reviewer, the superseded one is
+    // still live, and refusing on its behalf would block the reviewer that actually holds the
+    // findings (pr-review 2026-12-13, MEDIUM).
     const matches = matchingFamilyActivations(this.registry.list(), familyKey, review.pr);
-    const resumable = matches.find(a => FAMILY_RESUMABLE_STATES.has(a.state));
-    const busy = matches.find(a => FAMILY_BUSY_STATES.has(a.state));
+    const newest = matches[0];
     const prFields = {
       ...(review.pr ? { pr: review.pr } : {}),
       ...(review.head ? { head: review.head } : {}),
@@ -2924,7 +2955,10 @@ export class NativeActivationHost {
     if (review.fresh === true) {
       // `fresh` over a live family is a decision, not an implementation detail: name the reviewer
       // it replaces on the Issue, so the next reader can see the family was re-seated on purpose.
-      const replaced = resumable ?? busy;
+      const replaced = newest
+        && (FAMILY_RESUMABLE_STATES.has(newest.state) || FAMILY_BUSY_STATES.has(newest.state))
+        ? newest
+        : undefined;
       if (!replaced) return { outcome: started() };
       const outcome: ReviewDispatchOutcome = {
         mode: 'fresh',
@@ -2953,14 +2987,14 @@ export class NativeActivationHost {
       return { outcome };
     }
 
-    if (busy) {
+    if (newest && FAMILY_BUSY_STATES.has(newest.state)) {
       // A second reviewer for one family is exactly what the rule exists to prevent. The refusal
       // is structured and names the live activation, so the coordinator can act on it.
       return reject('reviewer_family_busy', {
-        activationId: busy.activationId,
-        note: `pr-reviewer ${busy.activationId} already owns PR family '${familyKey}' in state `
-          + `'${busy.state}', so a second reviewer would duplicate the family. `
-          + (busy.state === 'needs_reply' || busy.state === 'escalated'
+        activationId: newest.activationId,
+        note: `pr-reviewer ${newest.activationId} already owns PR family '${familyKey}' in state `
+          + `'${newest.state}', so a second reviewer would duplicate the family. `
+          + (newest.state === 'needs_reply' || newest.state === 'escalated'
             ? 'Answer its outstanding ask with specialist_reply, then dispatch the new head.'
             : 'Steer it with specialist_steer, wait for it to settle, or pass fresh:true to replace it.'),
       });
@@ -2968,17 +3002,30 @@ export class NativeActivationHost {
 
     // No finished reviewer holds the family: a failed or disposed one is deliberately not
     // resumed, so this dispatch starts a new activation with the family recorded on it.
-    if (!resumable) return { outcome: started() };
-    const record = this.registry.get(resumable.activationId);
+    if (!newest || !FAMILY_RESUMABLE_STATES.has(newest.state)) return { outcome: started() };
+    const record = this.registry.get(newest.activationId);
     if (!record) return { outcome: started() }; // disposed between projection and lookup
 
     const previousHead = record.snapshot.reviewHead;
+    if (review.head && previousHead === review.head) {
+      // A resume would spend a turn on `git diff A..A`. Refuse and name the head; `fresh` is the
+      // explicit way to ask for a review of a head the runtime already recorded.
+      return reject('review_head_unchanged', {
+        activationId: newest.activationId,
+        head: review.head,
+        note: `pr-reviewer ${newest.activationId} already holds head ${review.head} for PR family `
+          + `'${familyKey}', so nothing was dispatched. Pass fresh:true if that review is missing.`,
+      });
+    }
+
     const pr = review.pr ?? record.snapshot.reviewPr;
+    const issue = await this.reviewIssueContext(args.request, record.snapshot);
     const delta = {
       familyKey,
       ...(pr ? { pr } : {}),
       ...(review.head ? { head: review.head } : {}),
       ...(previousHead ? { previousHead } : {}),
+      ...(issue ? { issue } : {}),
     };
     const outcome: ReviewDispatchOutcome = {
       mode: 'resumed',
@@ -2987,7 +3034,7 @@ export class NativeActivationHost {
       ...(review.head ? { head: review.head } : {}),
       ...(previousHead ? { previousHead } : {}),
       previousActivationId: record.snapshot.activationId,
-      previousState: resumable.state,
+      previousState: newest.state,
     };
     let handle: ActivationHandle;
     try {
@@ -3028,7 +3075,74 @@ export class NativeActivationHost {
         previous_head: previousHead ?? null,
       },
     });
+    if (issue?.ref && issue.pinnedRef && issue.ref !== issue.pinnedRef) {
+      // The resume kept the reviewer's own contract: record that the OTHER Issue's context was
+      // handed to it as context only, so the second Issue's provenance is not a blank (MEDIUM).
+      await this.journalReviewNote({
+        issueRef: issue.ref,
+        kind: 'note',
+        participantId: args.participantId,
+        activationId: record.snapshot.activationId,
+        summary: `PR family ${familyKey}${pr ? ` (${pr})` : ''} at head ${review.head ?? 'unnamed'} `
+          + `was served by pr-reviewer ${record.snapshot.activationId}, which is bound to `
+          + `${issue.pinnedRef}${record.snapshot.issueRevision !== undefined ? ` (revision ${record.snapshot.issueRevision})` : ''}. `
+          + 'This Issue was not bound to that activation: the reviewer was told to use it as '
+          + 'context only and to escalate any conflict between the two contracts.',
+      });
+    }
     return { resumed: { ...handle, review: outcome }, outcome };
+  }
+
+  /**
+   * What the resumed reviewer needs to know about the Issue this dispatch names.
+   *
+   * A resume keeps the reviewer's own pinned contract, so a dispatch that names a DIFFERENT
+   * Issue (the repo+PR fallback) or a NEWER revision of the same one must say so in the prompt
+   * rather than let the child believe its contract was re-pinned (pr-review 2026-12-13, MEDIUM).
+   * Best-effort: an unreadable revision yields no revision line, never a refused dispatch.
+   */
+  private async reviewIssueContext(
+    request: ActivationRequest,
+    snapshot: ActivationSnapshot,
+  ): Promise<ReviewIssueContext | undefined> {
+    const pinnedRef = snapshot.issueRef;
+    const pinnedRevision = snapshot.issueRevision;
+    const ref = (request.issueRef ?? '').trim();
+    const base: ReviewIssueContext = {
+      ...(ref ? { ref } : {}),
+      ...(pinnedRef ? { pinnedRef } : {}),
+      ...(pinnedRevision !== undefined ? { pinnedRevision } : {}),
+    };
+    if (!ref) return Object.keys(base).length > 0 ? base : undefined;
+    try {
+      const view = await this.resolveWorkItems().then((boundary) => boundary.view(ref));
+      return view?.revision !== undefined ? { ...base, revision: view.revision } : base;
+    } catch {
+      return base;
+    }
+  }
+
+  /** One best-effort durable note on an Issue; evidence never refuses a dispatch. */
+  private async journalReviewNote(args: {
+    issueRef: string;
+    kind: 'note' | 'decision';
+    participantId: string;
+    activationId: string;
+    summary: string;
+  }): Promise<void> {
+    if (!args.issueRef.trim()) return;
+    try {
+      const boundary = await this.resolveWorkItems();
+      // Line-oriented durable record: flatten every value so a caller-supplied newline cannot
+      // forge an extra line (the same rule the creation note follows).
+      await boundary.journal(args.issueRef.trim(), args.kind, {
+        participantId: args.participantId,
+        activationId: args.activationId,
+        summary: args.summary.replace(/[\u0000-\u001f\u007f]+/g, ' '),
+      });
+    } catch {
+      // Evidence only; the dispatch stands without it.
+    }
   }
 
   /**
@@ -3048,24 +3162,16 @@ export class NativeActivationHost {
   }): Promise<void> {
     const issueRef = (args.request.issueRef ?? '').trim();
     if (!issueRef) return;
-    try {
-      const boundary = await this.resolveWorkItems();
-      // Line-oriented durable record: flatten every value so a caller-supplied newline cannot
-      // forge an extra line (the same rule the creation note follows).
-      const summary = (
-        `fresh pr-reviewer for PR family ${args.familyKey}: forced a new reviewer over `
+    await this.journalReviewNote({
+      issueRef,
+      kind: 'decision',
+      participantId: args.participantId,
+      activationId: args.activationId,
+      summary: `fresh pr-reviewer for PR family ${args.familyKey}: forced a new reviewer over `
         + `${args.replaced.activationId} (state ${args.replaced.state}`
         + `${args.replaced.reviewHead ? `, head ${args.replaced.reviewHead}` : ''}); `
-        + `new activation ${args.activationId} reviews head ${args.head ?? 'unnamed'}.`
-      ).replace(/[\u0000-\u001f\u007f]+/g, ' ');
-      await boundary.journal(issueRef, 'decision', {
-        participantId: args.participantId,
-        activationId: args.activationId,
-        summary,
-      });
-    } catch {
-      // Evidence only; the dispatch stands without it.
-    }
+        + `new activation ${args.activationId} reviews head ${args.head ?? 'unnamed'}.`,
+    });
   }
 
   /**

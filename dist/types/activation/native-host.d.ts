@@ -596,6 +596,14 @@ export declare class NativeActivationHost {
     private republished;
     private readonly env;
     private readonly registry;
+    /**
+     * PR families whose dispatch is being admitted RIGHT NOW (SPECIALISTS-4545).
+     *
+     * The registry row is the durable answer to "who owns this family", but it is written after
+     * several awaits. This synchronous claim closes the window between the lookup and the
+     * registration, so two dispatches in the same tick cannot both start a reviewer.
+     */
+    private readonly reviewFamilyInFlight;
     /** The operator control socket, created on first {@link startControlChannel} (XTRM-1062). */
     private controlServer?;
     /**
@@ -673,6 +681,17 @@ export declare class NativeActivationHost {
      * forced choice on the Issue.
      */
     private decideReviewFamily;
+    /**
+     * What the resumed reviewer needs to know about the Issue this dispatch names.
+     *
+     * A resume keeps the reviewer's own pinned contract, so a dispatch that names a DIFFERENT
+     * Issue (the repo+PR fallback) or a NEWER revision of the same one must say so in the prompt
+     * rather than let the child believe its contract was re-pinned (pr-review 2026-12-13, MEDIUM).
+     * Best-effort: an unreadable revision yields no revision line, never a refused dispatch.
+     */
+    private reviewIssueContext;
+    /** One best-effort durable note on an Issue; evidence never refuses a dispatch. */
+    private journalReviewNote;
     /**
      * Record a forced reviewer replacement on the Issue.
      *

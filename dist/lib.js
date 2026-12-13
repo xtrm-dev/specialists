@@ -24132,7 +24132,8 @@ var DISPATCH_REASON_CODES = {
   invalid_pr_ref: "bad_request",
   invalid_head_sha: "bad_request",
   review_family_required: "bad_request",
-  reviewer_family_busy: "invalid_state"
+  reviewer_family_busy: "invalid_state",
+  review_head_unchanged: "invalid_state"
 };
 function dispatchReasonCode(reason) {
   return Object.prototype.hasOwnProperty.call(DISPATCH_REASON_CODES, reason) ? DISPATCH_REASON_CODES[reason] : undefined;
@@ -25098,6 +25099,13 @@ function deltaReviewPrompt(args) {
     "(CI rollup, OCR preflight with --from <previous> --to <new>, head pin), post ONE formal review",
     "at the new head, and escalate the verdict as usual. Do not re-review unaffected files."
   ];
+  const issue = args.issue;
+  if (issue?.ref && issue.pinnedRef && issue.ref !== issue.pinnedRef) {
+    lines.push("", `This dispatch names Issue ${issue.ref}, but your pinned contract is ${issue.pinnedRef}.`, `Your contract stays ${issue.pinnedRef}: use ${issue.ref} only as context for this head, and`, "escalate any conflict between the two to your dispatcher instead of assuming it.");
+  }
+  if (issue?.ref && issue.revision !== undefined && issue.pinnedRevision !== undefined && issue.revision !== issue.pinnedRevision) {
+    lines.push("", `${issue.ref} is now at revision ${issue.revision} (you were dispatched on revision`, `${issue.pinnedRevision}). Re-read the contract at its new revision; if its scope or scrutiny`, "changed, escalate that before the review.");
+  }
   return lines.join(`
 `);
 }
@@ -25114,9 +25122,10 @@ function reviewOutcomePayload(outcome) {
 }
 function matchingFamilyActivations(activations, familyKey, pr) {
   const rows = activations.filter((a) => a.specialist === PR_REVIEWER_SPECIALIST);
-  const exact = rows.filter((a) => a.reviewFamilyKey === familyKey);
+  const samePr = (a) => !pr || !a.reviewPr || a.reviewPr === pr;
+  const exact = rows.filter((a) => a.reviewFamilyKey === familyKey && samePr(a));
   const byPr = pr ? rows.filter((a) => a.reviewFamilyKey !== familyKey && a.reviewPr === pr) : [];
-  return [...exact, ...byPr].sort((a, b) => b.startedAt - a.startedAt);
+  return [...exact, ...byPr].map((row, index) => ({ row, index })).sort((a, b) => b.row.startedAt - a.row.startedAt || b.index - a.index).map((entry) => entry.row);
 }
 
 // src/activation/settlement-lease.ts
@@ -26036,6 +26045,7 @@ class NativeActivationHost {
   republished = false;
   env;
   registry = new FleetRegistry;
+  reviewFamilyInFlight = new Set;
   controlServer;
   fleetEpoch = 0;
   fleetWaiters = new Set;
@@ -26125,8 +26135,8 @@ class NativeActivationHost {
         ...detail
       });
     };
-    await this.republishOncePerProcess();
     let reviewOutcome;
+    let reviewGuardKey;
     if (request.review) {
       if (request.specialist !== PR_REVIEWER_SPECIALIST) {
         return reject("review_params_unsupported", {
@@ -26153,6 +26163,14 @@ class NativeActivationHost {
           note: "review parameters need an issueRef or a pr to name the review family"
         });
       }
+      if (this.reviewFamilyInFlight.has(reviewFamily)) {
+        return reject("reviewer_family_busy", {
+          activationId: "pending",
+          note: `another dispatch for PR family '${reviewFamily}' is being admitted right now, so ` + "starting a second reviewer would duplicate the family. Wait for it to return."
+        });
+      }
+      this.reviewFamilyInFlight.add(reviewFamily);
+      reviewGuardKey = reviewFamily;
       const decision = await this.decideReviewFamily({
         request,
         review: {
@@ -26170,6 +26188,7 @@ class NativeActivationHost {
         return decision.resumed;
       reviewOutcome = decision.outcome;
     }
+    await this.republishOncePerProcess();
     const specialist = await this.loader.get(request.specialist).catch((error) => {
       if (error instanceof ClaudeBridgeRouteModelMismatchError) {
         return reject("claude_bridge_route_model_mismatch", {
@@ -26975,20 +26994,22 @@ class NativeActivationHost {
       };
     } catch (error) {
       throw error;
+    } finally {
+      if (reviewGuardKey)
+        this.reviewFamilyInFlight.delete(reviewGuardKey);
     }
   }
   async decideReviewFamily(args) {
     const { review, familyKey, emit, reject } = args;
     const matches = matchingFamilyActivations(this.registry.list(), familyKey, review.pr);
-    const resumable = matches.find((a) => FAMILY_RESUMABLE_STATES.has(a.state));
-    const busy = matches.find((a) => FAMILY_BUSY_STATES.has(a.state));
+    const newest = matches[0];
     const prFields = {
       ...review.pr ? { pr: review.pr } : {},
       ...review.head ? { head: review.head } : {}
     };
     const started = () => ({ mode: "started", familyKey, ...prFields });
     if (review.fresh === true) {
-      const replaced = resumable ?? busy;
+      const replaced = newest && (FAMILY_RESUMABLE_STATES.has(newest.state) || FAMILY_BUSY_STATES.has(newest.state)) ? newest : undefined;
       if (!replaced)
         return { outcome: started() };
       const outcome = {
@@ -27017,24 +27038,33 @@ class NativeActivationHost {
       });
       return { outcome };
     }
-    if (busy) {
+    if (newest && FAMILY_BUSY_STATES.has(newest.state)) {
       return reject("reviewer_family_busy", {
-        activationId: busy.activationId,
-        note: `pr-reviewer ${busy.activationId} already owns PR family '${familyKey}' in state ` + `'${busy.state}', so a second reviewer would duplicate the family. ` + (busy.state === "needs_reply" || busy.state === "escalated" ? "Answer its outstanding ask with specialist_reply, then dispatch the new head." : "Steer it with specialist_steer, wait for it to settle, or pass fresh:true to replace it.")
+        activationId: newest.activationId,
+        note: `pr-reviewer ${newest.activationId} already owns PR family '${familyKey}' in state ` + `'${newest.state}', so a second reviewer would duplicate the family. ` + (newest.state === "needs_reply" || newest.state === "escalated" ? "Answer its outstanding ask with specialist_reply, then dispatch the new head." : "Steer it with specialist_steer, wait for it to settle, or pass fresh:true to replace it.")
       });
     }
-    if (!resumable)
+    if (!newest || !FAMILY_RESUMABLE_STATES.has(newest.state))
       return { outcome: started() };
-    const record = this.registry.get(resumable.activationId);
+    const record = this.registry.get(newest.activationId);
     if (!record)
       return { outcome: started() };
     const previousHead = record.snapshot.reviewHead;
+    if (review.head && previousHead === review.head) {
+      return reject("review_head_unchanged", {
+        activationId: newest.activationId,
+        head: review.head,
+        note: `pr-reviewer ${newest.activationId} already holds head ${review.head} for PR family ` + `'${familyKey}', so nothing was dispatched. Pass fresh:true if that review is missing.`
+      });
+    }
     const pr = review.pr ?? record.snapshot.reviewPr;
+    const issue = await this.reviewIssueContext(args.request, record.snapshot);
     const delta = {
       familyKey,
       ...pr ? { pr } : {},
       ...review.head ? { head: review.head } : {},
-      ...previousHead ? { previousHead } : {}
+      ...previousHead ? { previousHead } : {},
+      ...issue ? { issue } : {}
     };
     const outcome = {
       mode: "resumed",
@@ -27043,7 +27073,7 @@ class NativeActivationHost {
       ...review.head ? { head: review.head } : {},
       ...previousHead ? { previousHead } : {},
       previousActivationId: record.snapshot.activationId,
-      previousState: resumable.state
+      previousState: newest.state
     };
     let handle;
     try {
@@ -27084,21 +27114,58 @@ class NativeActivationHost {
         previous_head: previousHead ?? null
       }
     });
+    if (issue?.ref && issue.pinnedRef && issue.ref !== issue.pinnedRef) {
+      await this.journalReviewNote({
+        issueRef: issue.ref,
+        kind: "note",
+        participantId: args.participantId,
+        activationId: record.snapshot.activationId,
+        summary: `PR family ${familyKey}${pr ? ` (${pr})` : ""} at head ${review.head ?? "unnamed"} ` + `was served by pr-reviewer ${record.snapshot.activationId}, which is bound to ` + `${issue.pinnedRef}${record.snapshot.issueRevision !== undefined ? ` (revision ${record.snapshot.issueRevision})` : ""}. ` + "This Issue was not bound to that activation: the reviewer was told to use it as " + "context only and to escalate any conflict between the two contracts."
+      });
+    }
     return { resumed: { ...handle, review: outcome }, outcome };
+  }
+  async reviewIssueContext(request, snapshot) {
+    const pinnedRef = snapshot.issueRef;
+    const pinnedRevision = snapshot.issueRevision;
+    const ref = (request.issueRef ?? "").trim();
+    const base = {
+      ...ref ? { ref } : {},
+      ...pinnedRef ? { pinnedRef } : {},
+      ...pinnedRevision !== undefined ? { pinnedRevision } : {}
+    };
+    if (!ref)
+      return Object.keys(base).length > 0 ? base : undefined;
+    try {
+      const view = await this.resolveWorkItems().then((boundary) => boundary.view(ref));
+      return view?.revision !== undefined ? { ...base, revision: view.revision } : base;
+    } catch {
+      return base;
+    }
+  }
+  async journalReviewNote(args) {
+    if (!args.issueRef.trim())
+      return;
+    try {
+      const boundary = await this.resolveWorkItems();
+      await boundary.journal(args.issueRef.trim(), args.kind, {
+        participantId: args.participantId,
+        activationId: args.activationId,
+        summary: args.summary.replace(/[\u0000-\u001f\u007f]+/g, " ")
+      });
+    } catch {}
   }
   async journalFreshReviewer(args) {
     const issueRef = (args.request.issueRef ?? "").trim();
     if (!issueRef)
       return;
-    try {
-      const boundary = await this.resolveWorkItems();
-      const summary = (`fresh pr-reviewer for PR family ${args.familyKey}: forced a new reviewer over ` + `${args.replaced.activationId} (state ${args.replaced.state}` + `${args.replaced.reviewHead ? `, head ${args.replaced.reviewHead}` : ""}); ` + `new activation ${args.activationId} reviews head ${args.head ?? "unnamed"}.`).replace(/[\u0000-\u001f\u007f]+/g, " ");
-      await boundary.journal(issueRef, "decision", {
-        participantId: args.participantId,
-        activationId: args.activationId,
-        summary
-      });
-    } catch {}
+    await this.journalReviewNote({
+      issueRef,
+      kind: "decision",
+      participantId: args.participantId,
+      activationId: args.activationId,
+      summary: `fresh pr-reviewer for PR family ${args.familyKey}: forced a new reviewer over ` + `${args.replaced.activationId} (state ${args.replaced.state}` + `${args.replaced.reviewHead ? `, head ${args.replaced.reviewHead}` : ""}); ` + `new activation ${args.activationId} reviews head ${args.head ?? "unnamed"}.`
+    });
   }
   async resolveWorkItems() {
     if (this.workItemsInjected)
@@ -28360,7 +28427,8 @@ var DISPATCH_REFUSAL_REASONS = [
   "invalid_pr_ref",
   "invalid_head_sha",
   "review_family_required",
-  "reviewer_family_busy"
+  "reviewer_family_busy",
+  "review_head_unchanged"
 ];
 var FIX_BY_REASON = {
   unknown_specialist: "Check specialist_list for the exact Specialist name and re-dispatch with a known name.",
@@ -28407,7 +28475,8 @@ var FIX_BY_REASON = {
   invalid_pr_ref: "The PR locator is not usable. Pass owner/repo#123 or the GitHub PR URL, e.g. xtrm-dev/specialists#602.",
   invalid_head_sha: "The head is not a commit SHA. Pass the PR head from `gh pr view --json headRefOid` (7-40 hex characters).",
   review_family_required: "A review dispatch needs a family. Pass issue_ref, or pr with owner/repo#123.",
-  reviewer_family_busy: "A pr-reviewer already owns this PR family in a live state. Answer its ask with specialist_reply, steer or stop it, or pass fresh:true to replace it with a new reviewer."
+  reviewer_family_busy: "A pr-reviewer already owns this PR family in a live state. Answer its ask with specialist_reply, steer or stop it, or pass fresh:true to replace it with a new reviewer.",
+  review_head_unchanged: "The family reviewer already holds this head, so nothing was dispatched and no turn was spent. If a review for this head is genuinely missing, pass fresh:true to force one."
 };
 function fixForRefusalReason(reason) {
   if (!reason)
@@ -28513,9 +28582,9 @@ var SPECIALIST_DISPATCH_PARAMS = {
   title: "Optional title for the Substrate Issue created from `contract` (default: `<specialist>: <first " + "PROBLEM line>`). An explicit title wins; blank counts as absent. Ignored when issue_ref (or its " + "bead_id alias) is given.",
   parent_ref: "Parent locator for the Substrate Issue created from `contract` — any locator the shared work " + "boundary resolves. ONLY with contract: refused alongside issue_ref/bead_id, and refused without " + "contract. The parent must exist and not be terminal (done/cancelled/archived; deferred is " + "accepted); the check runs BEFORE anything is created, and creation-with-parent is one atomic step.",
   kind: "Substrate kind for the Substrate Issue created from `contract` (never epic — refused " + "structurally). ONLY with contract: refused alongside issue_ref/bead_id, and refused without " + "contract. Absent means the default from the Specialist output_type (research/analysis give " + "research, everything else gives task).",
-  pr: "pr-reviewer only. PR identity, `owner/repo#123` or a GitHub PR URL. The reviewer family is " + "keyed by issue_ref when one is given, falling back to this repo+PR pair, so a second dispatch " + "for the same PR reaches the reviewer that already read it. Refused for other Specialists and " + "alongside an inline contract.",
-  head_sha: "pr-reviewer only. The commit SHA this dispatch reviews (7-40 hex). With a live family reviewer " + "it becomes the delta range (`previous head..head`) on the resume; absent means the reviewer " + "reads the current PR head itself.",
-  fresh: "pr-reviewer only. Force a NEW reviewer even when a live one owns the PR family instead of " + "resuming it. The forced replacement is journaled on the Issue (and emitted as a forensic " + "event) because re-seating a reviewer that already holds the findings is a decision.",
+  pr: "pr-reviewer only. PR identity, `owner/repo#123` or a GitHub PR URL. The reviewer family is " + "keyed by issue_ref when one is given, falling back to this repo+PR pair, so a second dispatch " + "for the same PR reaches the reviewer that already read it. Two PRs under one Issue are two " + "families, not one. Pass it on EVERY dispatch: an unparameterised pr-reviewer dispatch joins " + "no family, so a later parameterised one cannot find it. Refused for other Specialists and " + "alongside an inline contract.",
+  head_sha: "pr-reviewer only. The commit SHA this dispatch reviews (7-40 hex). With a live family reviewer " + "it becomes the delta range (`previous head..head`) on the resume; absent means the reviewer " + "reads the current PR head itself. Re-dispatching the head the reviewer already holds is " + "refused as review_head_unchanged rather than resumed on an empty diff.",
+  fresh: "pr-reviewer only. Force a NEW reviewer even when a live one owns the PR family instead of " + "resuming it. The forced replacement is journaled on the Issue (and emitted as a forensic " + "event) because re-seating a reviewer that already holds the findings is a decision. Also the " + "way to re-review a head that is already recorded, or to replace a reviewer stuck on an ask.",
   model_override: "Override the configured model for THIS activation only. An unavailable model is refused before " + "the session is created, never silently replaced.",
   thinking_override: `Override the definition thinking_level for THIS activation only (${THINKING_LEVELS.join("|")}). ` + "Absent means the definition level. An unknown value is refused before the session is created, " + "never silently replaced.",
   epic_context_depth: "Walk the Substrate Issue parent relation UP this many hops (1 = immediate parent, 2 = parent + " + "grandparent) and render each ancestor contract into the turn-1 '## Epic lineage' section. Must " + "be 1 or 2; anything else is refused. Omit when no lineage is requested. Honoured for an inline " + "contract ONLY when parent_ref is given (a parentless auto-created Issue has no lineage); still " + "dropped for parentless inline creates.",

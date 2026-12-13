@@ -299,6 +299,7 @@ export const DISPATCH_REASON_CODES: Readonly<Record<DispatchRefusalReason, Contr
   invalid_head_sha: 'bad_request',
   review_family_required: 'bad_request',
   reviewer_family_busy: 'invalid_state',
+  review_head_unchanged: 'invalid_state',
 };
 
 /**

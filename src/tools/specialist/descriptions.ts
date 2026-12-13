@@ -269,16 +269,20 @@ export const SPECIALIST_DISPATCH_PARAMS = {
   pr:
     'pr-reviewer only. PR identity, `owner/repo#123` or a GitHub PR URL. The reviewer family is ' +
     'keyed by issue_ref when one is given, falling back to this repo+PR pair, so a second dispatch ' +
-    'for the same PR reaches the reviewer that already read it. Refused for other Specialists and ' +
+    'for the same PR reaches the reviewer that already read it. Two PRs under one Issue are two ' +
+    'families, not one. Pass it on EVERY dispatch: an unparameterised pr-reviewer dispatch joins ' +
+    'no family, so a later parameterised one cannot find it. Refused for other Specialists and ' +
     'alongside an inline contract.',
   head_sha:
     'pr-reviewer only. The commit SHA this dispatch reviews (7-40 hex). With a live family reviewer ' +
     'it becomes the delta range (`previous head..head`) on the resume; absent means the reviewer ' +
-    'reads the current PR head itself.',
+    'reads the current PR head itself. Re-dispatching the head the reviewer already holds is ' +
+    'refused as review_head_unchanged rather than resumed on an empty diff.',
   fresh:
     'pr-reviewer only. Force a NEW reviewer even when a live one owns the PR family instead of ' +
     'resuming it. The forced replacement is journaled on the Issue (and emitted as a forensic ' +
-    'event) because re-seating a reviewer that already holds the findings is a decision.',
+    'event) because re-seating a reviewer that already holds the findings is a decision. Also the ' +
+    'way to re-review a head that is already recorded, or to replace a reviewer stuck on an ask.',
   model_override:
     'Override the configured model for THIS activation only. An unavailable model is refused before ' +
     'the session is created, never silently replaced.',

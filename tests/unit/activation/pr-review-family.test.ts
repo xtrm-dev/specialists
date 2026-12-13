@@ -130,6 +130,32 @@ describe('deltaReviewPrompt', () => {
     expect(prompt).toContain('Do not re-review unaffected files.');
   });
 
+  it('names the new Issue and keeps the pinned contract when the two differ (MEDIUM review finding)', () => {
+    const prompt = deltaReviewPrompt({
+      familyKey: 'pr:a/b#1',
+      pr: 'a/b#1',
+      head: 'b'.repeat(40),
+      previousHead: 'a'.repeat(40),
+      issue: { ref: 'ISSUE-2', revision: 4, pinnedRef: 'ISSUE-1', pinnedRevision: 2 },
+    });
+    expect(prompt).toContain('This dispatch names Issue ISSUE-2, but your pinned contract is ISSUE-1.');
+    expect(prompt).toContain('Your contract stays ISSUE-1');
+    expect(prompt).toContain('escalate any conflict');
+    expect(prompt).toContain('ISSUE-2 is now at revision 4 (you were dispatched on revision');
+    expect(prompt).toContain('2). Re-read the contract at its new revision');
+  });
+
+  it('says nothing about the contract when the Issue and revision are unchanged', () => {
+    const prompt = deltaReviewPrompt({
+      familyKey: 'issue:X',
+      head: 'b'.repeat(40),
+      previousHead: 'a'.repeat(40),
+      issue: { ref: 'X', revision: 3, pinnedRef: 'X', pinnedRevision: 3 },
+    });
+    expect(prompt).not.toContain('pinned contract is');
+    expect(prompt).not.toContain('Re-read the contract at its new revision');
+  });
+
   it('tells the reviewer to read the head when the dispatch named none', () => {
     const prompt = deltaReviewPrompt({ familyKey: 'issue:X' });
     expect(prompt).toContain('not named in this dispatch');
@@ -193,6 +219,27 @@ describe('matchingFamilyActivations', () => {
 
     const rows = matchingFamilyActivations([other, exact, samePr, wrongRole], 'issue:X', 'a/b#1');
     expect(rows.map(r => r.activationId)).toEqual(['act:20', 'act:10']);
+  });
+
+  it('does not match an exact key that holds a DIFFERENT PR (HIGH review finding)', () => {
+    const otherPr = snapshot({ startedAt: 10, reviewFamilyKey: 'issue:X', reviewPr: 'a/b#2' });
+    const samePr = snapshot({ startedAt: 20, reviewFamilyKey: 'issue:X', reviewPr: 'a/b#1' });
+    const rows = matchingFamilyActivations([samePr, otherPr], 'issue:X', 'a/b#1');
+    expect(rows.map(r => r.activationId)).toEqual(['act:20']);
+  });
+
+  it('matches an exact key with no recorded PR, and a row with no PR key at all', () => {
+    const unrecorded = snapshot({ startedAt: 10, reviewFamilyKey: 'issue:X' });
+    expect(matchingFamilyActivations([unrecorded], 'issue:X', 'a/b#1').map(r => r.activationId))
+      .toEqual(['act:10']);
+  });
+
+  it('breaks a same-millisecond tie by registry order (the later row is newer)', () => {
+    const older = snapshot({ startedAt: 10, reviewFamilyKey: 'issue:X', reviewPr: 'a/b#1' });
+    const newer = snapshot({ startedAt: 10, reviewFamilyKey: 'issue:X', reviewPr: 'a/b#1' });
+    (newer as { activationId: string }).activationId = 'act:newer';
+    expect(matchingFamilyActivations([older, newer], 'issue:X', 'a/b#1').map(r => r.activationId))
+      .toEqual(['act:newer', 'act:10']);
   });
 
   it('does not fall back to the PR pair when none was named', () => {

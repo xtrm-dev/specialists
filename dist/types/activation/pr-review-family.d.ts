@@ -109,11 +109,21 @@ export declare function validateReviewParams(args: {
  * The reviewer keeps its context and its findings; this prompt names only what changed. It is a
  * delta review instruction, never a re-dispatch: the child must not re-read unaffected files.
  */
+export interface ReviewIssueContext {
+    /** The Issue this dispatch names, when it names one. */
+    ref?: string;
+    /** That Issue's CURRENT revision, when it could be read. */
+    revision?: number;
+    /** The Issue the reviewer's own contract was pinned to at dispatch. */
+    pinnedRef?: string;
+    pinnedRevision?: number;
+}
 export declare function deltaReviewPrompt(args: {
     familyKey: string;
     pr?: string;
     head?: string;
     previousHead?: string;
+    issue?: ReviewIssueContext;
 }): string;
 /** The tool payload for a dispatch served by the family logic (snake_case, one shape). */
 export declare function reviewOutcomePayload(outcome: ReviewDispatchOutcome): Record<string, unknown>;

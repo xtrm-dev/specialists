@@ -35,6 +35,7 @@ import type { PiAgentSessionLike, PiAgentSessionEvent, PiSdk } from '../../../sr
 
 const HEAD_A = 'a'.repeat(40);
 const HEAD_B = 'b'.repeat(40);
+const HEAD_C = 'c'.repeat(40);
 const PR = 'xtrm-dev/specialists#602';
 
 interface FakeSession extends PiAgentSessionLike {
@@ -223,6 +224,46 @@ describe('PR-review family — one reviewer per family', () => {
     expect(host.inspect(first.activationId)?.state).toBe('settled');
   });
 
+  it('starts a new reviewer for a DIFFERENT PR under the same Issue (HIGH review finding)', async () => {
+    const session = fakeSession();
+    const { host } = newHost(session);
+
+    const first = await dispatch(host, { review: { pr: PR, head: HEAD_A } });
+    await first.result;
+
+    // Same Issue ref, another PR: the family key matches, the PR does not. Resuming would send
+    // `git diff A..B` across two different PRs.
+    const other = await dispatch(host, { review: { pr: 'xtrm-dev/specialists#603', head: HEAD_B } });
+
+    expect(other.activationId).not.toBe(first.activationId);
+    expect(other.review?.mode).toBe('started');
+    expect(other.review?.pr).toBe('xtrm-dev/specialists#603');
+    expect(host.inspect(other.activationId)?.reviewPr).toBe('xtrm-dev/specialists#603');
+    expect(host.inspect(first.activationId)?.reviewPr).toBe(PR);
+    expect(host.inspect(first.activationId)?.reviewHead).toBe(HEAD_A);
+    await other.result;
+  });
+
+  it('never resumes a reviewer on the HEAD it already holds', async () => {
+    const session = fakeSession();
+    const { host } = newHost(session);
+
+    const first = await dispatch(host, { review: { pr: PR, head: HEAD_A } });
+    await first.result;
+    const promptsBefore = session.prompts.length;
+
+    const error = await dispatch(host, { review: { pr: PR, head: HEAD_A } }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(DispatchRejectedError);
+    expect((error as DispatchRejectedError).reason).toBe('review_head_unchanged');
+    expect(String((error as DispatchRejectedError).detail.note)).toContain(HEAD_A);
+    // No turn spent on `git diff A..A`.
+    expect(session.prompts.length).toBe(promptsBefore);
+    expect(host.list()).toHaveLength(1);
+  });
+
   it('fresh starts a new activation and journals the replacement as a decision', async () => {
     const session = fakeSession();
     const journaled: JournalCall[] = [];
@@ -272,6 +313,27 @@ describe('PR-review family — one reviewer per family', () => {
     await next.result;
   });
 
+  it('lets a FAILED newest reviewer start a new one instead of resuming an older settled one', async () => {
+    const session = fakeSession();
+    const { host } = newHost(session);
+
+    const settled = await dispatch(host, { review: { pr: PR, head: HEAD_A } });
+    await settled.result;
+
+    // fresh over the settled reviewer, and this one dies: the family's newest row is failed.
+    session.failNext = true;
+    const failedFresh = await dispatch(host, { review: { pr: PR, head: HEAD_B, fresh: true } });
+    expect((await failedFresh.result).status).toBe('failed');
+    session.failNext = false;
+
+    const next = await dispatch(host, { review: { pr: PR, head: HEAD_C } });
+    // Neither the failed reviewer nor the superseded settled one is resumed.
+    expect(next.activationId).not.toBe(failedFresh.activationId);
+    expect(next.activationId).not.toBe(settled.activationId);
+    expect(next.review?.mode).toBe('started');
+    await next.result;
+  });
+
   it('never resumes a terminal (stopped) activation; a new reviewer starts', async () => {
     const session = fakeSession();
     const { host } = newHost(session);
@@ -285,6 +347,57 @@ describe('PR-review family — one reviewer per family', () => {
     expect(next.activationId).not.toBe(first.activationId);
     expect(next.review?.mode).toBe('started');
     await next.result;
+  });
+
+  it('lets the newest reviewer speak after fresh superseded a running one (MEDIUM review finding)', async () => {
+    const oldSession = fakeSession();
+    const newSession = fakeSession();
+    oldSession.holdOpen = true;
+    const sessions = [oldSession, newSession];
+    let created = 0;
+    const workItems = testWorkItems({ description: REVIEW_CONTRACT });
+    const host = new NativeActivationHost({
+      loader: loaderFor(prReviewerSpec()),
+      workItems,
+      loadSdk: async () => makeSdk(sessions[Math.min(created++, sessions.length - 1)]!),
+      cwd: tempDir('review-family-ws-'),
+      identityEnvRun: () => ({ status: 0, stdout: JSON.stringify({ env: {} }) }),
+    });
+
+    const first = await dispatch(host, { review: { pr: PR, head: HEAD_A } });
+    expect(['starting', 'running']).toContain(host.inspect(first.activationId)?.state);
+
+    // fresh replaces the running reviewer with a NEW one; the old one keeps running.
+    const replacement = await dispatch(host, { review: { pr: PR, head: HEAD_B, fresh: true } });
+    await replacement.result;
+    expect(replacement.activationId).not.toBe(first.activationId);
+    expect(host.inspect(first.activationId)?.state).toBe('running');
+    expect(host.inspect(replacement.activationId)?.state).toBe('settled');
+
+    // The next head resumes the newest reviewer. The superseded running one must not refuse it.
+    const next = await dispatch(host, { review: { pr: PR, head: HEAD_C } });
+    expect(next.activationId).toBe(replacement.activationId);
+    expect(next.review?.mode).toBe('resumed');
+    expect(next.review?.previousHead).toBe(HEAD_B);
+    await next.result;
+  });
+
+  it('admits exactly one of two concurrent first dispatches for one family', async () => {
+    const session = fakeSession();
+    const { host } = newHost(session);
+
+    const [a, b] = await Promise.allSettled([
+      dispatch(host, { review: { pr: PR, head: HEAD_A } }),
+      dispatch(host, { review: { pr: PR, head: HEAD_B } }),
+    ]);
+
+    const fulfilled = [a, b].filter((r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof dispatch>>> => r.status === 'fulfilled');
+    const rejected = [a, b].filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0]!.reason as DispatchRejectedError).reason).toBe('reviewer_family_busy');
+    expect(host.list()).toHaveLength(1);
+    await fulfilled[0]!.value.result;
   });
 
   it('refuses a second dispatch while the family reviewer is running', async () => {
@@ -326,6 +439,52 @@ describe('PR-review family — one reviewer per family', () => {
     expect(otherIssue.review?.mode).toBe('resumed');
     expect(otherIssue.review?.familyKey).toBe('issue:ISSUE-2');
     await otherIssue.result;
+  });
+
+  it('tells the resumed reviewer which Issue the cross-Issue dispatch named, and records it', async () => {
+    const session = fakeSession();
+    const journaled: JournalCall[] = [];
+    const { host } = newHost(session, { journaled });
+
+    const first = await dispatch(host, { review: { pr: PR, head: HEAD_A } });
+    await first.result;
+
+    const otherIssue = await host.start({
+      specialist: 'pr-reviewer',
+      issueRef: 'ISSUE-2',
+      review: { pr: PR, head: HEAD_B },
+    });
+    expect(otherIssue.activationId).toBe(first.activationId);
+
+    // The reviewer's pinned contract is ISSUE-1; the prompt says so instead of implying a re-pin.
+    const delta = session.prompts.at(-1) ?? '';
+    expect(delta).toContain('This dispatch names Issue ISSUE-2, but your pinned contract is ISSUE-1.');
+    expect(delta).toContain('Your contract stays ISSUE-1');
+
+    // And ISSUE-2 gets a durable note: its provenance is not a blank.
+    const notes = journaled.filter(entry => entry.kind === 'note' && entry.ref === 'ISSUE-2');
+    expect(notes).toHaveLength(1);
+    expect(String(notes[0].opts?.summary)).toContain(first.activationId);
+    expect(String(notes[0].opts?.summary)).toContain('bound to ISSUE-1');
+    await otherIssue.result;
+  });
+
+  it('tells the resumed reviewer when its own Issue moved to a newer revision', async () => {
+    const session = fakeSession();
+    const { host, workItems } = newHost(session);
+
+    const first = await dispatch(host, { review: { pr: PR, head: HEAD_A } });
+    await first.result;
+
+    // The Issue is re-attested while the reviewer waits: revision 2, same contract semantics.
+    const original = workItems.view.bind(workItems);
+    workItems.view = (ref: string) => ({ ...original(ref), revision: 2 });
+
+    const next = await dispatch(host, { review: { pr: PR, head: HEAD_B } });
+    const delta = session.prompts.at(-1) ?? '';
+    expect(delta).toContain('ISSUE-1 is now at revision 2 (you were dispatched on revision');
+    expect(delta).toContain('Re-read the contract at its new revision');
+    await next.result;
   });
 
   it('keeps an ordinary dispatch free of family behaviour', async () => {

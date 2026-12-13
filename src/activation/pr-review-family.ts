@@ -206,11 +206,22 @@ export function validateReviewParams(args: {
  * The reviewer keeps its context and its findings; this prompt names only what changed. It is a
  * delta review instruction, never a re-dispatch: the child must not re-read unaffected files.
  */
+export interface ReviewIssueContext {
+  /** The Issue this dispatch names, when it names one. */
+  ref?: string;
+  /** That Issue's CURRENT revision, when it could be read. */
+  revision?: number;
+  /** The Issue the reviewer's own contract was pinned to at dispatch. */
+  pinnedRef?: string;
+  pinnedRevision?: number;
+}
+
 export function deltaReviewPrompt(args: {
   familyKey: string;
   pr?: string;
   head?: string;
   previousHead?: string;
+  issue?: ReviewIssueContext;
 }): string {
   const lines = [
     'PR-review family resume (delta review, SPECIALISTS-4545).',
@@ -232,6 +243,27 @@ export function deltaReviewPrompt(args: {
     '(CI rollup, OCR preflight with --from <previous> --to <new>, head pin), post ONE formal review',
     'at the new head, and escalate the verdict as usual. Do not re-review unaffected files.',
   ];
+  const issue = args.issue;
+  if (issue?.ref && issue.pinnedRef && issue.ref !== issue.pinnedRef) {
+    // A cross-Issue family: the host resumed THIS reviewer because the PR is the same, but the
+    // contract it is bound to is still its own. Say so instead of implying a re-pin that did not
+    // happen (pr-review 2026-12-13, MEDIUM).
+    lines.push(
+      '',
+      `This dispatch names Issue ${issue.ref}, but your pinned contract is ${issue.pinnedRef}.`,
+      `Your contract stays ${issue.pinnedRef}: use ${issue.ref} only as context for this head, and`,
+      'escalate any conflict between the two to your dispatcher instead of assuming it.',
+    );
+  }
+  if (issue?.ref && issue.revision !== undefined && issue.pinnedRevision !== undefined
+    && issue.revision !== issue.pinnedRevision) {
+    lines.push(
+      '',
+      `${issue.ref} is now at revision ${issue.revision} (you were dispatched on revision`,
+      `${issue.pinnedRevision}). Re-read the contract at its new revision; if its scope or scrutiny`,
+      'changed, escalate that before the review.',
+    );
+  }
   return lines.join('\n');
 }
 
@@ -261,7 +293,18 @@ export function matchingFamilyActivations(
   pr?: string,
 ): ActivationSnapshot[] {
   const rows = activations.filter(a => a.specialist === PR_REVIEWER_SPECIALIST);
-  const exact = rows.filter(a => a.reviewFamilyKey === familyKey);
+  // The exact family key is the Issue ref (`issue:<ref>`), which names the WORK, not the PR: a
+  // second PR under the same Issue must not reach a reviewer holding another one (HIGH review
+  // finding, 2026-12-13). A row that recorded no PR yet is not excluded — it may be the very
+  // reviewer this dispatch is about to give its first head.
+  const samePr = (a: ActivationSnapshot): boolean => !pr || !a.reviewPr || a.reviewPr === pr;
+  const exact = rows.filter(a => a.reviewFamilyKey === familyKey && samePr(a));
   const byPr = pr ? rows.filter(a => a.reviewFamilyKey !== familyKey && a.reviewPr === pr) : [];
-  return [...exact, ...byPr].sort((a, b) => b.startedAt - a.startedAt);
+  // Newest first, with LIST ORDER as the tie-break: two dispatches in the same millisecond share
+  // `startedAt`, and without the tie-break a superseded running reviewer could sort above the
+  // replacement that already took its head. The registry lists oldest first.
+  return [...exact, ...byPr]
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => (b.row.startedAt - a.row.startedAt) || (b.index - a.index))
+    .map((entry) => entry.row);
 }
