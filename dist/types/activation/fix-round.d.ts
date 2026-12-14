@@ -14,12 +14,17 @@
  * request outside those limits is refused with a reason before anything is written, so a
  * prompt that drifts cannot widen what the reviewer can reach.
  *
- * Rounds are counted from durable state, never from process memory, and from state the CALLER
- * cannot vary: the Journal's finding entries on the named Issue, and a host-side record keyed on
- * the canonical PR itself (owner/repo lower-cased, number as an integer). A replaced reviewer, a
- * reviewer that names its own task Issue, or a PR spelled with another case or leading zeros all
- * read the same count (review F-A). Calls for one PR are serialised, because the check, the
- * append and the dispatch are one decision (review F-B).
+ * Rounds are counted on ONE record that every host shares and the caller cannot vary: the Journal
+ * of the PR's own Issue. That Issue is not taken from the caller. The host derives it from the PR
+ * (the `issue=` of the PR's xtrm marker, else the review family key) and this module refuses any
+ * `issue_ref` that is not that Issue, so a replaced reviewer, a reviewer dispatched by another
+ * coordinator in another worktree, or a PR spelled another way (case, leading zeros, `.git`) all
+ * read the same count (review rounds 2 and 4). A per-host file was tried and removed: it lived under
+ * one host's cwd, so another host saw an empty record.
+ *
+ * Calls for one PR run one at a time in this process, because the check, the append and the
+ * dispatch are one decision. Across processes the shared Journal arbitrates: after its append a
+ * call re-reads the Journal and withdraws itself when an earlier entry changes the decision.
  */
 import type { PiSdk } from './pi-sdk.js';
 import type { ParticipantId } from './types.js';
@@ -64,6 +69,11 @@ export type FixRoundValidation = {
 /** A repo-relative path: no root, no parent segment, no backslash, no whitespace or control char. */
 /** `owner/repo#N` in one spelling: lower-case owner and repo, the number without leading zeros. */
 export declare function canonicalPr(pr: string): string | undefined;
+/**
+ * The Issue a PR body names in its xtrm marker, `<!-- xtrm issue=<ref> holder=... run=... -->`.
+ * Undefined when the body carries no marker or the marker names no Issue.
+ */
+export declare function parsePrMarkerIssue(body: string): string | undefined;
 export declare function isRepoRelativePath(path: string): boolean;
 /**
  * Validate a raw tool call into a request the rest of the module may trust.
@@ -74,6 +84,8 @@ export declare function isRepoRelativePath(path: string): boolean;
  */
 export declare function validateFixRoundArgs(raw: unknown): FixRoundValidation;
 export interface RecordedRound {
+    /** Journal sequence of the entry that opened the round, when the entry list carried one. */
+    sequence?: number;
     round: number;
     route: string;
     head: string;
@@ -89,10 +101,12 @@ export interface RecordedRound {
  */
 export declare function parseFixRounds(entries: ReadonlyArray<{
     summary: string;
+    sequence?: number;
 }>, pr: string): RecordedRound[];
 /** Rounds recorded for a PR. A withdrawn round does not count; a reroute does. */
 export declare function countFixRounds(entries: ReadonlyArray<{
     summary: string;
+    sequence?: number;
 }>, pr: string): number;
 /** The one finding entry of a round: verbatim findings, the review, the head. */
 export declare function renderFindingEntry(input: {
@@ -133,10 +147,13 @@ export interface FixRoundToolContext {
     self: ParticipantId;
     activationId: string;
     /**
-     * Host-side record of the PR's rounds, keyed on the canonical PR and independent of the Issue the
-     * caller names. Optional so a context without one counts from the Journal alone.
+     * The Issue the PR belongs to, derived by the host from the PR itself (the `issue=` of its xtrm
+     * marker, else the review family key). Never taken from the caller. Resolves to undefined when
+     * the PR names none, which refuses the round.
      */
-    rounds?: FixRoundStore;
+    resolvePrIssue(pr: string): Promise<string | undefined>;
+    /** Whether two Issue refs name one Issue (a ref, an id and an alias all count). */
+    sameIssue(left: string, right: string): Promise<boolean>;
     /** Existing finding entries of the Issue, oldest first. */
     listFindings(issueRef: string): Promise<Array<{
         sequence: number;
@@ -174,13 +191,6 @@ export interface FixRoundOutcome {
     text: string;
     details: Record<string, unknown>;
 }
-/** Durable per-PR round record. The key is the canonical PR, never anything the caller chooses. */
-export interface FixRoundStore {
-    load(pr: string): Promise<RecordedRound[]>;
-    save(pr: string, rounds: readonly RecordedRound[]): Promise<void>;
-}
-/** File-backed store under `<dir>/<owner>__<repo>__<number>.json`; writes are atomic (temp + rename). */
-export declare function createFileRoundStore(dir: string): FixRoundStore;
 /** Run one fix-round request. The tool wrapper and the tests both call this. */
 export declare function runFixRound(ctx: FixRoundToolContext, raw: unknown): Promise<FixRoundOutcome>;
 /** Build the one dispatch tool a fix-round reviewer holds. */

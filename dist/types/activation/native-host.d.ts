@@ -443,6 +443,8 @@ export interface NativeActivationHostDeps {
     cwd?: string;
     /** The isolated worktree a writer runs in. Defaults to `provisionWriterWorkspace` (git). */
     provisionWriterWorkspace?: (cwd: string, issueRef: string, role: string) => ProvisionedWorkspace;
+    /** The body of a PR (`owner/repo#N`), to read its xtrm marker. Defaults to `gh pr view`; tests inject one. */
+    prBody?: (pr: string) => Promise<string>;
     /** Fix-round wake polling: how often, and how many times, to check that the reviewer is idle. Tests shorten it. */
     fixRoundWake?: {
         intervalMs: number;
@@ -580,6 +582,7 @@ export declare class NativeActivationHost {
     private readonly identityEnvRun?;
     private readonly cwd;
     private readonly provisionWriterWorkspace;
+    private readonly prBody;
     private readonly fixRoundWake;
     private readonly provisionFixRoundWorkspace;
     private readonly backgroundTaskAlive;

@@ -26233,7 +26233,6 @@ var init_runtime_ignore = __esm(() => {
     ".specialists/db/*.db-shm",
     ".specialists/leases/",
     ".specialists/interactions/",
-    ".specialists/fix-rounds/",
     ".specialists/logs/",
     ".specialists/trace.jsonl",
     ".specialists/version-check.json",
@@ -96905,8 +96904,6 @@ var ASK_TOOL = "ask_coordinator", ESCALATE_TOOL = "escalate_to_coordinator", too
 });
 
 // src/activation/fix-round.ts
-import { mkdirSync as mkdirSync26, readFileSync as readFileSync51, renameSync as renameSync9, writeFileSync as writeFileSync27 } from "fs";
-import { join as join63 } from "path";
 function canonicalPr(pr) {
   const match = pr.trim().match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)#(\d+)$/);
   if (!match)
@@ -96914,7 +96911,17 @@ function canonicalPr(pr) {
   const number = Number(match[3]);
   if (!Number.isSafeInteger(number) || number < 1)
     return;
-  return `${match[1].toLowerCase()}/${match[2].toLowerCase()}#${number}`;
+  const owner = match[1].toLowerCase();
+  const repo = match[2].toLowerCase().replace(/\.git$/, "");
+  for (const name of [owner, repo]) {
+    if (name === "" || name.endsWith("."))
+      return;
+  }
+  return `${owner}/${repo}#${number}`;
+}
+function parsePrMarkerIssue(body) {
+  const match = body.match(/<!--\s*xtrm\b[^>]*?\bissue=([A-Za-z0-9][A-Za-z0-9._:-]*)/);
+  return match?.[1];
 }
 function isRepoRelativePath(path) {
   if (path.length === 0 || path.length > 300)
@@ -97024,7 +97031,7 @@ function validateFixRoundArgs(raw) {
 }
 function parseFixRounds(entries, pr) {
   const rounds = [];
-  for (const { summary } of entries) {
+  for (const { summary, sequence } of entries) {
     const lines = summary.split(`
 `);
     const first = lines[0] ?? "";
@@ -97032,7 +97039,7 @@ function parseFixRounds(entries, pr) {
     if (started) {
       if (canonicalPr(started[2] ?? "") === pr) {
         const head = lines.find((line) => line.startsWith("head: "))?.slice(6).trim() ?? "";
-        rounds.push({ round: Number(started[1]), route: started[3] ?? "", head });
+        rounds.push({ round: Number(started[1]), route: started[3] ?? "", head, ...sequence !== undefined ? { sequence } : {} });
       }
       continue;
     }
@@ -97100,39 +97107,6 @@ function buildFixRoundContract(input) {
   ].join(`
 `);
 }
-function createFileRoundStore(dir) {
-  const fileFor = (pr) => join63(dir, `${pr.replace("#", "__").replace("/", "__")}.json`);
-  return {
-    async load(pr) {
-      let raw;
-      try {
-        raw = readFileSync51(fileFor(pr), "utf-8");
-      } catch (error) {
-        if (error.code === "ENOENT")
-          return [];
-        throw error;
-      }
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed.rounds))
-        throw new Error(`round record for ${pr} is malformed`);
-      return parsed.rounds.map((entry) => {
-        const row = entry;
-        if (typeof row.round !== "number" || typeof row.route !== "string" || typeof row.head !== "string") {
-          throw new Error(`round record for ${pr} is malformed`);
-        }
-        return { round: row.round, route: row.route, head: row.head };
-      });
-    },
-    async save(pr, rounds) {
-      mkdirSync26(dir, { recursive: true });
-      const file = fileFor(pr);
-      const temp = `${file}.${process.pid}.tmp`;
-      writeFileSync27(temp, JSON.stringify({ pr, rounds }, null, 2) + `
-`);
-      renameSync9(temp, file);
-    }
-  };
-}
 async function withPrLock(pr, work) {
   const previous = prLocks.get(pr) ?? Promise.resolve();
   const run = previous.then(work, work);
@@ -97168,40 +97142,56 @@ async function runFixRound(ctx, raw) {
     details: { refused: "fix_round_limit", rounds: decided.escalation.rounds }
   };
 }
-async function runFixRoundLocked(ctx, args) {
-  const maxRounds = Math.min(ctx.maxRounds, FIX_ROUND_HARD_MAX);
-  let recorded;
-  try {
-    const fromJournal = parseFixRounds(await ctx.listFindings(args.issue_ref), args.pr);
-    const fromStore = ctx.rounds ? await ctx.rounds.load(args.pr) : [];
-    recorded = fromStore.length > fromJournal.length ? fromStore : fromJournal;
-  } catch (error) {
-    const note = error instanceof Error ? error.message : String(error);
-    ctx.emit?.("fix_round_refused", { reason: "fix_round_count_unavailable" });
-    return {
-      ok: false,
-      text: `Refused (fix_round_count_unavailable): the Issue's finding entries could not be read, so the round count is unknown: ${note}. ` + "Escalate this blocker to the coordinator.",
-      details: { refused: "fix_round_count_unavailable" }
-    };
-  }
+function judgeRound(recorded, args, maxRounds) {
   const latest = recorded.at(-1);
   const sameHead = latest !== undefined && sameCommit(latest.head, args.head_sha);
-  if (sameHead && !(latest.route === "author" && args.route === "executor")) {
-    ctx.emit?.("fix_round_refused", { reason: "fix_round_head_already_routed" });
-    return {
-      ok: false,
-      text: `Refused (fix_round_head_already_routed): round ${latest.round} already routed head ${args.head_sha} to ${latest.route}. ` + "Wait for a new head and delta-review it; a head is routed once.",
-      details: { refused: "fix_round_head_already_routed", round: latest.round }
-    };
+  if (latest && sameHead && !(latest.route === "author" && args.route === "executor")) {
+    return { kind: "head_already_routed", round: latest.round, route: latest.route };
+  }
+  if (recorded.length >= maxRounds)
+    return { kind: "limit", rounds: recorded.length };
+  return null;
+}
+async function runFixRoundLocked(ctx, args) {
+  const maxRounds = Math.min(ctx.maxRounds, FIX_ROUND_HARD_MAX);
+  const refuseRound = (reason, text, extra = {}) => {
+    ctx.emit?.("fix_round_refused", { reason });
+    return { ok: false, text: `Refused (${reason}): ${text}`, details: { refused: reason, ...extra } };
+  };
+  let prIssue;
+  let named = false;
+  try {
+    prIssue = await ctx.resolvePrIssue(args.pr);
+    named = prIssue !== undefined && await ctx.sameIssue(prIssue, args.issue_ref);
+  } catch (error) {
+    const note = error instanceof Error ? error.message : String(error);
+    return refuseRound("fix_round_issue_unresolved", `the Issue of ${args.pr} could not be determined (its xtrm marker or the Issue ${args.issue_ref}): ${note}. ` + "Without it the round count cannot be bound to one Journal. Escalate this blocker to the coordinator.");
+  }
+  if (prIssue === undefined) {
+    return refuseRound("fix_round_issue_unresolved", `${args.pr} names no Issue (no \`issue=\` in its xtrm marker, and no review family), so its rounds cannot be counted on one Journal. ` + "Escalate this blocker to the coordinator.");
+  }
+  if (!named) {
+    return refuseRound("fix_round_issue_mismatch", `issue_ref ${args.issue_ref} is not the Issue of ${args.pr}, which is ${prIssue}. The round count and the finding entries live on that ` + `Issue's Journal, which every host shares. Call again with issue_ref: ${prIssue}.`, { prIssue });
+  }
+  let recorded;
+  try {
+    recorded = parseFixRounds(await ctx.listFindings(prIssue), args.pr);
+  } catch (error) {
+    const note = error instanceof Error ? error.message : String(error);
+    return refuseRound("fix_round_count_unavailable", `the finding entries on the Journal of ${prIssue} (the Issue of ${args.pr}) could not be read, so the round count is unknown: ${note}. ` + "Escalate this blocker to the coordinator.");
+  }
+  const verdict = judgeRound(recorded, args, maxRounds);
+  if (verdict?.kind === "head_already_routed") {
+    return refuseRound("fix_round_head_already_routed", `round ${verdict.round} already routed head ${args.head_sha} to ${verdict.route}. Wait for a new head and delta-review it; a head is routed once.`, { round: verdict.round });
   }
   const prior = recorded.length;
-  if (prior >= maxRounds) {
+  if (verdict?.kind === "limit") {
     ctx.emit?.("fix_round_limit", { pr: args.pr, rounds: prior });
     return {
       escalation: {
         rounds: prior,
         maxRounds,
-        body: `Fix round limit reached for ${args.pr} (Issue ${args.issue_ref}): ${prior} automatic round(s) already ran and the head ` + `${args.head_sha} is still PARTIAL (review ${args.review_url}). A third automatic round is not allowed. ` + "Decide who fixes the remaining findings, or whether the PR is re-scoped."
+        body: `Fix round limit reached for ${args.pr} (Issue ${prIssue}): ${prior} automatic round(s) already ran and the head ` + `${args.head_sha} is still PARTIAL (review ${args.review_url}). A third automatic round is not allowed. ` + "Decide who fixes the remaining findings, or whether the PR is re-scoped."
       }
     };
   }
@@ -97227,7 +97217,7 @@ async function runFixRoundLocked(ctx, args) {
   }
   let sequence;
   try {
-    ({ sequence } = await ctx.appendFinding(args.issue_ref, entry));
+    ({ sequence } = await ctx.appendFinding(prIssue, entry));
   } catch (error) {
     const note = error instanceof Error ? error.message : String(error);
     ctx.emit?.("fix_round_refused", { reason: "fix_round_entry_unavailable" });
@@ -97238,27 +97228,24 @@ async function runFixRoundLocked(ctx, args) {
     };
   }
   ctx.emit?.("fix_round_recorded", { pr: args.pr, round, route: args.route, finding_seq: sequence });
-  const counted = [...recorded, { round, route: args.route, head: args.head_sha }];
-  if (ctx.rounds) {
-    try {
-      await ctx.rounds.save(args.pr, counted);
-    } catch (error) {
-      const note = error instanceof Error ? error.message : String(error);
-      await withdraw(ctx, args, round, counted, `round record unavailable: ${note}`);
-      ctx.emit?.("fix_round_refused", { reason: "fix_round_count_unavailable" });
-      return {
-        ok: false,
-        text: `Refused (fix_round_count_unavailable): the round could not be recorded for ${args.pr}, so nothing was dispatched: ${note}. Escalate this blocker to the coordinator.`,
-        details: { refused: "fix_round_count_unavailable" }
-      };
+  try {
+    const predecessors = parseFixRounds(await ctx.listFindings(prIssue), args.pr).filter((entry) => entry.sequence !== undefined && entry.sequence < sequence);
+    const lost = judgeRound(predecessors, args, maxRounds);
+    if (lost) {
+      await withdraw(ctx, args, prIssue, round, `raced: ${lost.kind === "limit" ? `${lost.rounds} earlier rounds already spent the cap` : `round ${lost.round} already routed this head`}`);
+      return refuseRound("fix_round_raced", `another call for ${args.pr} recorded a round first (${lost.kind === "limit" ? "the cap is spent" : "this head is routed"}), so this round is withdrawn and nothing was dispatched.`, { withdrawnRound: round });
     }
+  } catch (error) {
+    const note = error instanceof Error ? error.message : String(error);
+    await withdraw(ctx, args, prIssue, round, `re-read failed: ${note}`);
+    return refuseRound("fix_round_count_unavailable", `the finding entries on the Journal of ${prIssue} could not be re-read after the append, so the round cannot be confirmed: ${note}. Nothing was dispatched. Escalate this blocker to the coordinator.`);
   }
   if (args.route === "author") {
     return {
       ok: true,
       text: [
-        `Round ${round}/${maxRounds} recorded: finding entry seq ${sequence} on ${args.issue_ref}.`,
-        `Resume the PR author (holder ${args.author_holder}) with a pointer, not a retelling: ` + `"${args.pr} head ${args.head_sha} is PARTIAL. Findings: Issue ${args.issue_ref} journal entry seq ${sequence} ` + `(sb journal show ${args.issue_ref} --kind finding). Review: ${args.review_url}. Fix on ${args.branch} and push. Then hand me the new head yourself: ` + `specialist_dispatch(specialist: pr-reviewer, issue_ref: ${args.issue_ref}, pr: ${args.pr}, head_sha: <new head>), which resumes me for the delta review."`,
+        `Round ${round}/${maxRounds} recorded: finding entry seq ${sequence} on ${prIssue}.`,
+        `Resume the PR author (holder ${args.author_holder}) with a pointer, not a retelling: ` + `"${args.pr} head ${args.head_sha} is PARTIAL. Findings: Issue ${prIssue} journal entry seq ${sequence} ` + `(sb journal show ${prIssue} --kind finding). Review: ${args.review_url}. Fix on ${args.branch} and push. Then hand me the new head yourself: ` + `specialist_dispatch(specialist: pr-reviewer, issue_ref: ${prIssue}, pr: ${args.pr}, head_sha: <new head>), which resumes me for the delta review."`,
         'If the author session is not alive, call this tool again for the same head with route "executor": that is a second round and counts toward the cap of 2.',
         "Do not approve in this pass. Wait for the new head, then delta-review it against this finding list only."
       ].join(`
@@ -97267,7 +97254,7 @@ async function runFixRoundLocked(ctx, args) {
     };
   }
   const contract = buildFixRoundContract({
-    issueRef: args.issue_ref,
+    issueRef: prIssue,
     pr: args.pr,
     round,
     maxRounds,
@@ -97279,7 +97266,7 @@ async function runFixRoundLocked(ctx, args) {
   });
   const check = validateContractText(contract);
   if (!check.ok) {
-    await withdraw(ctx, args, round, counted, `rendered contract invalid: ${JSON.stringify(check)}`);
+    await withdraw(ctx, args, prIssue, round, `rendered contract invalid: ${JSON.stringify(check)}`);
     return { ok: false, text: "Refused (fix_round_contract_invalid): the host could not render a valid executor contract. Escalate to the coordinator.", details: { refused: "fix_round_contract_invalid" } };
   }
   try {
@@ -97287,7 +97274,7 @@ async function runFixRoundLocked(ctx, args) {
       executor: ctx.executor,
       contract,
       title: `fix round ${round}/${maxRounds} for ${args.pr}`,
-      issueRef: args.issue_ref,
+      issueRef: prIssue,
       pr: args.pr,
       branch: args.branch,
       head: args.head_sha,
@@ -97295,7 +97282,7 @@ async function runFixRoundLocked(ctx, args) {
     });
     ctx.emit?.("fix_round_dispatched", { pr: args.pr, round, finding_seq: sequence, executor_activation: started.activationId });
     try {
-      await ctx.appendFinding(args.issue_ref, `${DISPATCHED_MARKER} ${round} pr=${args.pr}
+      await ctx.appendFinding(prIssue, `${DISPATCHED_MARKER} ${round} pr=${args.pr}
 executor: ${ctx.executor} ${started.activationId}` + `${started.issueRef ? `
 executor issue: ${started.issueRef}` : ""}
 finding entry: seq ${sequence}`);
@@ -97305,7 +97292,7 @@ finding entry: seq ${sequence}`);
     return {
       ok: true,
       text: [
-        `Round ${round}/${maxRounds} dispatched: ${ctx.executor} ${started.activationId}${started.issueRef ? ` on ${started.issueRef}` : ""}, ` + `finding entry seq ${sequence} on ${args.issue_ref}, files: ${args.files.join(", ")}.`,
+        `Round ${round}/${maxRounds} dispatched: ${ctx.executor} ${started.activationId}${started.issueRef ? ` on ${started.issueRef}` : ""}, ` + `finding entry seq ${sequence} on ${prIssue}, files: ${args.files.join(", ")}.`,
         "Do not approve in this pass. End your turn: when the executor settles, the host resumes you for the delta review of the new head against this finding list only. Nobody else needs to relay it."
       ].join(`
 `),
@@ -97314,7 +97301,7 @@ finding entry: seq ${sequence}`);
   } catch (error) {
     const note = error instanceof Error ? error.message : String(error);
     const reason = error.reason ?? "fix_round_dispatch_failed";
-    await withdraw(ctx, args, round, counted, `${reason}: ${note}`);
+    await withdraw(ctx, args, prIssue, round, `${reason}: ${note}`);
     ctx.emit?.("fix_round_refused", { reason });
     return {
       ok: false,
@@ -97323,13 +97310,10 @@ finding entry: seq ${sequence}`);
     };
   }
 }
-async function withdraw(ctx, args, round, counted, why) {
+async function withdraw(ctx, args, prIssue, round, why) {
   try {
-    await ctx.appendFinding(args.issue_ref, `${WITHDRAWN_MARKER} ${round} pr=${args.pr}
+    await ctx.appendFinding(prIssue, `${WITHDRAWN_MARKER} ${round} pr=${args.pr}
 ${why.slice(0, MAX_NOTE_CHARS)}`);
-  } catch {}
-  try {
-    await ctx.rounds?.save(args.pr, counted.filter((entry) => entry.round !== round));
   } catch {}
 }
 function createFixRoundTools(sdk, ctx) {
@@ -97382,13 +97366,13 @@ var init_fix_round = __esm(() => {
 
 // src/activation/pi-sdk.ts
 import { existsSync as existsSync60 } from "fs";
-import { join as join64 } from "path";
+import { join as join63 } from "path";
 import { pathToFileURL as pathToFileURL2 } from "url";
 function piSdkCandidates(deps = {}) {
   const exists = deps.exists ?? existsSync60;
   const candidates = [PI_SDK_PACKAGE];
   for (const root of resolveGlobalNodeModulesDirs(deps)) {
-    const entry = join64(root, PI_SDK_PACKAGE, "dist", "index.js");
+    const entry = join63(root, PI_SDK_PACKAGE, "dist", "index.js");
     if (exists(entry))
       candidates.push(pathToFileURL2(entry).href);
   }
@@ -98532,8 +98516,8 @@ var init_settlement_publication = __esm(() => {
 });
 
 // src/activation/settlement-store.ts
-import { mkdirSync as mkdirSync27, readFileSync as readFileSync52, readdirSync as readdirSync29, writeFileSync as writeFileSync28 } from "fs";
-import { join as join65 } from "path";
+import { mkdirSync as mkdirSync26, readFileSync as readFileSync51, readdirSync as readdirSync29, writeFileSync as writeFileSync27 } from "fs";
+import { join as join64 } from "path";
 function safeSegment(id) {
   const safe = id.replace(/[^A-Za-z0-9.:_-]/g, "_");
   if (!safe || safe === "." || safe === "..")
@@ -98554,17 +98538,17 @@ function publicationStateOf(record) {
   return record.publication?.state === "refused" ? "refused" : "pending";
 }
 function createFileSettlementStore(root) {
-  const pathFor = (activationId, attemptId) => join65(root, safeSegment(activationId), `${safeSegment(attemptId)}.json`);
+  const pathFor = (activationId, attemptId) => join64(root, safeSegment(activationId), `${safeSegment(attemptId)}.json`);
   return {
     save(record) {
       const path = pathFor(record.activationId, record.attemptId);
-      mkdirSync27(join65(root, safeSegment(record.activationId)), { recursive: true });
-      writeFileSync28(path, JSON.stringify(record), "utf8");
+      mkdirSync26(join64(root, safeSegment(record.activationId)), { recursive: true });
+      writeFileSync27(path, JSON.stringify(record), "utf8");
       return `${safeSegment(record.activationId)}/${safeSegment(record.attemptId)}.json`;
     },
     get(activationId, attemptId) {
       try {
-        return JSON.parse(readFileSync52(pathFor(activationId, attemptId), "utf8"));
+        return JSON.parse(readFileSync51(pathFor(activationId, attemptId), "utf8"));
       } catch {
         return;
       }
@@ -98572,14 +98556,14 @@ function createFileSettlementStore(root) {
     listAttempts(activationId) {
       let files;
       try {
-        files = readdirSync29(join65(root, safeSegment(activationId)));
+        files = readdirSync29(join64(root, safeSegment(activationId)));
       } catch {
         return [];
       }
       const out = [];
       for (const file of files.filter((f) => f.endsWith(".json")).sort()) {
         try {
-          out.push(JSON.parse(readFileSync52(join65(root, safeSegment(activationId), file), "utf8")));
+          out.push(JSON.parse(readFileSync51(join64(root, safeSegment(activationId), file), "utf8")));
         } catch {}
       }
       return out;
@@ -98608,14 +98592,14 @@ function createFileSettlementStore(root) {
   function readActivationDir(activation) {
     let files;
     try {
-      files = readdirSync29(join65(root, activation));
+      files = readdirSync29(join64(root, activation));
     } catch {
       return [];
     }
     const out = [];
     for (const file of files.filter((f) => f.endsWith(".json")).sort()) {
       try {
-        out.push(JSON.parse(readFileSync52(join65(root, activation, file), "utf8")));
+        out.push(JSON.parse(readFileSync51(join64(root, activation, file), "utf8")));
       } catch {}
     }
     return out;
@@ -98624,12 +98608,12 @@ function createFileSettlementStore(root) {
 var init_settlement_store = () => {};
 
 // src/activation/live-agents-report.ts
-import { mkdirSync as mkdirSync28, renameSync as renameSync10, rmSync as rmSync10, writeFileSync as writeFileSync29 } from "fs";
+import { mkdirSync as mkdirSync27, renameSync as renameSync9, rmSync as rmSync10, writeFileSync as writeFileSync28 } from "fs";
 import { homedir as homedir19 } from "os";
-import { join as join66 } from "path";
+import { join as join65 } from "path";
 function liveAgentsDir(env = process.env, home = homedir19()) {
   const override = env.XTRM_LIVE_AGENTS_DIR?.trim();
-  return override ? override : join66(home, ".xtrm", "state", "live-agents");
+  return override ? override : join65(home, ".xtrm", "state", "live-agents");
 }
 function countInProcessActivations(snapshots) {
   return snapshots.filter((s) => !NOT_LIVE.has(s.state) && !isBridgedModel(s.resolvedModel)).length;
@@ -98646,7 +98630,7 @@ function installExitHook() {
 function createFileLiveAgentsReporter(input = {}) {
   const dir = input.dir ?? liveAgentsDir();
   const pid = input.pid ?? process.pid;
-  const file = join66(dir, `${pid}.json`);
+  const file = join65(dir, `${pid}.json`);
   let last = 0;
   let warned = false;
   const warn = (error) => {
@@ -98663,10 +98647,10 @@ function createFileLiveAgentsReporter(input = {}) {
         if (count === 0) {
           rmSync10(file, { force: true });
         } else {
-          mkdirSync28(dir, { recursive: true });
+          mkdirSync27(dir, { recursive: true });
           const temporary = `${file}.${pid}.tmp`;
-          writeFileSync29(temporary, JSON.stringify({ schema: LIVE_AGENTS_SCHEMA, pid, inProcessActivations: count, updatedAt: new Date().toISOString() }));
-          renameSync10(temporary, file);
+          writeFileSync28(temporary, JSON.stringify({ schema: LIVE_AGENTS_SCHEMA, pid, inProcessActivations: count, updatedAt: new Date().toISOString() }));
+          renameSync9(temporary, file);
         }
         last = count;
       } catch (error) {
@@ -98694,9 +98678,11 @@ var init_live_agents_report = __esm(() => {
 });
 
 // src/activation/native-host.ts
+import { execFile } from "child_process";
 import { randomUUID as randomUUID9 } from "crypto";
+import { promisify } from "util";
 import { existsSync as existsSync61 } from "fs";
-import { join as join67 } from "path";
+import { join as join66 } from "path";
 function uncoveredHostEnvSpawns(toolsList) {
   return HOST_ENV_SPAWNING_TOOLS.filter((tool) => toolsList.includes(tool));
 }
@@ -98745,7 +98731,7 @@ function resolveNpmExtensionSource(source, env = defaultExtensionSourceResolutio
   const packageName = parseNpmSourceName(source);
   if (!packageName)
     return null;
-  return env.globalNodeModulesDirs().map((root) => join67(root, packageName)).find(env.manifestExists) ?? null;
+  return env.globalNodeModulesDirs().map((root) => join66(root, packageName)).find(env.manifestExists) ?? null;
 }
 function resolveGitExtensionSource(source, env = defaultExtensionSourceResolutionEnv) {
   if (!source.startsWith("git:"))
@@ -98758,7 +98744,7 @@ function resolveGitExtensionSource(source, env = defaultExtensionSourceResolutio
   const agentDir = env.piAgentDir?.();
   if (!agentDir)
     return null;
-  const checkoutPath = join67(agentDir, "git", spec);
+  const checkoutPath = join66(agentDir, "git", spec);
   return env.manifestExists(checkoutPath) ? checkoutPath : null;
 }
 function expectedRemoteExtensionLabels(declaredSources, skippedSources) {
@@ -98917,6 +98903,14 @@ async function bindActivationSession(session) {
     return { bound: false, error: error instanceof Error ? error.message : String(error) };
   }
 }
+async function defaultPrBody(pr) {
+  const [slug, number] = pr.split("#");
+  const { stdout } = await promisify(execFile)("gh", ["pr", "view", number, "--repo", slug, "--json", "body", "--jq", ".body"], {
+    timeout: 20000,
+    maxBuffer: 4000000
+  });
+  return stdout;
+}
 function processAlive(pid) {
   try {
     process.kill(pid, 0);
@@ -98981,6 +98975,7 @@ class NativeActivationHost {
   identityEnvRun;
   cwd;
   provisionWriterWorkspace;
+  prBody;
   fixRoundWake;
   provisionFixRoundWorkspace;
   backgroundTaskAlive;
@@ -99017,6 +99012,7 @@ class NativeActivationHost {
     this.cwd = deps.cwd ?? process.cwd();
     setRuntimeDiagnosticsSink(createFileDiagnosticsSink(runtimeDiagnosticsSinkPath(this.cwd)));
     this.provisionWriterWorkspace = deps.provisionWriterWorkspace ?? provisionWriterWorkspace;
+    this.prBody = deps.prBody ?? defaultPrBody;
     this.fixRoundWake = deps.fixRoundWake ?? { intervalMs: FIX_ROUND_WAKE_INTERVAL_MS, attempts: FIX_ROUND_WAKE_ATTEMPTS };
     this.provisionFixRoundWorkspace = deps.provisionFixRoundWorkspace ?? provisionFixRoundWorkspace;
     this.backgroundTaskAlive = deps.backgroundTaskAlive ?? processAlive;
@@ -99033,7 +99029,7 @@ class NativeActivationHost {
     this.stopAbortTimeoutMs = deps.stopAbortTimeoutMs;
     this.piVersion = deps.piVersion;
     this.authority = deps.authority ?? NULL_AUTHORITY_WRITER;
-    this.settlements = deps.settlements ?? createFileSettlementStore(join67(this.cwd, ".specialists", "settlements"));
+    this.settlements = deps.settlements ?? createFileSettlementStore(join66(this.cwd, ".specialists", "settlements"));
     this.admission = deps.admission ?? ((candidate, tier, contract) => validateBeforeRun(candidate, tier, contract));
     this.hostBudget = deps.hostBudget ?? createXtHostBudgetGate();
     this.liveAgents = deps.liveAgents ?? createFileLiveAgentsReporter();
@@ -99692,7 +99688,20 @@ class NativeActivationHost {
       maxRounds: Math.min(fixRoundConfig.max_rounds ?? FIX_ROUND_HARD_MAX, FIX_ROUND_HARD_MAX),
       self: participantId,
       activationId,
-      rounds: createFileRoundStore(join67(this.cwd, ".specialists", "fix-rounds")),
+      resolvePrIssue: async (pr) => {
+        const fromMarker = parsePrMarkerIssue(await this.prBody(pr));
+        if (fromMarker)
+          return fromMarker;
+        const snapshot = this.registry.get(activationId)?.snapshot;
+        const key = snapshot?.reviewFamilyKey;
+        if (key?.startsWith("issue:") && snapshot?.reviewPr && canonicalPr(snapshot.reviewPr) === pr)
+          return key.slice("issue:".length);
+        return;
+      },
+      sameIssue: async (left, right) => {
+        const [a, b] = await Promise.all([workItems.view(left), workItems.view(right)]);
+        return a.issueId === b.issueId;
+      },
       listFindings: async (ref) => {
         if (!workItems.listEntrySummaries)
           throw new Error("this work boundary cannot list Journal entries");
@@ -101558,7 +101567,7 @@ var init_native_host = __esm(() => {
   NON_LOCAL_EXTENSION_PREFIXES = ["npm:", "git:", "github:", "http:", "https:", "ssh:"];
   defaultExtensionSourceResolutionEnv = {
     globalNodeModulesDirs: resolveGlobalNodeModulesDirs,
-    manifestExists: (packagePath) => existsSync61(join67(packagePath, "package.json")),
+    manifestExists: (packagePath) => existsSync61(join66(packagePath, "package.json")),
     piAgentDir: () => {
       return;
     }

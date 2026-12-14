@@ -21776,7 +21776,9 @@ function resolveSkillsPaths(spec, fileDir, consumerRoot) {
   spec.specialist.skills.paths = resolved;
 }
 // src/activation/native-host.ts
+import { execFile } from "node:child_process";
 import { randomUUID as randomUUID4 } from "node:crypto";
+import { promisify } from "node:util";
 
 // src/activation/contract-markdown.ts
 function contractToMarkdown(contract) {
@@ -23553,7 +23555,6 @@ var RUNTIME_IGNORE_PATTERNS = [
   ".specialists/db/*.db-shm",
   ".specialists/leases/",
   ".specialists/interactions/",
-  ".specialists/fix-rounds/",
   ".specialists/logs/",
   ".specialists/trace.jsonl",
   ".specialists/version-check.json",
@@ -24130,8 +24131,6 @@ function createAskTools(sdk, ctx) {
 }
 
 // src/activation/fix-round.ts
-import { mkdirSync as mkdirSync8, readFileSync as readFileSync13, renameSync as renameSync4, writeFileSync as writeFileSync6 } from "node:fs";
-import { join as join19 } from "node:path";
 var FIX_ROUND_TOOL = "dispatch_fix_round";
 var FIX_ROUND_HARD_MAX = 2;
 var FIX_ROUND_MARKER = "fix-round";
@@ -24152,7 +24151,17 @@ function canonicalPr(pr) {
   const number = Number(match[3]);
   if (!Number.isSafeInteger(number) || number < 1)
     return;
-  return `${match[1].toLowerCase()}/${match[2].toLowerCase()}#${number}`;
+  const owner = match[1].toLowerCase();
+  const repo = match[2].toLowerCase().replace(/\.git$/, "");
+  for (const name of [owner, repo]) {
+    if (name === "" || name.endsWith("."))
+      return;
+  }
+  return `${owner}/${repo}#${number}`;
+}
+function parsePrMarkerIssue(body) {
+  const match = body.match(/<!--\s*xtrm\b[^>]*?\bissue=([A-Za-z0-9][A-Za-z0-9._:-]*)/);
+  return match?.[1];
 }
 function isRepoRelativePath(path) {
   if (path.length === 0 || path.length > 300)
@@ -24263,7 +24272,7 @@ function validateFixRoundArgs(raw) {
 }
 function parseFixRounds(entries, pr) {
   const rounds = [];
-  for (const { summary } of entries) {
+  for (const { summary, sequence } of entries) {
     const lines = summary.split(`
 `);
     const first = lines[0] ?? "";
@@ -24271,7 +24280,7 @@ function parseFixRounds(entries, pr) {
     if (started) {
       if (canonicalPr(started[2] ?? "") === pr) {
         const head = lines.find((line) => line.startsWith("head: "))?.slice(6).trim() ?? "";
-        rounds.push({ round: Number(started[1]), route: started[3] ?? "", head });
+        rounds.push({ round: Number(started[1]), route: started[3] ?? "", head, ...sequence !== undefined ? { sequence } : {} });
       }
       continue;
     }
@@ -24339,39 +24348,6 @@ function buildFixRoundContract(input) {
   ].join(`
 `);
 }
-function createFileRoundStore(dir) {
-  const fileFor = (pr) => join19(dir, `${pr.replace("#", "__").replace("/", "__")}.json`);
-  return {
-    async load(pr) {
-      let raw;
-      try {
-        raw = readFileSync13(fileFor(pr), "utf-8");
-      } catch (error) {
-        if (error.code === "ENOENT")
-          return [];
-        throw error;
-      }
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed.rounds))
-        throw new Error(`round record for ${pr} is malformed`);
-      return parsed.rounds.map((entry) => {
-        const row = entry;
-        if (typeof row.round !== "number" || typeof row.route !== "string" || typeof row.head !== "string") {
-          throw new Error(`round record for ${pr} is malformed`);
-        }
-        return { round: row.round, route: row.route, head: row.head };
-      });
-    },
-    async save(pr, rounds) {
-      mkdirSync8(dir, { recursive: true });
-      const file = fileFor(pr);
-      const temp = `${file}.${process.pid}.tmp`;
-      writeFileSync6(temp, JSON.stringify({ pr, rounds }, null, 2) + `
-`);
-      renameSync4(temp, file);
-    }
-  };
-}
 var prLocks = new Map;
 async function withPrLock(pr, work) {
   const previous = prLocks.get(pr) ?? Promise.resolve();
@@ -24408,40 +24384,56 @@ async function runFixRound(ctx, raw) {
     details: { refused: "fix_round_limit", rounds: decided.escalation.rounds }
   };
 }
-async function runFixRoundLocked(ctx, args) {
-  const maxRounds = Math.min(ctx.maxRounds, FIX_ROUND_HARD_MAX);
-  let recorded;
-  try {
-    const fromJournal = parseFixRounds(await ctx.listFindings(args.issue_ref), args.pr);
-    const fromStore = ctx.rounds ? await ctx.rounds.load(args.pr) : [];
-    recorded = fromStore.length > fromJournal.length ? fromStore : fromJournal;
-  } catch (error) {
-    const note = error instanceof Error ? error.message : String(error);
-    ctx.emit?.("fix_round_refused", { reason: "fix_round_count_unavailable" });
-    return {
-      ok: false,
-      text: `Refused (fix_round_count_unavailable): the Issue's finding entries could not be read, so the round count is unknown: ${note}. ` + "Escalate this blocker to the coordinator.",
-      details: { refused: "fix_round_count_unavailable" }
-    };
-  }
+function judgeRound(recorded, args, maxRounds) {
   const latest = recorded.at(-1);
   const sameHead = latest !== undefined && sameCommit(latest.head, args.head_sha);
-  if (sameHead && !(latest.route === "author" && args.route === "executor")) {
-    ctx.emit?.("fix_round_refused", { reason: "fix_round_head_already_routed" });
-    return {
-      ok: false,
-      text: `Refused (fix_round_head_already_routed): round ${latest.round} already routed head ${args.head_sha} to ${latest.route}. ` + "Wait for a new head and delta-review it; a head is routed once.",
-      details: { refused: "fix_round_head_already_routed", round: latest.round }
-    };
+  if (latest && sameHead && !(latest.route === "author" && args.route === "executor")) {
+    return { kind: "head_already_routed", round: latest.round, route: latest.route };
+  }
+  if (recorded.length >= maxRounds)
+    return { kind: "limit", rounds: recorded.length };
+  return null;
+}
+async function runFixRoundLocked(ctx, args) {
+  const maxRounds = Math.min(ctx.maxRounds, FIX_ROUND_HARD_MAX);
+  const refuseRound = (reason, text, extra = {}) => {
+    ctx.emit?.("fix_round_refused", { reason });
+    return { ok: false, text: `Refused (${reason}): ${text}`, details: { refused: reason, ...extra } };
+  };
+  let prIssue;
+  let named = false;
+  try {
+    prIssue = await ctx.resolvePrIssue(args.pr);
+    named = prIssue !== undefined && await ctx.sameIssue(prIssue, args.issue_ref);
+  } catch (error) {
+    const note = error instanceof Error ? error.message : String(error);
+    return refuseRound("fix_round_issue_unresolved", `the Issue of ${args.pr} could not be determined (its xtrm marker or the Issue ${args.issue_ref}): ${note}. ` + "Without it the round count cannot be bound to one Journal. Escalate this blocker to the coordinator.");
+  }
+  if (prIssue === undefined) {
+    return refuseRound("fix_round_issue_unresolved", `${args.pr} names no Issue (no \`issue=\` in its xtrm marker, and no review family), so its rounds cannot be counted on one Journal. ` + "Escalate this blocker to the coordinator.");
+  }
+  if (!named) {
+    return refuseRound("fix_round_issue_mismatch", `issue_ref ${args.issue_ref} is not the Issue of ${args.pr}, which is ${prIssue}. The round count and the finding entries live on that ` + `Issue's Journal, which every host shares. Call again with issue_ref: ${prIssue}.`, { prIssue });
+  }
+  let recorded;
+  try {
+    recorded = parseFixRounds(await ctx.listFindings(prIssue), args.pr);
+  } catch (error) {
+    const note = error instanceof Error ? error.message : String(error);
+    return refuseRound("fix_round_count_unavailable", `the finding entries on the Journal of ${prIssue} (the Issue of ${args.pr}) could not be read, so the round count is unknown: ${note}. ` + "Escalate this blocker to the coordinator.");
+  }
+  const verdict = judgeRound(recorded, args, maxRounds);
+  if (verdict?.kind === "head_already_routed") {
+    return refuseRound("fix_round_head_already_routed", `round ${verdict.round} already routed head ${args.head_sha} to ${verdict.route}. Wait for a new head and delta-review it; a head is routed once.`, { round: verdict.round });
   }
   const prior = recorded.length;
-  if (prior >= maxRounds) {
+  if (verdict?.kind === "limit") {
     ctx.emit?.("fix_round_limit", { pr: args.pr, rounds: prior });
     return {
       escalation: {
         rounds: prior,
         maxRounds,
-        body: `Fix round limit reached for ${args.pr} (Issue ${args.issue_ref}): ${prior} automatic round(s) already ran and the head ` + `${args.head_sha} is still PARTIAL (review ${args.review_url}). A third automatic round is not allowed. ` + "Decide who fixes the remaining findings, or whether the PR is re-scoped."
+        body: `Fix round limit reached for ${args.pr} (Issue ${prIssue}): ${prior} automatic round(s) already ran and the head ` + `${args.head_sha} is still PARTIAL (review ${args.review_url}). A third automatic round is not allowed. ` + "Decide who fixes the remaining findings, or whether the PR is re-scoped."
       }
     };
   }
@@ -24467,7 +24459,7 @@ async function runFixRoundLocked(ctx, args) {
   }
   let sequence;
   try {
-    ({ sequence } = await ctx.appendFinding(args.issue_ref, entry));
+    ({ sequence } = await ctx.appendFinding(prIssue, entry));
   } catch (error) {
     const note = error instanceof Error ? error.message : String(error);
     ctx.emit?.("fix_round_refused", { reason: "fix_round_entry_unavailable" });
@@ -24478,27 +24470,24 @@ async function runFixRoundLocked(ctx, args) {
     };
   }
   ctx.emit?.("fix_round_recorded", { pr: args.pr, round, route: args.route, finding_seq: sequence });
-  const counted = [...recorded, { round, route: args.route, head: args.head_sha }];
-  if (ctx.rounds) {
-    try {
-      await ctx.rounds.save(args.pr, counted);
-    } catch (error) {
-      const note = error instanceof Error ? error.message : String(error);
-      await withdraw(ctx, args, round, counted, `round record unavailable: ${note}`);
-      ctx.emit?.("fix_round_refused", { reason: "fix_round_count_unavailable" });
-      return {
-        ok: false,
-        text: `Refused (fix_round_count_unavailable): the round could not be recorded for ${args.pr}, so nothing was dispatched: ${note}. Escalate this blocker to the coordinator.`,
-        details: { refused: "fix_round_count_unavailable" }
-      };
+  try {
+    const predecessors = parseFixRounds(await ctx.listFindings(prIssue), args.pr).filter((entry) => entry.sequence !== undefined && entry.sequence < sequence);
+    const lost = judgeRound(predecessors, args, maxRounds);
+    if (lost) {
+      await withdraw(ctx, args, prIssue, round, `raced: ${lost.kind === "limit" ? `${lost.rounds} earlier rounds already spent the cap` : `round ${lost.round} already routed this head`}`);
+      return refuseRound("fix_round_raced", `another call for ${args.pr} recorded a round first (${lost.kind === "limit" ? "the cap is spent" : "this head is routed"}), so this round is withdrawn and nothing was dispatched.`, { withdrawnRound: round });
     }
+  } catch (error) {
+    const note = error instanceof Error ? error.message : String(error);
+    await withdraw(ctx, args, prIssue, round, `re-read failed: ${note}`);
+    return refuseRound("fix_round_count_unavailable", `the finding entries on the Journal of ${prIssue} could not be re-read after the append, so the round cannot be confirmed: ${note}. Nothing was dispatched. Escalate this blocker to the coordinator.`);
   }
   if (args.route === "author") {
     return {
       ok: true,
       text: [
-        `Round ${round}/${maxRounds} recorded: finding entry seq ${sequence} on ${args.issue_ref}.`,
-        `Resume the PR author (holder ${args.author_holder}) with a pointer, not a retelling: ` + `"${args.pr} head ${args.head_sha} is PARTIAL. Findings: Issue ${args.issue_ref} journal entry seq ${sequence} ` + `(sb journal show ${args.issue_ref} --kind finding). Review: ${args.review_url}. Fix on ${args.branch} and push. Then hand me the new head yourself: ` + `specialist_dispatch(specialist: pr-reviewer, issue_ref: ${args.issue_ref}, pr: ${args.pr}, head_sha: <new head>), which resumes me for the delta review."`,
+        `Round ${round}/${maxRounds} recorded: finding entry seq ${sequence} on ${prIssue}.`,
+        `Resume the PR author (holder ${args.author_holder}) with a pointer, not a retelling: ` + `"${args.pr} head ${args.head_sha} is PARTIAL. Findings: Issue ${prIssue} journal entry seq ${sequence} ` + `(sb journal show ${prIssue} --kind finding). Review: ${args.review_url}. Fix on ${args.branch} and push. Then hand me the new head yourself: ` + `specialist_dispatch(specialist: pr-reviewer, issue_ref: ${prIssue}, pr: ${args.pr}, head_sha: <new head>), which resumes me for the delta review."`,
         'If the author session is not alive, call this tool again for the same head with route "executor": that is a second round and counts toward the cap of 2.',
         "Do not approve in this pass. Wait for the new head, then delta-review it against this finding list only."
       ].join(`
@@ -24507,7 +24496,7 @@ async function runFixRoundLocked(ctx, args) {
     };
   }
   const contract = buildFixRoundContract({
-    issueRef: args.issue_ref,
+    issueRef: prIssue,
     pr: args.pr,
     round,
     maxRounds,
@@ -24519,7 +24508,7 @@ async function runFixRoundLocked(ctx, args) {
   });
   const check = validateContractText(contract);
   if (!check.ok) {
-    await withdraw(ctx, args, round, counted, `rendered contract invalid: ${JSON.stringify(check)}`);
+    await withdraw(ctx, args, prIssue, round, `rendered contract invalid: ${JSON.stringify(check)}`);
     return { ok: false, text: "Refused (fix_round_contract_invalid): the host could not render a valid executor contract. Escalate to the coordinator.", details: { refused: "fix_round_contract_invalid" } };
   }
   try {
@@ -24527,7 +24516,7 @@ async function runFixRoundLocked(ctx, args) {
       executor: ctx.executor,
       contract,
       title: `fix round ${round}/${maxRounds} for ${args.pr}`,
-      issueRef: args.issue_ref,
+      issueRef: prIssue,
       pr: args.pr,
       branch: args.branch,
       head: args.head_sha,
@@ -24535,7 +24524,7 @@ async function runFixRoundLocked(ctx, args) {
     });
     ctx.emit?.("fix_round_dispatched", { pr: args.pr, round, finding_seq: sequence, executor_activation: started.activationId });
     try {
-      await ctx.appendFinding(args.issue_ref, `${DISPATCHED_MARKER} ${round} pr=${args.pr}
+      await ctx.appendFinding(prIssue, `${DISPATCHED_MARKER} ${round} pr=${args.pr}
 executor: ${ctx.executor} ${started.activationId}` + `${started.issueRef ? `
 executor issue: ${started.issueRef}` : ""}
 finding entry: seq ${sequence}`);
@@ -24545,7 +24534,7 @@ finding entry: seq ${sequence}`);
     return {
       ok: true,
       text: [
-        `Round ${round}/${maxRounds} dispatched: ${ctx.executor} ${started.activationId}${started.issueRef ? ` on ${started.issueRef}` : ""}, ` + `finding entry seq ${sequence} on ${args.issue_ref}, files: ${args.files.join(", ")}.`,
+        `Round ${round}/${maxRounds} dispatched: ${ctx.executor} ${started.activationId}${started.issueRef ? ` on ${started.issueRef}` : ""}, ` + `finding entry seq ${sequence} on ${prIssue}, files: ${args.files.join(", ")}.`,
         "Do not approve in this pass. End your turn: when the executor settles, the host resumes you for the delta review of the new head against this finding list only. Nobody else needs to relay it."
       ].join(`
 `),
@@ -24554,7 +24543,7 @@ finding entry: seq ${sequence}`);
   } catch (error) {
     const note = error instanceof Error ? error.message : String(error);
     const reason = error.reason ?? "fix_round_dispatch_failed";
-    await withdraw(ctx, args, round, counted, `${reason}: ${note}`);
+    await withdraw(ctx, args, prIssue, round, `${reason}: ${note}`);
     ctx.emit?.("fix_round_refused", { reason });
     return {
       ok: false,
@@ -24563,13 +24552,10 @@ finding entry: seq ${sequence}`);
     };
   }
 }
-async function withdraw(ctx, args, round, counted, why) {
+async function withdraw(ctx, args, prIssue, round, why) {
   try {
-    await ctx.appendFinding(args.issue_ref, `${WITHDRAWN_MARKER} ${round} pr=${args.pr}
+    await ctx.appendFinding(prIssue, `${WITHDRAWN_MARKER} ${round} pr=${args.pr}
 ${why.slice(0, MAX_NOTE_CHARS)}`);
-  } catch {}
-  try {
-    await ctx.rounds?.save(args.pr, counted.filter((entry) => entry.round !== round));
   } catch {}
 }
 function createFixRoundTools(sdk, ctx) {
@@ -24614,10 +24600,10 @@ function createFixRoundTools(sdk, ctx) {
 }
 
 // src/activation/control/server.ts
-import { chmodSync as chmodSync2, mkdirSync as mkdirSync9, readdirSync as readdirSync5, readFileSync as readFileSync14, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { chmodSync as chmodSync2, mkdirSync as mkdirSync8, readdirSync as readdirSync5, readFileSync as readFileSync13, unlinkSync as unlinkSync3, writeFileSync as writeFileSync6 } from "node:fs";
 import { createServer as createServer2 } from "node:net";
 import { homedir as homedir10 } from "node:os";
-import { join as join20 } from "node:path";
+import { join as join19 } from "node:path";
 
 // src/activation/control/protocol.ts
 var CONTROL_PROTOCOL_VERSION = 1;
@@ -24630,12 +24616,12 @@ function controlError(code, message) {
 function controlDir(env = process.env) {
   if (env.SPECIALISTS_CONTROL_DIR)
     return env.SPECIALISTS_CONTROL_DIR;
-  const stateHome = env.XDG_STATE_HOME ?? join20(homedir10(), ".local", "state");
-  return join20(stateHome, "specialists", "control");
+  const stateHome = env.XDG_STATE_HOME ?? join19(homedir10(), ".local", "state");
+  return join19(stateHome, "specialists", "control");
 }
 function procStartOf(pid) {
   try {
-    const stat = readFileSync14(`/proc/${pid}/stat`, "utf8");
+    const stat = readFileSync13(`/proc/${pid}/stat`, "utf8");
     const tail = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
     const start = Number(tail[19]);
     return Number.isFinite(start) ? start : 0;
@@ -24645,17 +24631,17 @@ function procStartOf(pid) {
 }
 function packageVersion() {
   try {
-    const parsed = JSON.parse(readFileSync14(new URL("../../../package.json", import.meta.url), "utf8"));
+    const parsed = JSON.parse(readFileSync13(new URL("../../../package.json", import.meta.url), "utf8"));
     return typeof parsed.version === "string" ? parsed.version : "0.0.0";
   } catch {
     return "0.0.0";
   }
 }
 function socketPathFor(dir, pid) {
-  return join20(dir, `${pid}.sock`);
+  return join19(dir, `${pid}.sock`);
 }
 function metaPathFor(dir, pid) {
-  return join20(dir, `${pid}.json`);
+  return join19(dir, `${pid}.json`);
 }
 function reapStaleControlFiles(dir) {
   const removed = [];
@@ -24677,7 +24663,7 @@ function reapStaleControlFiles(dir) {
     let matches = alive;
     if (alive) {
       try {
-        const recorded = JSON.parse(readFileSync14(meta, "utf8"));
+        const recorded = JSON.parse(readFileSync13(meta, "utf8"));
         matches = recorded.proc_start === procStartOf(pid);
       } catch {
         matches = true;
@@ -24954,7 +24940,7 @@ async function startControlServer(options) {
   const now = options.now ?? (() => Date.now());
   const env = options.env ?? process.env;
   const dir = options.dir ?? controlDir(env);
-  mkdirSync9(dir, { recursive: true, mode: 448 });
+  mkdirSync8(dir, { recursive: true, mode: 448 });
   try {
     chmodSync2(dir, 448);
   } catch {}
@@ -25005,7 +24991,7 @@ async function startControlServer(options) {
   try {
     chmodSync2(path, 384);
   } catch {}
-  writeFileSync7(metaPathFor(dir, pid), JSON.stringify(meta, null, 2) + `
+  writeFileSync6(metaPathFor(dir, pid), JSON.stringify(meta, null, 2) + `
 `, { mode: 384 });
   server.unref();
   const cleanup = () => {
@@ -25029,7 +25015,7 @@ async function startControlServer(options) {
 
 // src/activation/pi-sdk.ts
 import { existsSync as existsSync20 } from "node:fs";
-import { join as join21 } from "node:path";
+import { join as join20 } from "node:path";
 import { pathToFileURL as pathToFileURL2 } from "node:url";
 var PI_SDK_PACKAGE = "@earendil-works/pi-coding-agent";
 var REQUIRED_EXPORTS = [
@@ -25060,7 +25046,7 @@ function piSdkCandidates(deps = {}) {
   const exists = deps.exists ?? existsSync20;
   const candidates = [PI_SDK_PACKAGE];
   for (const root of resolveGlobalNodeModulesDirs(deps)) {
-    const entry = join21(root, PI_SDK_PACKAGE, "dist", "index.js");
+    const entry = join20(root, PI_SDK_PACKAGE, "dist", "index.js");
     if (exists(entry))
       candidates.push(pathToFileURL2(entry).href);
   }
@@ -26309,8 +26295,8 @@ function saveState(store, record, state, note, links = {}, refusal) {
 }
 
 // src/activation/settlement-store.ts
-import { mkdirSync as mkdirSync10, readFileSync as readFileSync15, readdirSync as readdirSync6, writeFileSync as writeFileSync8 } from "node:fs";
-import { join as join22 } from "node:path";
+import { mkdirSync as mkdirSync9, readFileSync as readFileSync14, readdirSync as readdirSync6, writeFileSync as writeFileSync7 } from "node:fs";
+import { join as join21 } from "node:path";
 function safeSegment(id) {
   const safe = id.replace(/[^A-Za-z0-9.:_-]/g, "_");
   if (!safe || safe === "." || safe === "..")
@@ -26331,17 +26317,17 @@ function publicationStateOf(record) {
   return record.publication?.state === "refused" ? "refused" : "pending";
 }
 function createFileSettlementStore(root) {
-  const pathFor = (activationId, attemptId) => join22(root, safeSegment(activationId), `${safeSegment(attemptId)}.json`);
+  const pathFor = (activationId, attemptId) => join21(root, safeSegment(activationId), `${safeSegment(attemptId)}.json`);
   return {
     save(record) {
       const path = pathFor(record.activationId, record.attemptId);
-      mkdirSync10(join22(root, safeSegment(record.activationId)), { recursive: true });
-      writeFileSync8(path, JSON.stringify(record), "utf8");
+      mkdirSync9(join21(root, safeSegment(record.activationId)), { recursive: true });
+      writeFileSync7(path, JSON.stringify(record), "utf8");
       return `${safeSegment(record.activationId)}/${safeSegment(record.attemptId)}.json`;
     },
     get(activationId, attemptId) {
       try {
-        return JSON.parse(readFileSync15(pathFor(activationId, attemptId), "utf8"));
+        return JSON.parse(readFileSync14(pathFor(activationId, attemptId), "utf8"));
       } catch {
         return;
       }
@@ -26349,14 +26335,14 @@ function createFileSettlementStore(root) {
     listAttempts(activationId) {
       let files;
       try {
-        files = readdirSync6(join22(root, safeSegment(activationId)));
+        files = readdirSync6(join21(root, safeSegment(activationId)));
       } catch {
         return [];
       }
       const out = [];
       for (const file of files.filter((f) => f.endsWith(".json")).sort()) {
         try {
-          out.push(JSON.parse(readFileSync15(join22(root, safeSegment(activationId), file), "utf8")));
+          out.push(JSON.parse(readFileSync14(join21(root, safeSegment(activationId), file), "utf8")));
         } catch {}
       }
       return out;
@@ -26385,14 +26371,14 @@ function createFileSettlementStore(root) {
   function readActivationDir(activation) {
     let files;
     try {
-      files = readdirSync6(join22(root, activation));
+      files = readdirSync6(join21(root, activation));
     } catch {
       return [];
     }
     const out = [];
     for (const file of files.filter((f) => f.endsWith(".json")).sort()) {
       try {
-        out.push(JSON.parse(readFileSync15(join22(root, activation, file), "utf8")));
+        out.push(JSON.parse(readFileSync14(join21(root, activation, file), "utf8")));
       } catch {}
     }
     return out;
@@ -26400,7 +26386,7 @@ function createFileSettlementStore(root) {
 }
 
 // src/activation/native-host.ts
-import { join as join24 } from "node:path";
+import { join as join23 } from "node:path";
 
 // src/activation/host-budget.ts
 var HOST_BUDGET_SCHEMA = "xtrm.host-budget.v1";
@@ -26493,13 +26479,13 @@ function hostBudgetOutcome(result) {
 }
 
 // src/activation/live-agents-report.ts
-import { mkdirSync as mkdirSync11, renameSync as renameSync5, rmSync as rmSync3, writeFileSync as writeFileSync9 } from "node:fs";
+import { mkdirSync as mkdirSync10, renameSync as renameSync4, rmSync as rmSync3, writeFileSync as writeFileSync8 } from "node:fs";
 import { homedir as homedir11 } from "node:os";
-import { join as join23 } from "node:path";
+import { join as join22 } from "node:path";
 var LIVE_AGENTS_SCHEMA = "xtrm.live-agents.v1";
 function liveAgentsDir(env = process.env, home = homedir11()) {
   const override = env.XTRM_LIVE_AGENTS_DIR?.trim();
-  return override ? override : join23(home, ".xtrm", "state", "live-agents");
+  return override ? override : join22(home, ".xtrm", "state", "live-agents");
 }
 var NOT_LIVE = new Set(["stopped", "failed"]);
 function countInProcessActivations(snapshots) {
@@ -26519,7 +26505,7 @@ function installExitHook() {
 function createFileLiveAgentsReporter(input = {}) {
   const dir = input.dir ?? liveAgentsDir();
   const pid = input.pid ?? process.pid;
-  const file = join23(dir, `${pid}.json`);
+  const file = join22(dir, `${pid}.json`);
   let last = 0;
   let warned = false;
   const warn = (error) => {
@@ -26536,10 +26522,10 @@ function createFileLiveAgentsReporter(input = {}) {
         if (count === 0) {
           rmSync3(file, { force: true });
         } else {
-          mkdirSync11(dir, { recursive: true });
+          mkdirSync10(dir, { recursive: true });
           const temporary = `${file}.${pid}.tmp`;
-          writeFileSync9(temporary, JSON.stringify({ schema: LIVE_AGENTS_SCHEMA, pid, inProcessActivations: count, updatedAt: new Date().toISOString() }));
-          renameSync5(temporary, file);
+          writeFileSync8(temporary, JSON.stringify({ schema: LIVE_AGENTS_SCHEMA, pid, inProcessActivations: count, updatedAt: new Date().toISOString() }));
+          renameSync4(temporary, file);
         }
         last = count;
       } catch (error) {
@@ -26623,7 +26609,7 @@ function isNonLocalExtensionSource(source) {
 }
 var defaultExtensionSourceResolutionEnv = {
   globalNodeModulesDirs: resolveGlobalNodeModulesDirs,
-  manifestExists: (packagePath) => existsSync21(join24(packagePath, "package.json")),
+  manifestExists: (packagePath) => existsSync21(join23(packagePath, "package.json")),
   piAgentDir: () => {
     return;
   }
@@ -26632,7 +26618,7 @@ function resolveNpmExtensionSource(source, env = defaultExtensionSourceResolutio
   const packageName = parseNpmSourceName(source);
   if (!packageName)
     return null;
-  return env.globalNodeModulesDirs().map((root) => join24(root, packageName)).find(env.manifestExists) ?? null;
+  return env.globalNodeModulesDirs().map((root) => join23(root, packageName)).find(env.manifestExists) ?? null;
 }
 function resolveGitExtensionSource(source, env = defaultExtensionSourceResolutionEnv) {
   if (!source.startsWith("git:"))
@@ -26645,7 +26631,7 @@ function resolveGitExtensionSource(source, env = defaultExtensionSourceResolutio
   const agentDir = env.piAgentDir?.();
   if (!agentDir)
     return null;
-  const checkoutPath = join24(agentDir, "git", spec);
+  const checkoutPath = join23(agentDir, "git", spec);
   return env.manifestExists(checkoutPath) ? checkoutPath : null;
 }
 function expectedRemoteExtensionLabels(declaredSources, skippedSources) {
@@ -26813,6 +26799,14 @@ async function bindActivationSession(session) {
     return { bound: false, error: error instanceof Error ? error.message : String(error) };
   }
 }
+async function defaultPrBody(pr) {
+  const [slug, number] = pr.split("#");
+  const { stdout } = await promisify(execFile)("gh", ["pr", "view", number, "--repo", slug, "--json", "body", "--jq", ".body"], {
+    timeout: 20000,
+    maxBuffer: 4000000
+  });
+  return stdout;
+}
 var HOST_TOOL_NAMES = [ASK_TOOL, ESCALATE_TOOL, FIX_ROUND_TOOL];
 var FIX_ROUND_WAKE_INTERVAL_MS = 5000;
 var FIX_ROUND_WAKE_ATTEMPTS = 120;
@@ -26884,6 +26878,7 @@ class NativeActivationHost {
   identityEnvRun;
   cwd;
   provisionWriterWorkspace;
+  prBody;
   fixRoundWake;
   provisionFixRoundWorkspace;
   backgroundTaskAlive;
@@ -26920,6 +26915,7 @@ class NativeActivationHost {
     this.cwd = deps.cwd ?? process.cwd();
     setRuntimeDiagnosticsSink(createFileDiagnosticsSink(runtimeDiagnosticsSinkPath(this.cwd)));
     this.provisionWriterWorkspace = deps.provisionWriterWorkspace ?? provisionWriterWorkspace;
+    this.prBody = deps.prBody ?? defaultPrBody;
     this.fixRoundWake = deps.fixRoundWake ?? { intervalMs: FIX_ROUND_WAKE_INTERVAL_MS, attempts: FIX_ROUND_WAKE_ATTEMPTS };
     this.provisionFixRoundWorkspace = deps.provisionFixRoundWorkspace ?? provisionFixRoundWorkspace;
     this.backgroundTaskAlive = deps.backgroundTaskAlive ?? processAlive;
@@ -26936,7 +26932,7 @@ class NativeActivationHost {
     this.stopAbortTimeoutMs = deps.stopAbortTimeoutMs;
     this.piVersion = deps.piVersion;
     this.authority = deps.authority ?? NULL_AUTHORITY_WRITER;
-    this.settlements = deps.settlements ?? createFileSettlementStore(join24(this.cwd, ".specialists", "settlements"));
+    this.settlements = deps.settlements ?? createFileSettlementStore(join23(this.cwd, ".specialists", "settlements"));
     this.admission = deps.admission ?? ((candidate, tier, contract) => validateBeforeRun(candidate, tier, contract));
     this.hostBudget = deps.hostBudget ?? createXtHostBudgetGate();
     this.liveAgents = deps.liveAgents ?? createFileLiveAgentsReporter();
@@ -27595,7 +27591,20 @@ class NativeActivationHost {
       maxRounds: Math.min(fixRoundConfig.max_rounds ?? FIX_ROUND_HARD_MAX, FIX_ROUND_HARD_MAX),
       self: participantId,
       activationId,
-      rounds: createFileRoundStore(join24(this.cwd, ".specialists", "fix-rounds")),
+      resolvePrIssue: async (pr) => {
+        const fromMarker = parsePrMarkerIssue(await this.prBody(pr));
+        if (fromMarker)
+          return fromMarker;
+        const snapshot = this.registry.get(activationId)?.snapshot;
+        const key = snapshot?.reviewFamilyKey;
+        if (key?.startsWith("issue:") && snapshot?.reviewPr && canonicalPr(snapshot.reviewPr) === pr)
+          return key.slice("issue:".length);
+        return;
+      },
+      sameIssue: async (left, right) => {
+        const [a, b] = await Promise.all([workItems.view(left), workItems.view(right)]);
+        return a.issueId === b.issueId;
+      },
       listFindings: async (ref) => {
         if (!workItems.listEntrySummaries)
           throw new Error("this work boundary cannot list Journal entries");
@@ -29440,11 +29449,11 @@ import { fileURLToPath as fileURLToPath6 } from "node:url";
 
 // src/activation/build-identity.ts
 import { createHash as createHash6 } from "node:crypto";
-import { readFileSync as readFileSync16 } from "node:fs";
+import { readFileSync as readFileSync15 } from "node:fs";
 var BUILD_ID_BYTES = 12;
 var UNKNOWN_BUILD_ID = "unknown";
 function hashFileBytes(path) {
-  return createHash6("sha256").update(readFileSync16(path)).digest("hex");
+  return createHash6("sha256").update(readFileSync15(path)).digest("hex");
 }
 function shortBuildId(hash) {
   return hash.slice(0, BUILD_ID_BYTES);
@@ -31317,9 +31326,9 @@ async function verifyExactLineCitation(evidence, claim) {
 import { resolve as resolve12 } from "node:path";
 
 // src/activation/workspace-reconcile.ts
-import { appendFileSync as appendFileSync3, existsSync as existsSync23, mkdirSync as mkdirSync12, readdirSync as readdirSync7, readFileSync as readFileSync17, unlinkSync as unlinkSync5 } from "node:fs";
+import { appendFileSync as appendFileSync3, existsSync as existsSync23, mkdirSync as mkdirSync11, readdirSync as readdirSync7, readFileSync as readFileSync16, unlinkSync as unlinkSync5 } from "node:fs";
 import { userInfo } from "node:os";
-import { join as join25 } from "node:path";
+import { join as join24 } from "node:path";
 var PERMITTED = {
   holder_process_gone: new Set(["safe_free", "superseded", "manual_attention_required"]),
   holder_start_mismatch: new Set(["safe_free", "superseded", "manual_attention_required"]),
@@ -31396,7 +31405,7 @@ function reconciliationLogPath(workspace) {
   return `${leasePath(workspace).slice(0, -".json".length)}.reconcile.jsonl`;
 }
 function appendRecord(workspace, record) {
-  mkdirSync12(leaseDir(workspace), { recursive: true, mode: 448 });
+  mkdirSync11(leaseDir(workspace), { recursive: true, mode: 448 });
   appendFileSync3(reconciliationLogPath(workspace), `${JSON.stringify(record)}
 `, { mode: 384 });
 }
@@ -31404,7 +31413,7 @@ function readLogAt(path) {
   if (!existsSync23(path))
     return [];
   const out = [];
-  for (const line of readFileSync17(path, "utf-8").split(`
+  for (const line of readFileSync16(path, "utf-8").split(`
 `)) {
     if (!line.trim())
       continue;
@@ -31456,11 +31465,11 @@ function projectUncertainWorkspaces(scope, probe = procLeaseProbe()) {
     if (!entry.endsWith(".json"))
       continue;
     const key = entry.slice(0, -".json".length);
-    const lease = readLeaseFile(join25(dir, entry));
+    const lease = readLeaseFile(join24(dir, entry));
     const status = lease ? inspect({ ...scope, worktreePath: lease.worktreePath }, probe) : { state: "uncertain", uncertainReason: "unreadable_record" };
     if (status.state !== "uncertain")
       continue;
-    const log = readLogAt(join25(dir, `${key}.reconcile.jsonl`));
+    const log = readLogAt(join24(dir, `${key}.reconcile.jsonl`));
     const last = log[log.length - 1];
     out.push({
       workspace_key: key,
@@ -31486,7 +31495,7 @@ function projectUncertainWorkspaces(scope, probe = procLeaseProbe()) {
 }
 function readLeaseFile(path) {
   try {
-    const lease = JSON.parse(readFileSync17(path, "utf-8"));
+    const lease = JSON.parse(readFileSync16(path, "utf-8"));
     return typeof lease?.holder?.pid === "number" && typeof lease.worktreePath === "string" ? lease : undefined;
   } catch {
     return;
