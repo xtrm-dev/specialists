@@ -14,8 +14,12 @@
  * request outside those limits is refused with a reason before anything is written, so a
  * prompt that drifts cannot widen what the reviewer can reach.
  *
- * Rounds are counted from the Journal itself (finding entries carrying the round marker), never
- * from process memory: a resumed or replaced reviewer sees the same count as the one it replaced.
+ * Rounds are counted from durable state, never from process memory, and from state the CALLER
+ * cannot vary: the Journal's finding entries on the named Issue, and a host-side record keyed on
+ * the canonical PR itself (owner/repo lower-cased, number as an integer). A replaced reviewer, a
+ * reviewer that names its own task Issue, or a PR spelled with another case or leading zeros all
+ * read the same count (review F-A). Calls for one PR are serialised, because the check, the
+ * append and the dispatch are one decision (review F-B).
  */
 import type { PiSdk } from './pi-sdk.js';
 import type { ParticipantId } from './types.js';
@@ -58,6 +62,8 @@ export type FixRoundValidation = {
     refusal: FixRoundRefusal;
 };
 /** A repo-relative path: no root, no parent segment, no backslash, no whitespace or control char. */
+/** `owner/repo#N` in one spelling: lower-case owner and repo, the number without leading zeros. */
+export declare function canonicalPr(pr: string): string | undefined;
 export declare function isRepoRelativePath(path: string): boolean;
 /**
  * Validate a raw tool call into a request the rest of the module may trust.
@@ -67,7 +73,7 @@ export declare function isRepoRelativePath(path: string): boolean;
  * the repository is refused rather than normalised.
  */
 export declare function validateFixRoundArgs(raw: unknown): FixRoundValidation;
-interface RecordedRound {
+export interface RecordedRound {
     round: number;
     route: string;
     head: string;
@@ -126,6 +132,11 @@ export interface FixRoundToolContext {
     maxRounds: number;
     self: ParticipantId;
     activationId: string;
+    /**
+     * Host-side record of the PR's rounds, keyed on the canonical PR and independent of the Issue the
+     * caller names. Optional so a context without one counts from the Journal alone.
+     */
+    rounds?: FixRoundStore;
     /** Existing finding entries of the Issue, oldest first. */
     listFindings(issueRef: string): Promise<Array<{
         sequence: number;
@@ -163,9 +174,15 @@ export interface FixRoundOutcome {
     text: string;
     details: Record<string, unknown>;
 }
+/** Durable per-PR round record. The key is the canonical PR, never anything the caller chooses. */
+export interface FixRoundStore {
+    load(pr: string): Promise<RecordedRound[]>;
+    save(pr: string, rounds: readonly RecordedRound[]): Promise<void>;
+}
+/** File-backed store under `<dir>/<owner>__<repo>__<number>.json`; writes are atomic (temp + rename). */
+export declare function createFileRoundStore(dir: string): FixRoundStore;
 /** Run one fix-round request. The tool wrapper and the tests both call this. */
 export declare function runFixRound(ctx: FixRoundToolContext, raw: unknown): Promise<FixRoundOutcome>;
 /** Build the one dispatch tool a fix-round reviewer holds. */
 export declare function createFixRoundTools(sdk: PiSdk, ctx: FixRoundToolContext): unknown[];
-export {};
 //# sourceMappingURL=fix-round.d.ts.map

@@ -11668,7 +11668,7 @@ function withDiscoveredExtensionTools(base, discovered) {
   }
   const denied = new Set(base.deniedNativeTools);
   const already = new Set(base.toolsList);
-  const HOST_TOOLS = new Set(["ask_coordinator", "escalate_to_coordinator"]);
+  const HOST_TOOLS = new Set(["ask_coordinator", "escalate_to_coordinator", "dispatch_fix_round"]);
   const safePinned = uniqueOrdered2(pinned).filter((name) => !denied.has(name) && !already.has(name) && !HOST_TOOLS.has(name));
   const toolsList = uniqueOrdered2([...base.toolsList, ...safePinned]);
   const extensionTools = uniqueOrdered2([...base.extensionTools, ...safePinned]);
@@ -23553,6 +23553,7 @@ var RUNTIME_IGNORE_PATTERNS = [
   ".specialists/db/*.db-shm",
   ".specialists/leases/",
   ".specialists/interactions/",
+  ".specialists/fix-rounds/",
   ".specialists/logs/",
   ".specialists/trace.jsonl",
   ".specialists/version-check.json",
@@ -23709,7 +23710,8 @@ function provisionFixRoundWorkspace(cwd, issueRef, role, placement) {
     const worktreePath = join18(mainRoot, ".xtrm", "worktrees", `${basename4(mainRoot)}-fix-${slugify(role)}-${slugify(placement.prIssueRef)}-${tip.slice(0, 12)}`);
     let created = false;
     if (existsSync19(worktreePath)) {
-      const dirty = execFileSync2("git", ["status", "--porcelain"], { cwd: worktreePath, encoding: "utf-8" }).trim();
+      const inTree = (...args) => execFileSync2("git", args, { cwd: worktreePath, encoding: "utf-8" }).trim();
+      const dirty = inTree("status", "--porcelain");
       if (dirty) {
         throw new DispatchRejectedError("fix_round_workspace_dirty", {
           issueRef,
@@ -23717,7 +23719,14 @@ function provisionFixRoundWorkspace(cwd, issueRef, role, placement) {
           note: `${worktreePath} holds uncommitted changes from an earlier round; clean it before another round.`
         });
       }
-      execFileSync2("git", ["checkout", "--detach", tip], { cwd: worktreePath, stdio: "ignore" });
+      const at = inTree("rev-parse", "HEAD");
+      if (at !== tip) {
+        throw new DispatchRejectedError("fix_round_workspace_dirty", {
+          issueRef,
+          workspace: cwd,
+          note: `${worktreePath} is at ${at.slice(0, 12)}, not the reviewed head ${tip.slice(0, 12)}: an earlier round committed there ` + "(pushed or not). Push or discard that work before another round; the tree was not touched."
+        });
+      }
     } else {
       git("worktree", "add", "--detach", worktreePath, tip);
       created = true;
@@ -24121,6 +24130,8 @@ function createAskTools(sdk, ctx) {
 }
 
 // src/activation/fix-round.ts
+import { mkdirSync as mkdirSync8, readFileSync as readFileSync13, renameSync as renameSync4, writeFileSync as writeFileSync6 } from "node:fs";
+import { join as join19 } from "node:path";
 var FIX_ROUND_TOOL = "dispatch_fix_round";
 var FIX_ROUND_HARD_MAX = 2;
 var FIX_ROUND_MARKER = "fix-round";
@@ -24134,6 +24145,15 @@ var MAX_FINDING_TEXT = 600;
 var MAX_FILES = 30;
 var refuse = (reason, note) => ({ ok: false, refusal: { reason, note } });
 var str = (value) => typeof value === "string" ? value.trim() : "";
+function canonicalPr(pr) {
+  const match = pr.trim().match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)#(\d+)$/);
+  if (!match)
+    return;
+  const number = Number(match[3]);
+  if (!Number.isSafeInteger(number) || number < 1)
+    return;
+  return `${match[1].toLowerCase()}/${match[2].toLowerCase()}#${number}`;
+}
 function isRepoRelativePath(path) {
   if (path.length === 0 || path.length > 300)
     return false;
@@ -24158,13 +24178,18 @@ function validateFixRoundArgs(raw) {
   const issueRef = str(input.issue_ref);
   if (!issueRef)
     return refuse("fix_round_issue_required", "issue_ref is required: the finding entry is written on the PR's Issue.");
-  const pr = str(input.pr);
-  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+$/.test(pr)) {
+  const pr = canonicalPr(str(input.pr));
+  if (!pr) {
     return refuse("fix_round_pr_invalid", "pr must be owner/repo#<number>.");
   }
   const reviewUrl = str(input.review_url);
   if (!/^https:\/\/\S+\/pull\/\d+\S*$/.test(reviewUrl)) {
     return refuse("fix_round_review_url_invalid", "review_url must be the https URL of the formal review you posted on the PR.");
+  }
+  const [slug, number] = pr.split("#");
+  const urlPath = reviewUrl.replace(/^https:\/\/[^/]+\//, "").toLowerCase();
+  if (!urlPath.startsWith(`${slug}/pull/${number}`) || /^\d/.test(urlPath.slice(`${slug}/pull/${number}`.length))) {
+    return refuse("fix_round_review_url_mismatch", `review_url does not name ${pr}: a fix round is routed from a review of the PR it fixes.`);
   }
   const head = str(input.head_sha);
   if (!/^[0-9a-f]{7,40}$/i.test(head)) {
@@ -24244,14 +24269,14 @@ function parseFixRounds(entries, pr) {
     const first = lines[0] ?? "";
     const started = first.match(/^fix-round (\d+)\/\d+ pr=(\S+) route=(\S+)/);
     if (started) {
-      if (started[2] === pr) {
+      if (canonicalPr(started[2] ?? "") === pr) {
         const head = lines.find((line) => line.startsWith("head: "))?.slice(6).trim() ?? "";
         rounds.push({ round: Number(started[1]), route: started[3] ?? "", head });
       }
       continue;
     }
     const withdrawn = first.match(/^fix-round-withdrawn (\d+) pr=(\S+)/);
-    if (withdrawn && withdrawn[2] === pr) {
+    if (withdrawn && canonicalPr(withdrawn[2] ?? "") === pr) {
       for (let index = rounds.length - 1;index >= 0; index -= 1) {
         if (rounds[index]?.round === Number(withdrawn[1])) {
           rounds.splice(index, 1);
@@ -24314,6 +24339,54 @@ function buildFixRoundContract(input) {
   ].join(`
 `);
 }
+function createFileRoundStore(dir) {
+  const fileFor = (pr) => join19(dir, `${pr.replace("#", "__").replace("/", "__")}.json`);
+  return {
+    async load(pr) {
+      let raw;
+      try {
+        raw = readFileSync13(fileFor(pr), "utf-8");
+      } catch (error) {
+        if (error.code === "ENOENT")
+          return [];
+        throw error;
+      }
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed.rounds))
+        throw new Error(`round record for ${pr} is malformed`);
+      return parsed.rounds.map((entry) => {
+        const row = entry;
+        if (typeof row.round !== "number" || typeof row.route !== "string" || typeof row.head !== "string") {
+          throw new Error(`round record for ${pr} is malformed`);
+        }
+        return { round: row.round, route: row.route, head: row.head };
+      });
+    },
+    async save(pr, rounds) {
+      mkdirSync8(dir, { recursive: true });
+      const file = fileFor(pr);
+      const temp = `${file}.${process.pid}.tmp`;
+      writeFileSync6(temp, JSON.stringify({ pr, rounds }, null, 2) + `
+`);
+      renameSync4(temp, file);
+    }
+  };
+}
+var prLocks = new Map;
+async function withPrLock(pr, work) {
+  const previous = prLocks.get(pr) ?? Promise.resolve();
+  const run = previous.then(work, work);
+  const tail = run.catch(() => {
+    return;
+  });
+  prLocks.set(pr, tail);
+  try {
+    return await run;
+  } finally {
+    if (prLocks.get(pr) === tail)
+      prLocks.delete(pr);
+  }
+}
 async function runFixRound(ctx, raw) {
   const validated = validateFixRoundArgs(raw);
   if (!validated.ok) {
@@ -24325,10 +24398,23 @@ async function runFixRound(ctx, raw) {
     };
   }
   const args = validated.value;
+  const decided = await withPrLock(args.pr, () => runFixRoundLocked(ctx, args));
+  if (!("escalation" in decided))
+    return decided;
+  const answer = await ctx.escalate(decided.escalation.body);
+  return {
+    ok: false,
+    text: `Refused (fix_round_limit): ${decided.escalation.rounds} of ${decided.escalation.maxRounds} automatic rounds already ran for ${args.pr}. ` + `You escalated to the coordinator; the answer: ${answer}`,
+    details: { refused: "fix_round_limit", rounds: decided.escalation.rounds }
+  };
+}
+async function runFixRoundLocked(ctx, args) {
   const maxRounds = Math.min(ctx.maxRounds, FIX_ROUND_HARD_MAX);
   let recorded;
   try {
-    recorded = parseFixRounds(await ctx.listFindings(args.issue_ref), args.pr);
+    const fromJournal = parseFixRounds(await ctx.listFindings(args.issue_ref), args.pr);
+    const fromStore = ctx.rounds ? await ctx.rounds.load(args.pr) : [];
+    recorded = fromStore.length > fromJournal.length ? fromStore : fromJournal;
   } catch (error) {
     const note = error instanceof Error ? error.message : String(error);
     ctx.emit?.("fix_round_refused", { reason: "fix_round_count_unavailable" });
@@ -24351,11 +24437,12 @@ async function runFixRound(ctx, raw) {
   const prior = recorded.length;
   if (prior >= maxRounds) {
     ctx.emit?.("fix_round_limit", { pr: args.pr, rounds: prior });
-    const answer = await ctx.escalate(`Fix round limit reached for ${args.pr} (Issue ${args.issue_ref}): ${prior} automatic round(s) already ran and the head ` + `${args.head_sha} is still PARTIAL (review ${args.review_url}). A third automatic round is not allowed. ` + "Decide who fixes the remaining findings, or whether the PR is re-scoped.");
     return {
-      ok: false,
-      text: `Refused (fix_round_limit): ${prior} of ${maxRounds} automatic rounds already ran for ${args.pr}. ` + `You escalated to the coordinator; the answer: ${answer}`,
-      details: { refused: "fix_round_limit", rounds: prior }
+      escalation: {
+        rounds: prior,
+        maxRounds,
+        body: `Fix round limit reached for ${args.pr} (Issue ${args.issue_ref}): ${prior} automatic round(s) already ran and the head ` + `${args.head_sha} is still PARTIAL (review ${args.review_url}). A third automatic round is not allowed. ` + "Decide who fixes the remaining findings, or whether the PR is re-scoped."
+      }
     };
   }
   const round = prior + 1;
@@ -24391,6 +24478,21 @@ async function runFixRound(ctx, raw) {
     };
   }
   ctx.emit?.("fix_round_recorded", { pr: args.pr, round, route: args.route, finding_seq: sequence });
+  const counted = [...recorded, { round, route: args.route, head: args.head_sha }];
+  if (ctx.rounds) {
+    try {
+      await ctx.rounds.save(args.pr, counted);
+    } catch (error) {
+      const note = error instanceof Error ? error.message : String(error);
+      await withdraw(ctx, args, round, counted, `round record unavailable: ${note}`);
+      ctx.emit?.("fix_round_refused", { reason: "fix_round_count_unavailable" });
+      return {
+        ok: false,
+        text: `Refused (fix_round_count_unavailable): the round could not be recorded for ${args.pr}, so nothing was dispatched: ${note}. Escalate this blocker to the coordinator.`,
+        details: { refused: "fix_round_count_unavailable" }
+      };
+    }
+  }
   if (args.route === "author") {
     return {
       ok: true,
@@ -24417,7 +24519,7 @@ async function runFixRound(ctx, raw) {
   });
   const check = validateContractText(contract);
   if (!check.ok) {
-    await withdraw(ctx, args, round, `rendered contract invalid: ${JSON.stringify(check)}`);
+    await withdraw(ctx, args, round, counted, `rendered contract invalid: ${JSON.stringify(check)}`);
     return { ok: false, text: "Refused (fix_round_contract_invalid): the host could not render a valid executor contract. Escalate to the coordinator.", details: { refused: "fix_round_contract_invalid" } };
   }
   try {
@@ -24452,7 +24554,7 @@ finding entry: seq ${sequence}`);
   } catch (error) {
     const note = error instanceof Error ? error.message : String(error);
     const reason = error.reason ?? "fix_round_dispatch_failed";
-    await withdraw(ctx, args, round, `${reason}: ${note}`);
+    await withdraw(ctx, args, round, counted, `${reason}: ${note}`);
     ctx.emit?.("fix_round_refused", { reason });
     return {
       ok: false,
@@ -24461,10 +24563,13 @@ finding entry: seq ${sequence}`);
     };
   }
 }
-async function withdraw(ctx, args, round, why) {
+async function withdraw(ctx, args, round, counted, why) {
   try {
     await ctx.appendFinding(args.issue_ref, `${WITHDRAWN_MARKER} ${round} pr=${args.pr}
 ${why.slice(0, MAX_NOTE_CHARS)}`);
+  } catch {}
+  try {
+    await ctx.rounds?.save(args.pr, counted.filter((entry) => entry.round !== round));
   } catch {}
 }
 function createFixRoundTools(sdk, ctx) {
@@ -24499,6 +24604,7 @@ function createFixRoundTools(sdk, ctx) {
         },
         required: ["issue_ref", "pr", "review_url", "head_sha", "branch", "route", "findings"]
       },
+      executionMode: "sequential",
       execute: async (_toolCallId, args) => {
         const outcome = await runFixRound(ctx, args);
         return { content: [{ type: "text", text: outcome.text }], details: outcome.details };
@@ -24508,10 +24614,10 @@ function createFixRoundTools(sdk, ctx) {
 }
 
 // src/activation/control/server.ts
-import { chmodSync as chmodSync2, mkdirSync as mkdirSync8, readdirSync as readdirSync5, readFileSync as readFileSync13, unlinkSync as unlinkSync3, writeFileSync as writeFileSync6 } from "node:fs";
+import { chmodSync as chmodSync2, mkdirSync as mkdirSync9, readdirSync as readdirSync5, readFileSync as readFileSync14, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
 import { createServer as createServer2 } from "node:net";
 import { homedir as homedir10 } from "node:os";
-import { join as join19 } from "node:path";
+import { join as join20 } from "node:path";
 
 // src/activation/control/protocol.ts
 var CONTROL_PROTOCOL_VERSION = 1;
@@ -24524,12 +24630,12 @@ function controlError(code, message) {
 function controlDir(env = process.env) {
   if (env.SPECIALISTS_CONTROL_DIR)
     return env.SPECIALISTS_CONTROL_DIR;
-  const stateHome = env.XDG_STATE_HOME ?? join19(homedir10(), ".local", "state");
-  return join19(stateHome, "specialists", "control");
+  const stateHome = env.XDG_STATE_HOME ?? join20(homedir10(), ".local", "state");
+  return join20(stateHome, "specialists", "control");
 }
 function procStartOf(pid) {
   try {
-    const stat = readFileSync13(`/proc/${pid}/stat`, "utf8");
+    const stat = readFileSync14(`/proc/${pid}/stat`, "utf8");
     const tail = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
     const start = Number(tail[19]);
     return Number.isFinite(start) ? start : 0;
@@ -24539,17 +24645,17 @@ function procStartOf(pid) {
 }
 function packageVersion() {
   try {
-    const parsed = JSON.parse(readFileSync13(new URL("../../../package.json", import.meta.url), "utf8"));
+    const parsed = JSON.parse(readFileSync14(new URL("../../../package.json", import.meta.url), "utf8"));
     return typeof parsed.version === "string" ? parsed.version : "0.0.0";
   } catch {
     return "0.0.0";
   }
 }
 function socketPathFor(dir, pid) {
-  return join19(dir, `${pid}.sock`);
+  return join20(dir, `${pid}.sock`);
 }
 function metaPathFor(dir, pid) {
-  return join19(dir, `${pid}.json`);
+  return join20(dir, `${pid}.json`);
 }
 function reapStaleControlFiles(dir) {
   const removed = [];
@@ -24571,7 +24677,7 @@ function reapStaleControlFiles(dir) {
     let matches = alive;
     if (alive) {
       try {
-        const recorded = JSON.parse(readFileSync13(meta, "utf8"));
+        const recorded = JSON.parse(readFileSync14(meta, "utf8"));
         matches = recorded.proc_start === procStartOf(pid);
       } catch {
         matches = true;
@@ -24848,7 +24954,7 @@ async function startControlServer(options) {
   const now = options.now ?? (() => Date.now());
   const env = options.env ?? process.env;
   const dir = options.dir ?? controlDir(env);
-  mkdirSync8(dir, { recursive: true, mode: 448 });
+  mkdirSync9(dir, { recursive: true, mode: 448 });
   try {
     chmodSync2(dir, 448);
   } catch {}
@@ -24899,7 +25005,7 @@ async function startControlServer(options) {
   try {
     chmodSync2(path, 384);
   } catch {}
-  writeFileSync6(metaPathFor(dir, pid), JSON.stringify(meta, null, 2) + `
+  writeFileSync7(metaPathFor(dir, pid), JSON.stringify(meta, null, 2) + `
 `, { mode: 384 });
   server.unref();
   const cleanup = () => {
@@ -24923,7 +25029,7 @@ async function startControlServer(options) {
 
 // src/activation/pi-sdk.ts
 import { existsSync as existsSync20 } from "node:fs";
-import { join as join20 } from "node:path";
+import { join as join21 } from "node:path";
 import { pathToFileURL as pathToFileURL2 } from "node:url";
 var PI_SDK_PACKAGE = "@earendil-works/pi-coding-agent";
 var REQUIRED_EXPORTS = [
@@ -24954,7 +25060,7 @@ function piSdkCandidates(deps = {}) {
   const exists = deps.exists ?? existsSync20;
   const candidates = [PI_SDK_PACKAGE];
   for (const root of resolveGlobalNodeModulesDirs(deps)) {
-    const entry = join20(root, PI_SDK_PACKAGE, "dist", "index.js");
+    const entry = join21(root, PI_SDK_PACKAGE, "dist", "index.js");
     if (exists(entry))
       candidates.push(pathToFileURL2(entry).href);
   }
@@ -26203,8 +26309,8 @@ function saveState(store, record, state, note, links = {}, refusal) {
 }
 
 // src/activation/settlement-store.ts
-import { mkdirSync as mkdirSync9, readFileSync as readFileSync14, readdirSync as readdirSync6, writeFileSync as writeFileSync7 } from "node:fs";
-import { join as join21 } from "node:path";
+import { mkdirSync as mkdirSync10, readFileSync as readFileSync15, readdirSync as readdirSync6, writeFileSync as writeFileSync8 } from "node:fs";
+import { join as join22 } from "node:path";
 function safeSegment(id) {
   const safe = id.replace(/[^A-Za-z0-9.:_-]/g, "_");
   if (!safe || safe === "." || safe === "..")
@@ -26225,17 +26331,17 @@ function publicationStateOf(record) {
   return record.publication?.state === "refused" ? "refused" : "pending";
 }
 function createFileSettlementStore(root) {
-  const pathFor = (activationId, attemptId) => join21(root, safeSegment(activationId), `${safeSegment(attemptId)}.json`);
+  const pathFor = (activationId, attemptId) => join22(root, safeSegment(activationId), `${safeSegment(attemptId)}.json`);
   return {
     save(record) {
       const path = pathFor(record.activationId, record.attemptId);
-      mkdirSync9(join21(root, safeSegment(record.activationId)), { recursive: true });
-      writeFileSync7(path, JSON.stringify(record), "utf8");
+      mkdirSync10(join22(root, safeSegment(record.activationId)), { recursive: true });
+      writeFileSync8(path, JSON.stringify(record), "utf8");
       return `${safeSegment(record.activationId)}/${safeSegment(record.attemptId)}.json`;
     },
     get(activationId, attemptId) {
       try {
-        return JSON.parse(readFileSync14(pathFor(activationId, attemptId), "utf8"));
+        return JSON.parse(readFileSync15(pathFor(activationId, attemptId), "utf8"));
       } catch {
         return;
       }
@@ -26243,14 +26349,14 @@ function createFileSettlementStore(root) {
     listAttempts(activationId) {
       let files;
       try {
-        files = readdirSync6(join21(root, safeSegment(activationId)));
+        files = readdirSync6(join22(root, safeSegment(activationId)));
       } catch {
         return [];
       }
       const out = [];
       for (const file of files.filter((f) => f.endsWith(".json")).sort()) {
         try {
-          out.push(JSON.parse(readFileSync14(join21(root, safeSegment(activationId), file), "utf8")));
+          out.push(JSON.parse(readFileSync15(join22(root, safeSegment(activationId), file), "utf8")));
         } catch {}
       }
       return out;
@@ -26279,14 +26385,14 @@ function createFileSettlementStore(root) {
   function readActivationDir(activation) {
     let files;
     try {
-      files = readdirSync6(join21(root, activation));
+      files = readdirSync6(join22(root, activation));
     } catch {
       return [];
     }
     const out = [];
     for (const file of files.filter((f) => f.endsWith(".json")).sort()) {
       try {
-        out.push(JSON.parse(readFileSync14(join21(root, activation, file), "utf8")));
+        out.push(JSON.parse(readFileSync15(join22(root, activation, file), "utf8")));
       } catch {}
     }
     return out;
@@ -26294,7 +26400,7 @@ function createFileSettlementStore(root) {
 }
 
 // src/activation/native-host.ts
-import { join as join23 } from "node:path";
+import { join as join24 } from "node:path";
 
 // src/activation/host-budget.ts
 var HOST_BUDGET_SCHEMA = "xtrm.host-budget.v1";
@@ -26387,13 +26493,13 @@ function hostBudgetOutcome(result) {
 }
 
 // src/activation/live-agents-report.ts
-import { mkdirSync as mkdirSync10, renameSync as renameSync4, rmSync as rmSync3, writeFileSync as writeFileSync8 } from "node:fs";
+import { mkdirSync as mkdirSync11, renameSync as renameSync5, rmSync as rmSync3, writeFileSync as writeFileSync9 } from "node:fs";
 import { homedir as homedir11 } from "node:os";
-import { join as join22 } from "node:path";
+import { join as join23 } from "node:path";
 var LIVE_AGENTS_SCHEMA = "xtrm.live-agents.v1";
 function liveAgentsDir(env = process.env, home = homedir11()) {
   const override = env.XTRM_LIVE_AGENTS_DIR?.trim();
-  return override ? override : join22(home, ".xtrm", "state", "live-agents");
+  return override ? override : join23(home, ".xtrm", "state", "live-agents");
 }
 var NOT_LIVE = new Set(["stopped", "failed"]);
 function countInProcessActivations(snapshots) {
@@ -26413,7 +26519,7 @@ function installExitHook() {
 function createFileLiveAgentsReporter(input = {}) {
   const dir = input.dir ?? liveAgentsDir();
   const pid = input.pid ?? process.pid;
-  const file = join22(dir, `${pid}.json`);
+  const file = join23(dir, `${pid}.json`);
   let last = 0;
   let warned = false;
   const warn = (error) => {
@@ -26430,10 +26536,10 @@ function createFileLiveAgentsReporter(input = {}) {
         if (count === 0) {
           rmSync3(file, { force: true });
         } else {
-          mkdirSync10(dir, { recursive: true });
+          mkdirSync11(dir, { recursive: true });
           const temporary = `${file}.${pid}.tmp`;
-          writeFileSync8(temporary, JSON.stringify({ schema: LIVE_AGENTS_SCHEMA, pid, inProcessActivations: count, updatedAt: new Date().toISOString() }));
-          renameSync4(temporary, file);
+          writeFileSync9(temporary, JSON.stringify({ schema: LIVE_AGENTS_SCHEMA, pid, inProcessActivations: count, updatedAt: new Date().toISOString() }));
+          renameSync5(temporary, file);
         }
         last = count;
       } catch (error) {
@@ -26517,7 +26623,7 @@ function isNonLocalExtensionSource(source) {
 }
 var defaultExtensionSourceResolutionEnv = {
   globalNodeModulesDirs: resolveGlobalNodeModulesDirs,
-  manifestExists: (packagePath) => existsSync21(join23(packagePath, "package.json")),
+  manifestExists: (packagePath) => existsSync21(join24(packagePath, "package.json")),
   piAgentDir: () => {
     return;
   }
@@ -26526,7 +26632,7 @@ function resolveNpmExtensionSource(source, env = defaultExtensionSourceResolutio
   const packageName = parseNpmSourceName(source);
   if (!packageName)
     return null;
-  return env.globalNodeModulesDirs().map((root) => join23(root, packageName)).find(env.manifestExists) ?? null;
+  return env.globalNodeModulesDirs().map((root) => join24(root, packageName)).find(env.manifestExists) ?? null;
 }
 function resolveGitExtensionSource(source, env = defaultExtensionSourceResolutionEnv) {
   if (!source.startsWith("git:"))
@@ -26539,7 +26645,7 @@ function resolveGitExtensionSource(source, env = defaultExtensionSourceResolutio
   const agentDir = env.piAgentDir?.();
   if (!agentDir)
     return null;
-  const checkoutPath = join23(agentDir, "git", spec);
+  const checkoutPath = join24(agentDir, "git", spec);
   return env.manifestExists(checkoutPath) ? checkoutPath : null;
 }
 function expectedRemoteExtensionLabels(declaredSources, skippedSources) {
@@ -26672,7 +26778,7 @@ async function discoverDynamicExtensionTools(input) {
     const refusedCollisions = [];
     const refusedProvenance = [];
     for (const name of discoveredRaw) {
-      if (name === ASK_TOOL || name === ESCALATE_TOOL || name === FIX_ROUND_TOOL) {
+      if (HOST_TOOL_NAMES.includes(name)) {
         refusedProvenance.push(name);
         continue;
       }
@@ -26707,6 +26813,7 @@ async function bindActivationSession(session) {
     return { bound: false, error: error instanceof Error ? error.message : String(error) };
   }
 }
+var HOST_TOOL_NAMES = [ASK_TOOL, ESCALATE_TOOL, FIX_ROUND_TOOL];
 var FIX_ROUND_WAKE_INTERVAL_MS = 5000;
 var FIX_ROUND_WAKE_ATTEMPTS = 120;
 function processAlive(pid) {
@@ -26777,6 +26884,7 @@ class NativeActivationHost {
   identityEnvRun;
   cwd;
   provisionWriterWorkspace;
+  fixRoundWake;
   provisionFixRoundWorkspace;
   backgroundTaskAlive;
   backgroundTasks = new Map;
@@ -26812,6 +26920,7 @@ class NativeActivationHost {
     this.cwd = deps.cwd ?? process.cwd();
     setRuntimeDiagnosticsSink(createFileDiagnosticsSink(runtimeDiagnosticsSinkPath(this.cwd)));
     this.provisionWriterWorkspace = deps.provisionWriterWorkspace ?? provisionWriterWorkspace;
+    this.fixRoundWake = deps.fixRoundWake ?? { intervalMs: FIX_ROUND_WAKE_INTERVAL_MS, attempts: FIX_ROUND_WAKE_ATTEMPTS };
     this.provisionFixRoundWorkspace = deps.provisionFixRoundWorkspace ?? provisionFixRoundWorkspace;
     this.backgroundTaskAlive = deps.backgroundTaskAlive ?? processAlive;
     this.backgroundPollMs = deps.backgroundPollMs ?? 5000;
@@ -26827,7 +26936,7 @@ class NativeActivationHost {
     this.stopAbortTimeoutMs = deps.stopAbortTimeoutMs;
     this.piVersion = deps.piVersion;
     this.authority = deps.authority ?? NULL_AUTHORITY_WRITER;
-    this.settlements = deps.settlements ?? createFileSettlementStore(join23(this.cwd, ".specialists", "settlements"));
+    this.settlements = deps.settlements ?? createFileSettlementStore(join24(this.cwd, ".specialists", "settlements"));
     this.admission = deps.admission ?? ((candidate, tier, contract) => validateBeforeRun(candidate, tier, contract));
     this.hostBudget = deps.hostBudget ?? createXtHostBudgetGate();
     this.liveAgents = deps.liveAgents ?? createFileLiveAgentsReporter();
@@ -27274,7 +27383,7 @@ class NativeActivationHost {
         agentDir: sdk.getAgentDir(),
         dynamicExtensions,
         model: modelCheck.model,
-        reservedNames: [...toolContract.nativeTools, ...toolContract.extensionTools, ASK_TOOL, ESCALATE_TOOL, FIX_ROUND_TOOL],
+        reservedNames: [...toolContract.nativeTools, ...toolContract.extensionTools, ...HOST_TOOL_NAMES],
         allowedRemoteSources: expectedRemoteExtensionLabels(declaredExtensions, skippedDeclaredSources)
       });
       if (dynamicExtensions.length > 0)
@@ -27486,6 +27595,7 @@ class NativeActivationHost {
       maxRounds: Math.min(fixRoundConfig.max_rounds ?? FIX_ROUND_HARD_MAX, FIX_ROUND_HARD_MAX),
       self: participantId,
       activationId,
+      rounds: createFileRoundStore(join24(this.cwd, ".specialists", "fix-rounds")),
       listFindings: async (ref) => {
         if (!workItems.listEntrySummaries)
           throw new Error("this work boundary cannot list Journal entries");
@@ -27859,20 +27969,24 @@ class NativeActivationHost {
     }
   }
   wakeReviewerAfterFixRound(args) {
+    const known = this.registry.get(args.reviewerActivationId)?.snapshot;
+    const identity = {
+      activationId: args.reviewerActivationId,
+      attemptId: known?.attemptId ?? "unknown",
+      participantId: known?.participantId ?? "unknown",
+      specialist: known?.specialist ?? PR_REVIEWER_SPECIALIST,
+      beadId: known?.issueRef ?? args.prIssueRef
+    };
     const emitFor = (name, payload) => {
-      const record = this.registry.get(args.reviewerActivationId);
-      if (!record)
-        return;
       this.forensics.emit({
-        activationId: args.reviewerActivationId,
-        attemptId: record.snapshot.attemptId,
-        participantId: record.snapshot.participantId,
-        specialist: record.snapshot.specialist,
-        beadId: record.snapshot.issueRef,
+        ...identity,
+        attemptId: this.registry.get(args.reviewerActivationId)?.snapshot.attemptId ?? identity.attemptId,
         name,
         payload
       });
     };
+    const intervalMs = this.fixRoundWake.intervalMs;
+    const attempts = this.fixRoundWake.attempts;
     (async () => {
       let outcome;
       try {
@@ -27881,11 +27995,19 @@ class NativeActivationHost {
       } catch (error) {
         outcome = `executor ${args.executorActivationId} failed: ${error instanceof Error ? error.message : String(error)}. Its fix did not land.`;
       }
-      for (let attempt = 0;attempt < FIX_ROUND_WAKE_ATTEMPTS; attempt += 1) {
+      let why = `the reviewer was still busy after ${attempts} checks`;
+      for (let attempt = 0;attempt < attempts; attempt += 1) {
         const record = this.registry.get(args.reviewerActivationId);
-        if (!record)
-          return;
-        if (FAMILY_RESUMABLE_STATES.has(record.snapshot.state)) {
+        if (!record) {
+          why = "the reviewer is no longer registered (stopped or removed)";
+          break;
+        }
+        const state = record.snapshot.state;
+        if (state === "stopping" || state === "stopped" || state === "failed") {
+          why = `the reviewer is ${state}`;
+          break;
+        }
+        if (FAMILY_RESUMABLE_STATES.has(state)) {
           const prompt = [
             deltaReviewPrompt({
               familyKey: record.snapshot.reviewFamilyKey ?? reviewFamilyKey({ issueRef: args.prIssueRef, pr: args.pr }) ?? `issue:${args.prIssueRef}`,
@@ -27903,17 +28025,19 @@ class NativeActivationHost {
             emitFor("fix_round_reviewer_woken", { executor_activation: args.executorActivationId, pr: args.pr });
             return;
           } catch (error) {
-            emitFor("fix_round_wake_failed", { reason: error instanceof DispatchRejectedError ? error.reason : "unexpected_error" });
+            const reason = error instanceof DispatchRejectedError ? error.reason : "unexpected_error";
+            emitFor("fix_round_wake_failed", { reason });
+            why = `the resume was refused (${reason})`;
             break;
           }
         }
-        await new Promise((resolve) => setTimeout(resolve, FIX_ROUND_WAKE_INTERVAL_MS));
+        await new Promise((resolve) => setTimeout(resolve, intervalMs));
       }
-      emitFor("fix_round_wake_undelivered", { executor_activation: args.executorActivationId, pr: args.pr });
+      emitFor("fix_round_wake_undelivered", { executor_activation: args.executorActivationId, pr: args.pr, why });
       try {
         const boundary = await this.resolveWorkItems();
         await boundary.journal(args.prIssueRef, "note", {
-          summary: `fix-round wake undelivered for ${args.pr}: ${outcome} The reviewer ${args.reviewerActivationId} could not be resumed, ` + "so nobody is delta-reviewing the new head. Coordinator: resume or replace the reviewer."
+          summary: `fix-round wake undelivered for ${args.pr}: ${outcome} The reviewer ${args.reviewerActivationId} was not resumed (${why}), ` + "so nobody is delta-reviewing the new head. Coordinator: resume or replace the reviewer."
         });
       } catch {}
     })();
@@ -29316,11 +29440,11 @@ import { fileURLToPath as fileURLToPath6 } from "node:url";
 
 // src/activation/build-identity.ts
 import { createHash as createHash6 } from "node:crypto";
-import { readFileSync as readFileSync15 } from "node:fs";
+import { readFileSync as readFileSync16 } from "node:fs";
 var BUILD_ID_BYTES = 12;
 var UNKNOWN_BUILD_ID = "unknown";
 function hashFileBytes(path) {
-  return createHash6("sha256").update(readFileSync15(path)).digest("hex");
+  return createHash6("sha256").update(readFileSync16(path)).digest("hex");
 }
 function shortBuildId(hash) {
   return hash.slice(0, BUILD_ID_BYTES);
@@ -31193,9 +31317,9 @@ async function verifyExactLineCitation(evidence, claim) {
 import { resolve as resolve12 } from "node:path";
 
 // src/activation/workspace-reconcile.ts
-import { appendFileSync as appendFileSync3, existsSync as existsSync23, mkdirSync as mkdirSync11, readdirSync as readdirSync7, readFileSync as readFileSync16, unlinkSync as unlinkSync5 } from "node:fs";
+import { appendFileSync as appendFileSync3, existsSync as existsSync23, mkdirSync as mkdirSync12, readdirSync as readdirSync7, readFileSync as readFileSync17, unlinkSync as unlinkSync5 } from "node:fs";
 import { userInfo } from "node:os";
-import { join as join24 } from "node:path";
+import { join as join25 } from "node:path";
 var PERMITTED = {
   holder_process_gone: new Set(["safe_free", "superseded", "manual_attention_required"]),
   holder_start_mismatch: new Set(["safe_free", "superseded", "manual_attention_required"]),
@@ -31272,7 +31396,7 @@ function reconciliationLogPath(workspace) {
   return `${leasePath(workspace).slice(0, -".json".length)}.reconcile.jsonl`;
 }
 function appendRecord(workspace, record) {
-  mkdirSync11(leaseDir(workspace), { recursive: true, mode: 448 });
+  mkdirSync12(leaseDir(workspace), { recursive: true, mode: 448 });
   appendFileSync3(reconciliationLogPath(workspace), `${JSON.stringify(record)}
 `, { mode: 384 });
 }
@@ -31280,7 +31404,7 @@ function readLogAt(path) {
   if (!existsSync23(path))
     return [];
   const out = [];
-  for (const line of readFileSync16(path, "utf-8").split(`
+  for (const line of readFileSync17(path, "utf-8").split(`
 `)) {
     if (!line.trim())
       continue;
@@ -31332,11 +31456,11 @@ function projectUncertainWorkspaces(scope, probe = procLeaseProbe()) {
     if (!entry.endsWith(".json"))
       continue;
     const key = entry.slice(0, -".json".length);
-    const lease = readLeaseFile(join24(dir, entry));
+    const lease = readLeaseFile(join25(dir, entry));
     const status = lease ? inspect({ ...scope, worktreePath: lease.worktreePath }, probe) : { state: "uncertain", uncertainReason: "unreadable_record" };
     if (status.state !== "uncertain")
       continue;
-    const log = readLogAt(join24(dir, `${key}.reconcile.jsonl`));
+    const log = readLogAt(join25(dir, `${key}.reconcile.jsonl`));
     const last = log[log.length - 1];
     out.push({
       workspace_key: key,
@@ -31362,7 +31486,7 @@ function projectUncertainWorkspaces(scope, probe = procLeaseProbe()) {
 }
 function readLeaseFile(path) {
   try {
-    const lease = JSON.parse(readFileSync16(path, "utf-8"));
+    const lease = JSON.parse(readFileSync17(path, "utf-8"));
     return typeof lease?.holder?.pid === "number" && typeof lease.worktreePath === "string" ? lease : undefined;
   } catch {
     return;

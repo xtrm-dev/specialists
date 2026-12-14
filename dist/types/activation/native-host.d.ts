@@ -329,6 +329,12 @@ export declare function bindActivationSession(session: Pick<PiAgentSessionLike, 
     bound: boolean;
     error?: string;
 }>;
+/**
+ * Every tool name the host itself registers on a session. An extension may not register one, and
+ * discovery never pins one. ONE list, so adding a host tool cannot reach one use site and miss the
+ * other (review: the fix-round name was absent from a literal copy).
+ */
+export declare const HOST_TOOL_NAMES: readonly string[];
 export declare function createActivationResourceLoader(sdk: PiSdk, options: {
     cwd: string;
     skillPaths: string[];
@@ -437,6 +443,11 @@ export interface NativeActivationHostDeps {
     cwd?: string;
     /** The isolated worktree a writer runs in. Defaults to `provisionWriterWorkspace` (git). */
     provisionWriterWorkspace?: (cwd: string, issueRef: string, role: string) => ProvisionedWorkspace;
+    /** Fix-round wake polling: how often, and how many times, to check that the reviewer is idle. Tests shorten it. */
+    fixRoundWake?: {
+        intervalMs: number;
+        attempts: number;
+    };
     /** The worktree a fix-round executor runs in, detached at the PR head. Defaults to `provisionFixRoundWorkspace` (git). */
     provisionFixRoundWorkspace?: (cwd: string, issueRef: string, role: string, placement: FixRoundPlacement) => ProvisionedWorkspace;
     /** Background tasks this activation started that are still running; see `liveBackgroundTasks`. */
@@ -569,6 +580,7 @@ export declare class NativeActivationHost {
     private readonly identityEnvRun?;
     private readonly cwd;
     private readonly provisionWriterWorkspace;
+    private readonly fixRoundWake;
     private readonly provisionFixRoundWorkspace;
     private readonly backgroundTaskAlive;
     /**

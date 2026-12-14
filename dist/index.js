@@ -22108,7 +22108,7 @@ function withDiscoveredExtensionTools(base, discovered) {
   }
   const denied = new Set(base.deniedNativeTools);
   const already = new Set(base.toolsList);
-  const HOST_TOOLS = new Set(["ask_coordinator", "escalate_to_coordinator"]);
+  const HOST_TOOLS = new Set(["ask_coordinator", "escalate_to_coordinator", "dispatch_fix_round"]);
   const safePinned = uniqueOrdered2(pinned).filter((name) => !denied.has(name) && !already.has(name) && !HOST_TOOLS.has(name));
   const toolsList = uniqueOrdered2([...base.toolsList, ...safePinned]);
   const extensionTools = uniqueOrdered2([...base.extensionTools, ...safePinned]);
@@ -26233,6 +26233,7 @@ var init_runtime_ignore = __esm(() => {
     ".specialists/db/*.db-shm",
     ".specialists/leases/",
     ".specialists/interactions/",
+    ".specialists/fix-rounds/",
     ".specialists/logs/",
     ".specialists/trace.jsonl",
     ".specialists/version-check.json",
@@ -61276,7 +61277,8 @@ function provisionFixRoundWorkspace(cwd, issueRef, role, placement) {
     const worktreePath = join54(mainRoot, ".xtrm", "worktrees", `${basename12(mainRoot)}-fix-${slugify2(role)}-${slugify2(placement.prIssueRef)}-${tip.slice(0, 12)}`);
     let created = false;
     if (existsSync50(worktreePath)) {
-      const dirty = execFileSync5("git", ["status", "--porcelain"], { cwd: worktreePath, encoding: "utf-8" }).trim();
+      const inTree = (...args) => execFileSync5("git", args, { cwd: worktreePath, encoding: "utf-8" }).trim();
+      const dirty = inTree("status", "--porcelain");
       if (dirty) {
         throw new DispatchRejectedError("fix_round_workspace_dirty", {
           issueRef,
@@ -61284,7 +61286,14 @@ function provisionFixRoundWorkspace(cwd, issueRef, role, placement) {
           note: `${worktreePath} holds uncommitted changes from an earlier round; clean it before another round.`
         });
       }
-      execFileSync5("git", ["checkout", "--detach", tip], { cwd: worktreePath, stdio: "ignore" });
+      const at = inTree("rev-parse", "HEAD");
+      if (at !== tip) {
+        throw new DispatchRejectedError("fix_round_workspace_dirty", {
+          issueRef,
+          workspace: cwd,
+          note: `${worktreePath} is at ${at.slice(0, 12)}, not the reviewed head ${tip.slice(0, 12)}: an earlier round committed there ` + "(pushed or not). Push or discard that work before another round; the tree was not touched."
+        });
+      }
     } else {
       git("worktree", "add", "--detach", worktreePath, tip);
       created = true;
@@ -96896,6 +96905,17 @@ var ASK_TOOL = "ask_coordinator", ESCALATE_TOOL = "escalate_to_coordinator", too
 });
 
 // src/activation/fix-round.ts
+import { mkdirSync as mkdirSync26, readFileSync as readFileSync51, renameSync as renameSync9, writeFileSync as writeFileSync27 } from "fs";
+import { join as join63 } from "path";
+function canonicalPr(pr) {
+  const match = pr.trim().match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)#(\d+)$/);
+  if (!match)
+    return;
+  const number = Number(match[3]);
+  if (!Number.isSafeInteger(number) || number < 1)
+    return;
+  return `${match[1].toLowerCase()}/${match[2].toLowerCase()}#${number}`;
+}
 function isRepoRelativePath(path) {
   if (path.length === 0 || path.length > 300)
     return false;
@@ -96919,13 +96939,18 @@ function validateFixRoundArgs(raw) {
   const issueRef = str(input.issue_ref);
   if (!issueRef)
     return refuse("fix_round_issue_required", "issue_ref is required: the finding entry is written on the PR's Issue.");
-  const pr = str(input.pr);
-  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+$/.test(pr)) {
+  const pr = canonicalPr(str(input.pr));
+  if (!pr) {
     return refuse("fix_round_pr_invalid", "pr must be owner/repo#<number>.");
   }
   const reviewUrl = str(input.review_url);
   if (!/^https:\/\/\S+\/pull\/\d+\S*$/.test(reviewUrl)) {
     return refuse("fix_round_review_url_invalid", "review_url must be the https URL of the formal review you posted on the PR.");
+  }
+  const [slug, number] = pr.split("#");
+  const urlPath = reviewUrl.replace(/^https:\/\/[^/]+\//, "").toLowerCase();
+  if (!urlPath.startsWith(`${slug}/pull/${number}`) || /^\d/.test(urlPath.slice(`${slug}/pull/${number}`.length))) {
+    return refuse("fix_round_review_url_mismatch", `review_url does not name ${pr}: a fix round is routed from a review of the PR it fixes.`);
   }
   const head = str(input.head_sha);
   if (!/^[0-9a-f]{7,40}$/i.test(head)) {
@@ -97005,14 +97030,14 @@ function parseFixRounds(entries, pr) {
     const first = lines[0] ?? "";
     const started = first.match(/^fix-round (\d+)\/\d+ pr=(\S+) route=(\S+)/);
     if (started) {
-      if (started[2] === pr) {
+      if (canonicalPr(started[2] ?? "") === pr) {
         const head = lines.find((line) => line.startsWith("head: "))?.slice(6).trim() ?? "";
         rounds.push({ round: Number(started[1]), route: started[3] ?? "", head });
       }
       continue;
     }
     const withdrawn = first.match(/^fix-round-withdrawn (\d+) pr=(\S+)/);
-    if (withdrawn && withdrawn[2] === pr) {
+    if (withdrawn && canonicalPr(withdrawn[2] ?? "") === pr) {
       for (let index = rounds.length - 1;index >= 0; index -= 1) {
         if (rounds[index]?.round === Number(withdrawn[1])) {
           rounds.splice(index, 1);
@@ -97075,6 +97100,53 @@ function buildFixRoundContract(input) {
   ].join(`
 `);
 }
+function createFileRoundStore(dir) {
+  const fileFor = (pr) => join63(dir, `${pr.replace("#", "__").replace("/", "__")}.json`);
+  return {
+    async load(pr) {
+      let raw;
+      try {
+        raw = readFileSync51(fileFor(pr), "utf-8");
+      } catch (error) {
+        if (error.code === "ENOENT")
+          return [];
+        throw error;
+      }
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed.rounds))
+        throw new Error(`round record for ${pr} is malformed`);
+      return parsed.rounds.map((entry) => {
+        const row = entry;
+        if (typeof row.round !== "number" || typeof row.route !== "string" || typeof row.head !== "string") {
+          throw new Error(`round record for ${pr} is malformed`);
+        }
+        return { round: row.round, route: row.route, head: row.head };
+      });
+    },
+    async save(pr, rounds) {
+      mkdirSync26(dir, { recursive: true });
+      const file = fileFor(pr);
+      const temp = `${file}.${process.pid}.tmp`;
+      writeFileSync27(temp, JSON.stringify({ pr, rounds }, null, 2) + `
+`);
+      renameSync9(temp, file);
+    }
+  };
+}
+async function withPrLock(pr, work) {
+  const previous = prLocks.get(pr) ?? Promise.resolve();
+  const run = previous.then(work, work);
+  const tail = run.catch(() => {
+    return;
+  });
+  prLocks.set(pr, tail);
+  try {
+    return await run;
+  } finally {
+    if (prLocks.get(pr) === tail)
+      prLocks.delete(pr);
+  }
+}
 async function runFixRound(ctx, raw) {
   const validated = validateFixRoundArgs(raw);
   if (!validated.ok) {
@@ -97086,10 +97158,23 @@ async function runFixRound(ctx, raw) {
     };
   }
   const args = validated.value;
+  const decided = await withPrLock(args.pr, () => runFixRoundLocked(ctx, args));
+  if (!("escalation" in decided))
+    return decided;
+  const answer = await ctx.escalate(decided.escalation.body);
+  return {
+    ok: false,
+    text: `Refused (fix_round_limit): ${decided.escalation.rounds} of ${decided.escalation.maxRounds} automatic rounds already ran for ${args.pr}. ` + `You escalated to the coordinator; the answer: ${answer}`,
+    details: { refused: "fix_round_limit", rounds: decided.escalation.rounds }
+  };
+}
+async function runFixRoundLocked(ctx, args) {
   const maxRounds = Math.min(ctx.maxRounds, FIX_ROUND_HARD_MAX);
   let recorded;
   try {
-    recorded = parseFixRounds(await ctx.listFindings(args.issue_ref), args.pr);
+    const fromJournal = parseFixRounds(await ctx.listFindings(args.issue_ref), args.pr);
+    const fromStore = ctx.rounds ? await ctx.rounds.load(args.pr) : [];
+    recorded = fromStore.length > fromJournal.length ? fromStore : fromJournal;
   } catch (error) {
     const note = error instanceof Error ? error.message : String(error);
     ctx.emit?.("fix_round_refused", { reason: "fix_round_count_unavailable" });
@@ -97112,11 +97197,12 @@ async function runFixRound(ctx, raw) {
   const prior = recorded.length;
   if (prior >= maxRounds) {
     ctx.emit?.("fix_round_limit", { pr: args.pr, rounds: prior });
-    const answer = await ctx.escalate(`Fix round limit reached for ${args.pr} (Issue ${args.issue_ref}): ${prior} automatic round(s) already ran and the head ` + `${args.head_sha} is still PARTIAL (review ${args.review_url}). A third automatic round is not allowed. ` + "Decide who fixes the remaining findings, or whether the PR is re-scoped.");
     return {
-      ok: false,
-      text: `Refused (fix_round_limit): ${prior} of ${maxRounds} automatic rounds already ran for ${args.pr}. ` + `You escalated to the coordinator; the answer: ${answer}`,
-      details: { refused: "fix_round_limit", rounds: prior }
+      escalation: {
+        rounds: prior,
+        maxRounds,
+        body: `Fix round limit reached for ${args.pr} (Issue ${args.issue_ref}): ${prior} automatic round(s) already ran and the head ` + `${args.head_sha} is still PARTIAL (review ${args.review_url}). A third automatic round is not allowed. ` + "Decide who fixes the remaining findings, or whether the PR is re-scoped."
+      }
     };
   }
   const round = prior + 1;
@@ -97152,6 +97238,21 @@ async function runFixRound(ctx, raw) {
     };
   }
   ctx.emit?.("fix_round_recorded", { pr: args.pr, round, route: args.route, finding_seq: sequence });
+  const counted = [...recorded, { round, route: args.route, head: args.head_sha }];
+  if (ctx.rounds) {
+    try {
+      await ctx.rounds.save(args.pr, counted);
+    } catch (error) {
+      const note = error instanceof Error ? error.message : String(error);
+      await withdraw(ctx, args, round, counted, `round record unavailable: ${note}`);
+      ctx.emit?.("fix_round_refused", { reason: "fix_round_count_unavailable" });
+      return {
+        ok: false,
+        text: `Refused (fix_round_count_unavailable): the round could not be recorded for ${args.pr}, so nothing was dispatched: ${note}. Escalate this blocker to the coordinator.`,
+        details: { refused: "fix_round_count_unavailable" }
+      };
+    }
+  }
   if (args.route === "author") {
     return {
       ok: true,
@@ -97178,7 +97279,7 @@ async function runFixRound(ctx, raw) {
   });
   const check = validateContractText(contract);
   if (!check.ok) {
-    await withdraw(ctx, args, round, `rendered contract invalid: ${JSON.stringify(check)}`);
+    await withdraw(ctx, args, round, counted, `rendered contract invalid: ${JSON.stringify(check)}`);
     return { ok: false, text: "Refused (fix_round_contract_invalid): the host could not render a valid executor contract. Escalate to the coordinator.", details: { refused: "fix_round_contract_invalid" } };
   }
   try {
@@ -97213,7 +97314,7 @@ finding entry: seq ${sequence}`);
   } catch (error) {
     const note = error instanceof Error ? error.message : String(error);
     const reason = error.reason ?? "fix_round_dispatch_failed";
-    await withdraw(ctx, args, round, `${reason}: ${note}`);
+    await withdraw(ctx, args, round, counted, `${reason}: ${note}`);
     ctx.emit?.("fix_round_refused", { reason });
     return {
       ok: false,
@@ -97222,10 +97323,13 @@ finding entry: seq ${sequence}`);
     };
   }
 }
-async function withdraw(ctx, args, round, why) {
+async function withdraw(ctx, args, round, counted, why) {
   try {
     await ctx.appendFinding(args.issue_ref, `${WITHDRAWN_MARKER} ${round} pr=${args.pr}
 ${why.slice(0, MAX_NOTE_CHARS)}`);
+  } catch {}
+  try {
+    await ctx.rounds?.save(args.pr, counted.filter((entry) => entry.round !== round));
   } catch {}
 }
 function createFixRoundTools(sdk, ctx) {
@@ -97260,6 +97364,7 @@ function createFixRoundTools(sdk, ctx) {
         },
         required: ["issue_ref", "pr", "review_url", "head_sha", "branch", "route", "findings"]
       },
+      executionMode: "sequential",
       execute: async (_toolCallId, args) => {
         const outcome = await runFixRound(ctx, args);
         return { content: [{ type: "text", text: outcome.text }], details: outcome.details };
@@ -97267,22 +97372,23 @@ function createFixRoundTools(sdk, ctx) {
     })
   ];
 }
-var FIX_ROUND_TOOL = "dispatch_fix_round", FIX_ROUND_HARD_MAX = 2, FIX_ROUND_MARKER = "fix-round", WITHDRAWN_MARKER = "fix-round-withdrawn", DISPATCHED_MARKER = "fix-round-dispatched", JOURNAL_SUMMARY_MAX = 20000, MAX_ENTRY_CHARS, MAX_NOTE_CHARS = 1000, MAX_FINDINGS = 30, MAX_FINDING_TEXT = 600, MAX_FILES = 30, refuse = (reason, note) => ({ ok: false, refusal: { reason, note } }), str = (value) => typeof value === "string" ? value.trim() : "", PROTECTED_BRANCHES;
+var FIX_ROUND_TOOL = "dispatch_fix_round", FIX_ROUND_HARD_MAX = 2, FIX_ROUND_MARKER = "fix-round", WITHDRAWN_MARKER = "fix-round-withdrawn", DISPATCHED_MARKER = "fix-round-dispatched", JOURNAL_SUMMARY_MAX = 20000, MAX_ENTRY_CHARS, MAX_NOTE_CHARS = 1000, MAX_FINDINGS = 30, MAX_FINDING_TEXT = 600, MAX_FILES = 30, refuse = (reason, note) => ({ ok: false, refusal: { reason, note } }), str = (value) => typeof value === "string" ? value.trim() : "", PROTECTED_BRANCHES, prLocks;
 var init_fix_round = __esm(() => {
   init_contract_sections();
   MAX_ENTRY_CHARS = JOURNAL_SUMMARY_MAX - 2000;
   PROTECTED_BRANCHES = new Set(["main", "master", "stable", "HEAD"]);
+  prLocks = new Map;
 });
 
 // src/activation/pi-sdk.ts
 import { existsSync as existsSync60 } from "fs";
-import { join as join63 } from "path";
+import { join as join64 } from "path";
 import { pathToFileURL as pathToFileURL2 } from "url";
 function piSdkCandidates(deps = {}) {
   const exists = deps.exists ?? existsSync60;
   const candidates = [PI_SDK_PACKAGE];
   for (const root of resolveGlobalNodeModulesDirs(deps)) {
-    const entry = join63(root, PI_SDK_PACKAGE, "dist", "index.js");
+    const entry = join64(root, PI_SDK_PACKAGE, "dist", "index.js");
     if (exists(entry))
       candidates.push(pathToFileURL2(entry).href);
   }
@@ -98426,8 +98532,8 @@ var init_settlement_publication = __esm(() => {
 });
 
 // src/activation/settlement-store.ts
-import { mkdirSync as mkdirSync26, readFileSync as readFileSync51, readdirSync as readdirSync29, writeFileSync as writeFileSync27 } from "fs";
-import { join as join64 } from "path";
+import { mkdirSync as mkdirSync27, readFileSync as readFileSync52, readdirSync as readdirSync29, writeFileSync as writeFileSync28 } from "fs";
+import { join as join65 } from "path";
 function safeSegment(id) {
   const safe = id.replace(/[^A-Za-z0-9.:_-]/g, "_");
   if (!safe || safe === "." || safe === "..")
@@ -98448,17 +98554,17 @@ function publicationStateOf(record) {
   return record.publication?.state === "refused" ? "refused" : "pending";
 }
 function createFileSettlementStore(root) {
-  const pathFor = (activationId, attemptId) => join64(root, safeSegment(activationId), `${safeSegment(attemptId)}.json`);
+  const pathFor = (activationId, attemptId) => join65(root, safeSegment(activationId), `${safeSegment(attemptId)}.json`);
   return {
     save(record) {
       const path = pathFor(record.activationId, record.attemptId);
-      mkdirSync26(join64(root, safeSegment(record.activationId)), { recursive: true });
-      writeFileSync27(path, JSON.stringify(record), "utf8");
+      mkdirSync27(join65(root, safeSegment(record.activationId)), { recursive: true });
+      writeFileSync28(path, JSON.stringify(record), "utf8");
       return `${safeSegment(record.activationId)}/${safeSegment(record.attemptId)}.json`;
     },
     get(activationId, attemptId) {
       try {
-        return JSON.parse(readFileSync51(pathFor(activationId, attemptId), "utf8"));
+        return JSON.parse(readFileSync52(pathFor(activationId, attemptId), "utf8"));
       } catch {
         return;
       }
@@ -98466,14 +98572,14 @@ function createFileSettlementStore(root) {
     listAttempts(activationId) {
       let files;
       try {
-        files = readdirSync29(join64(root, safeSegment(activationId)));
+        files = readdirSync29(join65(root, safeSegment(activationId)));
       } catch {
         return [];
       }
       const out = [];
       for (const file of files.filter((f) => f.endsWith(".json")).sort()) {
         try {
-          out.push(JSON.parse(readFileSync51(join64(root, safeSegment(activationId), file), "utf8")));
+          out.push(JSON.parse(readFileSync52(join65(root, safeSegment(activationId), file), "utf8")));
         } catch {}
       }
       return out;
@@ -98502,14 +98608,14 @@ function createFileSettlementStore(root) {
   function readActivationDir(activation) {
     let files;
     try {
-      files = readdirSync29(join64(root, activation));
+      files = readdirSync29(join65(root, activation));
     } catch {
       return [];
     }
     const out = [];
     for (const file of files.filter((f) => f.endsWith(".json")).sort()) {
       try {
-        out.push(JSON.parse(readFileSync51(join64(root, activation, file), "utf8")));
+        out.push(JSON.parse(readFileSync52(join65(root, activation, file), "utf8")));
       } catch {}
     }
     return out;
@@ -98518,12 +98624,12 @@ function createFileSettlementStore(root) {
 var init_settlement_store = () => {};
 
 // src/activation/live-agents-report.ts
-import { mkdirSync as mkdirSync27, renameSync as renameSync9, rmSync as rmSync10, writeFileSync as writeFileSync28 } from "fs";
+import { mkdirSync as mkdirSync28, renameSync as renameSync10, rmSync as rmSync10, writeFileSync as writeFileSync29 } from "fs";
 import { homedir as homedir19 } from "os";
-import { join as join65 } from "path";
+import { join as join66 } from "path";
 function liveAgentsDir(env = process.env, home = homedir19()) {
   const override = env.XTRM_LIVE_AGENTS_DIR?.trim();
-  return override ? override : join65(home, ".xtrm", "state", "live-agents");
+  return override ? override : join66(home, ".xtrm", "state", "live-agents");
 }
 function countInProcessActivations(snapshots) {
   return snapshots.filter((s) => !NOT_LIVE.has(s.state) && !isBridgedModel(s.resolvedModel)).length;
@@ -98540,7 +98646,7 @@ function installExitHook() {
 function createFileLiveAgentsReporter(input = {}) {
   const dir = input.dir ?? liveAgentsDir();
   const pid = input.pid ?? process.pid;
-  const file = join65(dir, `${pid}.json`);
+  const file = join66(dir, `${pid}.json`);
   let last = 0;
   let warned = false;
   const warn = (error) => {
@@ -98557,10 +98663,10 @@ function createFileLiveAgentsReporter(input = {}) {
         if (count === 0) {
           rmSync10(file, { force: true });
         } else {
-          mkdirSync27(dir, { recursive: true });
+          mkdirSync28(dir, { recursive: true });
           const temporary = `${file}.${pid}.tmp`;
-          writeFileSync28(temporary, JSON.stringify({ schema: LIVE_AGENTS_SCHEMA, pid, inProcessActivations: count, updatedAt: new Date().toISOString() }));
-          renameSync9(temporary, file);
+          writeFileSync29(temporary, JSON.stringify({ schema: LIVE_AGENTS_SCHEMA, pid, inProcessActivations: count, updatedAt: new Date().toISOString() }));
+          renameSync10(temporary, file);
         }
         last = count;
       } catch (error) {
@@ -98590,7 +98696,7 @@ var init_live_agents_report = __esm(() => {
 // src/activation/native-host.ts
 import { randomUUID as randomUUID9 } from "crypto";
 import { existsSync as existsSync61 } from "fs";
-import { join as join66 } from "path";
+import { join as join67 } from "path";
 function uncoveredHostEnvSpawns(toolsList) {
   return HOST_ENV_SPAWNING_TOOLS.filter((tool) => toolsList.includes(tool));
 }
@@ -98639,7 +98745,7 @@ function resolveNpmExtensionSource(source, env = defaultExtensionSourceResolutio
   const packageName = parseNpmSourceName(source);
   if (!packageName)
     return null;
-  return env.globalNodeModulesDirs().map((root) => join66(root, packageName)).find(env.manifestExists) ?? null;
+  return env.globalNodeModulesDirs().map((root) => join67(root, packageName)).find(env.manifestExists) ?? null;
 }
 function resolveGitExtensionSource(source, env = defaultExtensionSourceResolutionEnv) {
   if (!source.startsWith("git:"))
@@ -98652,7 +98758,7 @@ function resolveGitExtensionSource(source, env = defaultExtensionSourceResolutio
   const agentDir = env.piAgentDir?.();
   if (!agentDir)
     return null;
-  const checkoutPath = join66(agentDir, "git", spec);
+  const checkoutPath = join67(agentDir, "git", spec);
   return env.manifestExists(checkoutPath) ? checkoutPath : null;
 }
 function expectedRemoteExtensionLabels(declaredSources, skippedSources) {
@@ -98776,7 +98882,7 @@ async function discoverDynamicExtensionTools(input) {
     const refusedCollisions = [];
     const refusedProvenance = [];
     for (const name of discoveredRaw) {
-      if (name === ASK_TOOL || name === ESCALATE_TOOL || name === FIX_ROUND_TOOL) {
+      if (HOST_TOOL_NAMES.includes(name)) {
         refusedProvenance.push(name);
         continue;
       }
@@ -98875,6 +98981,7 @@ class NativeActivationHost {
   identityEnvRun;
   cwd;
   provisionWriterWorkspace;
+  fixRoundWake;
   provisionFixRoundWorkspace;
   backgroundTaskAlive;
   backgroundTasks = new Map;
@@ -98910,6 +99017,7 @@ class NativeActivationHost {
     this.cwd = deps.cwd ?? process.cwd();
     setRuntimeDiagnosticsSink(createFileDiagnosticsSink(runtimeDiagnosticsSinkPath(this.cwd)));
     this.provisionWriterWorkspace = deps.provisionWriterWorkspace ?? provisionWriterWorkspace;
+    this.fixRoundWake = deps.fixRoundWake ?? { intervalMs: FIX_ROUND_WAKE_INTERVAL_MS, attempts: FIX_ROUND_WAKE_ATTEMPTS };
     this.provisionFixRoundWorkspace = deps.provisionFixRoundWorkspace ?? provisionFixRoundWorkspace;
     this.backgroundTaskAlive = deps.backgroundTaskAlive ?? processAlive;
     this.backgroundPollMs = deps.backgroundPollMs ?? 5000;
@@ -98925,7 +99033,7 @@ class NativeActivationHost {
     this.stopAbortTimeoutMs = deps.stopAbortTimeoutMs;
     this.piVersion = deps.piVersion;
     this.authority = deps.authority ?? NULL_AUTHORITY_WRITER;
-    this.settlements = deps.settlements ?? createFileSettlementStore(join66(this.cwd, ".specialists", "settlements"));
+    this.settlements = deps.settlements ?? createFileSettlementStore(join67(this.cwd, ".specialists", "settlements"));
     this.admission = deps.admission ?? ((candidate, tier, contract) => validateBeforeRun(candidate, tier, contract));
     this.hostBudget = deps.hostBudget ?? createXtHostBudgetGate();
     this.liveAgents = deps.liveAgents ?? createFileLiveAgentsReporter();
@@ -99372,7 +99480,7 @@ class NativeActivationHost {
         agentDir: sdk.getAgentDir(),
         dynamicExtensions,
         model: modelCheck.model,
-        reservedNames: [...toolContract.nativeTools, ...toolContract.extensionTools, ASK_TOOL, ESCALATE_TOOL, FIX_ROUND_TOOL],
+        reservedNames: [...toolContract.nativeTools, ...toolContract.extensionTools, ...HOST_TOOL_NAMES],
         allowedRemoteSources: expectedRemoteExtensionLabels(declaredExtensions, skippedDeclaredSources)
       });
       if (dynamicExtensions.length > 0)
@@ -99584,6 +99692,7 @@ class NativeActivationHost {
       maxRounds: Math.min(fixRoundConfig.max_rounds ?? FIX_ROUND_HARD_MAX, FIX_ROUND_HARD_MAX),
       self: participantId,
       activationId,
+      rounds: createFileRoundStore(join67(this.cwd, ".specialists", "fix-rounds")),
       listFindings: async (ref) => {
         if (!workItems.listEntrySummaries)
           throw new Error("this work boundary cannot list Journal entries");
@@ -99957,20 +100066,24 @@ class NativeActivationHost {
     }
   }
   wakeReviewerAfterFixRound(args) {
+    const known = this.registry.get(args.reviewerActivationId)?.snapshot;
+    const identity = {
+      activationId: args.reviewerActivationId,
+      attemptId: known?.attemptId ?? "unknown",
+      participantId: known?.participantId ?? "unknown",
+      specialist: known?.specialist ?? PR_REVIEWER_SPECIALIST,
+      beadId: known?.issueRef ?? args.prIssueRef
+    };
     const emitFor = (name, payload) => {
-      const record = this.registry.get(args.reviewerActivationId);
-      if (!record)
-        return;
       this.forensics.emit({
-        activationId: args.reviewerActivationId,
-        attemptId: record.snapshot.attemptId,
-        participantId: record.snapshot.participantId,
-        specialist: record.snapshot.specialist,
-        beadId: record.snapshot.issueRef,
+        ...identity,
+        attemptId: this.registry.get(args.reviewerActivationId)?.snapshot.attemptId ?? identity.attemptId,
         name,
         payload
       });
     };
+    const intervalMs = this.fixRoundWake.intervalMs;
+    const attempts = this.fixRoundWake.attempts;
     (async () => {
       let outcome;
       try {
@@ -99979,11 +100092,19 @@ class NativeActivationHost {
       } catch (error) {
         outcome = `executor ${args.executorActivationId} failed: ${error instanceof Error ? error.message : String(error)}. Its fix did not land.`;
       }
-      for (let attempt = 0;attempt < FIX_ROUND_WAKE_ATTEMPTS; attempt += 1) {
+      let why = `the reviewer was still busy after ${attempts} checks`;
+      for (let attempt = 0;attempt < attempts; attempt += 1) {
         const record = this.registry.get(args.reviewerActivationId);
-        if (!record)
-          return;
-        if (FAMILY_RESUMABLE_STATES.has(record.snapshot.state)) {
+        if (!record) {
+          why = "the reviewer is no longer registered (stopped or removed)";
+          break;
+        }
+        const state = record.snapshot.state;
+        if (state === "stopping" || state === "stopped" || state === "failed") {
+          why = `the reviewer is ${state}`;
+          break;
+        }
+        if (FAMILY_RESUMABLE_STATES.has(state)) {
           const prompt = [
             deltaReviewPrompt({
               familyKey: record.snapshot.reviewFamilyKey ?? reviewFamilyKey({ issueRef: args.prIssueRef, pr: args.pr }) ?? `issue:${args.prIssueRef}`,
@@ -100001,17 +100122,19 @@ class NativeActivationHost {
             emitFor("fix_round_reviewer_woken", { executor_activation: args.executorActivationId, pr: args.pr });
             return;
           } catch (error) {
-            emitFor("fix_round_wake_failed", { reason: error instanceof DispatchRejectedError ? error.reason : "unexpected_error" });
+            const reason = error instanceof DispatchRejectedError ? error.reason : "unexpected_error";
+            emitFor("fix_round_wake_failed", { reason });
+            why = `the resume was refused (${reason})`;
             break;
           }
         }
-        await new Promise((resolve) => setTimeout(resolve, FIX_ROUND_WAKE_INTERVAL_MS));
+        await new Promise((resolve) => setTimeout(resolve, intervalMs));
       }
-      emitFor("fix_round_wake_undelivered", { executor_activation: args.executorActivationId, pr: args.pr });
+      emitFor("fix_round_wake_undelivered", { executor_activation: args.executorActivationId, pr: args.pr, why });
       try {
         const boundary = await this.resolveWorkItems();
         await boundary.journal(args.prIssueRef, "note", {
-          summary: `fix-round wake undelivered for ${args.pr}: ${outcome} The reviewer ${args.reviewerActivationId} could not be resumed, ` + "so nobody is delta-reviewing the new head. Coordinator: resume or replace the reviewer."
+          summary: `fix-round wake undelivered for ${args.pr}: ${outcome} The reviewer ${args.reviewerActivationId} was not resumed (${why}), ` + "so nobody is delta-reviewing the new head. Coordinator: resume or replace the reviewer."
         });
       } catch {}
     })();
@@ -101379,7 +101502,7 @@ function legacyOnlyConfigNotes(spec) {
   }
   return notes;
 }
-var HOST_ENV_SPAWNING_TOOLS, STOP_ABORT_TIMEOUT_MS = 1e4, TOKEN_USAGE_KEYS, WRITE_TIERS, TOOL_DURATION_CHECK_INTERVAL_MS = 1e4, LIVE_BACKGROUND_STATUSES, TERMINAL_BACKGROUND_STATUSES, BACKGROUND_TASK_MAX_HOLD_MS, NON_LOCAL_EXTENSION_PREFIXES, defaultExtensionSourceResolutionEnv, EXTENSION_CLASS_SOURCES, BUILTIN_TOOL_SOURCES, EMPTY_DISCOVERY, FIX_ROUND_WAKE_INTERVAL_MS = 5000, FIX_ROUND_WAKE_ATTEMPTS = 120, FALLBACK_RETRYABLE_CLASSES, NULL_FORENSIC_SINK, gateExtensionProviders, provisionalModelPatterns;
+var HOST_ENV_SPAWNING_TOOLS, STOP_ABORT_TIMEOUT_MS = 1e4, TOKEN_USAGE_KEYS, WRITE_TIERS, TOOL_DURATION_CHECK_INTERVAL_MS = 1e4, LIVE_BACKGROUND_STATUSES, TERMINAL_BACKGROUND_STATUSES, BACKGROUND_TASK_MAX_HOLD_MS, NON_LOCAL_EXTENSION_PREFIXES, defaultExtensionSourceResolutionEnv, EXTENSION_CLASS_SOURCES, BUILTIN_TOOL_SOURCES, EMPTY_DISCOVERY, HOST_TOOL_NAMES, FIX_ROUND_WAKE_INTERVAL_MS = 5000, FIX_ROUND_WAKE_ATTEMPTS = 120, FALLBACK_RETRYABLE_CLASSES, NULL_FORENSIC_SINK, gateExtensionProviders, provisionalModelPatterns;
 var init_native_host = __esm(() => {
   init_loader();
   init_system_prompt();
@@ -101435,7 +101558,7 @@ var init_native_host = __esm(() => {
   NON_LOCAL_EXTENSION_PREFIXES = ["npm:", "git:", "github:", "http:", "https:", "ssh:"];
   defaultExtensionSourceResolutionEnv = {
     globalNodeModulesDirs: resolveGlobalNodeModulesDirs,
-    manifestExists: (packagePath) => existsSync61(join66(packagePath, "package.json")),
+    manifestExists: (packagePath) => existsSync61(join67(packagePath, "package.json")),
     piAgentDir: () => {
       return;
     }
@@ -101449,6 +101572,7 @@ var init_native_host = __esm(() => {
     discoveredRaw: [],
     builtinNames: []
   };
+  HOST_TOOL_NAMES = [ASK_TOOL, ESCALATE_TOOL, FIX_ROUND_TOOL];
   FALLBACK_RETRYABLE_CLASSES = new Set(["rate_limit", "timeout", "transient"]);
   NULL_FORENSIC_SINK = { emit: () => {} };
   gateExtensionProviders = new WeakMap;
