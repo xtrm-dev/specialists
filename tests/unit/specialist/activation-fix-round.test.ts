@@ -432,6 +432,33 @@ describe('fix round through the host', () => {
   });
 });
 
+describe('round cap through the real host and the file-backed per-PR record (review A)', () => {
+  const heads = ['a'.repeat(40), 'b'.repeat(40), 'c'.repeat(40), 'd'.repeat(40)];
+
+  it.each([
+    ['another case', { pr: 'XTRM-dev/Specialists#610' }],
+    ['a leading zero', { pr: 'xtrm-dev/specialists#0610' }],
+    ['another Issue (a replaced reviewer\'s own task)', { issue_ref: 'CORE-2976' }],
+    ['another case, a leading zero and another Issue', { pr: 'XTRM-DEV/specialists#00610', issue_ref: 'CORE-2976' }],
+  ])('a third round with %s is escalated, not dispatched', async (_label, variation) => {
+    const h = newHost();
+    const { tool } = await startReviewer(h);
+    expect((await tool!.execute('c1', toolArgs({ head_sha: heads[0] }))).content[0]!.text).toContain('dispatched');
+    expect((await tool!.execute('c2', toolArgs({ head_sha: heads[1] }))).content[0]!.text).toContain('dispatched');
+    const executors = () => h.host.list().filter((row) => row.specialist === 'executor').length;
+    expect(executors()).toBe(2);
+
+    const third = tool!.execute('c3', toolArgs({ head_sha: heads[2], ...variation }));
+    await vi.waitFor(() => expect(h.forensics.names).toContain('escalation_raised'), { timeout: 3000 });
+    expect(executors()).toBe(2);
+    await h.host.answer(h.host.pendingAsks()[0]!.message.messageId, 'coordinator takes the PR');
+    const text = (await third).content[0]!.text;
+    expect(text).toContain('fix_round_limit');
+    expect(executors()).toBe(2);
+    expect(h.inlineContracts).toHaveLength(2);
+  });
+});
+
 describe('fix-round wake paths (review item 4 and F-D)', () => {
   const FAST = { intervalMs: 10, attempts: 6 };
   const reviewerRow = (h: ReturnType<typeof newHost>) => h.host.list().find((row) => row.specialist === 'pr-reviewer')!;
