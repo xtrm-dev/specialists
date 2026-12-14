@@ -459,6 +459,39 @@ describe('round cap through the real host and the file-backed per-PR record (rev
   });
 });
 
+describe('parallel calls through the real host (review B)', () => {
+  it('two parallel same-head executor calls start one executor and one worktree request', async () => {
+    const placements: Array<{ issueRef: string; role: string; placement: FixRoundPlacement }> = [];
+    const h = newHost({ placements });
+    const { tool } = await startReviewer(h);
+    const results = await Promise.all([
+      tool!.execute('p1', toolArgs()),
+      tool!.execute('p2', toolArgs()),
+    ]);
+    const texts = results.map((result) => result.content[0]!.text).sort();
+    expect(texts.filter((text) => text.includes('dispatched'))).toHaveLength(1);
+    expect(texts.filter((text) => text.includes('fix_round_head_already_routed'))).toHaveLength(1);
+    expect(h.host.list().filter((row) => row.specialist === 'executor')).toHaveLength(1);
+    expect(h.inlineContracts).toHaveLength(1);
+    expect(placements).toHaveLength(1);
+    // One round on the PR Issue, not two.
+    expect(h.journal.filter((entry) => entry.summary.startsWith('fix-round '))).toHaveLength(1);
+  });
+
+  it('two parallel author calls burn one round, and the same PR spelled two ways still serialises', async () => {
+    const h = newHost();
+    const { tool } = await startReviewer(h);
+    const author = { route: 'author', author_holder: 'w9' };
+    const results = await Promise.all([
+      tool!.execute('p1', toolArgs(author)),
+      tool!.execute('p2', toolArgs({ ...author, pr: 'XTRM-dev/specialists#0610' })),
+    ]);
+    const texts = results.map((result) => result.content[0]!.text);
+    expect(texts.filter((text) => text.includes('recorded'))).toHaveLength(1);
+    expect(h.journal.filter((entry) => entry.summary.startsWith('fix-round '))).toHaveLength(1);
+  });
+});
+
 describe('fix-round wake paths (review item 4 and F-D)', () => {
   const FAST = { intervalMs: 10, attempts: 6 };
   const reviewerRow = (h: ReturnType<typeof newHost>) => h.host.list().find((row) => row.specialist === 'pr-reviewer')!;
