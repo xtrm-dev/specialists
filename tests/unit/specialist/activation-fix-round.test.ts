@@ -669,6 +669,28 @@ describe('provisionFixRoundWorkspace (real git)', () => {
       .toThrowError(expect.objectContaining({ reason: 'fix_round_head_moved' }));
   });
 
+  it('refuses to reuse a tree with a local commit, pushed or not, and does not move it (review E)', () => {
+    const { clone, head } = repoWithPrBranch();
+    const place = (executorIssue: string) =>
+      provisionFixRoundWorkspace(clone, executorIssue, 'executor', { prIssueRef: 'ISSUE-1', branch: 'xt/w9', head, files: ['src/b.ts'] });
+    const tree = place('ISSUE-EXEC-1').worktreePath;
+    writeFileSync(join(tree, 'src/b.ts'), 'fixed\n');
+    sh(tree, 'add', 'src/b.ts');
+    sh(tree, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-m', 'local fix');
+    const committed = sh(tree, 'rev-parse', 'HEAD');
+
+    // Committed, NOT pushed: the tree is clean (`status` is empty) but it is not at the reviewed commit.
+    expect(sh(tree, 'status', '--porcelain')).toBe('');
+    expect(() => place('ISSUE-EXEC-2')).toThrowError(expect.objectContaining({ reason: 'fix_round_workspace_dirty' }));
+    expect(sh(tree, 'rev-parse', 'HEAD')).toBe(committed);
+
+    // Pushed from the tree: still not at the reviewed commit, still refused, still untouched.
+    sh(tree, 'push', 'origin', 'HEAD:refs/heads/xt/w9-pushed');
+    expect(() => place('ISSUE-EXEC-3')).toThrowError(expect.objectContaining({ reason: 'fix_round_workspace_dirty' }));
+    expect(sh(tree, 'rev-parse', 'HEAD')).toBe(committed);
+    expect(sh(tree, 'log', '-1', '--format=%s')).toBe('local fix');
+  });
+
   it('keys the worktree on the PR Issue and the head, not on the executor Issue (review F6)', () => {
     const { clone, head } = repoWithPrBranch();
     const place = (executorIssue: string, prIssueRef = 'ISSUE-1', h = head) =>
