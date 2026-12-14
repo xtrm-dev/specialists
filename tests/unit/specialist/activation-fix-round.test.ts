@@ -376,7 +376,7 @@ describe('fix round through the host', () => {
     expect(h.inlineContracts).toHaveLength(0);
     expect(h.journal.map((entry) => entry.summary.split('\n')[0])).toEqual([
       `fix-round 1/2 pr=${PR} route=executor`,
-      `fix-round-withdrawn 1 pr=${PR}`,
+      `fix-round-withdrawn 1 pr=${PR} head=${HEAD}`,
     ]);
   });
 
@@ -413,7 +413,7 @@ describe('fix round through the host', () => {
     expect(result.content[0]!.text).toContain('fix_round_head_moved');
     expect(h.journal.map((entry) => entry.summary.split('\n')[0])).toEqual([
       `fix-round 1/2 pr=${PR} route=executor`,
-      `fix-round-withdrawn 1 pr=${PR}`,
+      `fix-round-withdrawn 1 pr=${PR} head=${HEAD}`,
     ]);
   });
 
@@ -509,33 +509,84 @@ describe('round cap through the real host, bound to the PR Issue (review rounds 
     expect(journal.filter((entry) => entry.summary.startsWith('fix-round '))).toHaveLength(2);
   });
 
-  it('falls back to the review family when the PR body carries no marker', async () => {
+  it('refuses a PR with no marker even when the reviewer\'s own review family names the PR (B, N12)', async () => {
     const h = newHost({ prBody: async () => 'a PR body with no marker' });
+    // The family key is issue:ISSUE-1 and the reviewer's review PR is this PR: the OLD fallback used both.
     const handle = await h.host.start({
       specialist: 'pr-reviewer', issueRef: 'ISSUE-1', requestedByParticipantId: 'coordinator',
       review: { pr: PR, head: heads[0] },
     });
     await handle.result;
     const tool = h.created[0]!.customTools.find((candidate) => candidate.name === FIX_ROUND_TOOL)!;
-    const ok = (await tool.execute('f1', toolArgs({ head_sha: heads[0] }))).content[0]!.text;
-    expect(ok).toContain('dispatched');
-    const other = (await tool.execute('f2', toolArgs({ head_sha: heads[1], issue_ref: 'CORE-2976' }))).content[0]!.text;
-    expect(other).toContain('fix_round_issue_mismatch');
+    const text = (await tool.execute('f1', toolArgs({ head_sha: heads[0] }))).content[0]!.text;
+    expect(text).toContain('fix_round_issue_unresolved');
+    expect(text).toContain('no usable');
+    expect(executors(h)).toBe(0);
+    expect(h.journal).toHaveLength(0);
+    // Another PR is no better off: there is no family binding left to be loose about.
+    const other = (await tool.execute('f2', toolArgs({ pr: 'xtrm-dev/other#5', review_url: 'https://github.com/xtrm-dev/other/pull/5#pullrequestreview-1', head_sha: heads[1] }))).content[0]!.text;
+    expect(other).toContain('fix_round_issue_unresolved');
+    expect(executors(h)).toBe(0);
   });
 
-  it('refuses when neither the marker nor the family names the PR\'s Issue, or the PR cannot be read', async () => {
-    const none = newHost({ prBody: async () => 'no marker' });
-    const { tool } = await startReviewer(none);
-    expect((await tool!.execute('n1', toolArgs())).content[0]!.text).toContain('fix_round_issue_unresolved');
-    expect(executors(none)).toBe(0);
+  it('two reviewers on different task Issues cannot split a marker-less PR\'s count (review B probe)', async () => {
+    const journal: HostJournalRow[] = [];
+    const hostA = newHost({ journal, prBody: async () => 'no marker' });
+    const hostB = newHost({ journal, prBody: async () => 'no marker' });
+    const a = await startReviewer(hostA);
+    const handleB = await hostB.host.start({ specialist: 'pr-reviewer', issueRef: 'ISSUE-2', requestedByParticipantId: 'coordinator', review: { pr: PR, head: heads[0] } });
+    await handleB.result;
+    const toolB = hostB.created[0]!.customTools.find((candidate) => candidate.name === FIX_ROUND_TOOL)!;
+    for (let round = 0; round < 3; round += 1) {
+      expect((await a.tool!.execute(`a${round}`, toolArgs({ head_sha: heads[round] }))).content[0]!.text).toContain('fix_round_issue_unresolved');
+      expect((await toolB.execute(`b${round}`, toolArgs({ head_sha: heads[round], issue_ref: 'ISSUE-2' }))).content[0]!.text).toContain('fix_round_issue_unresolved');
+    }
+    expect(executors(hostA) + executors(hostB)).toBe(0);
+    expect(journal).toHaveLength(0);
+  });
 
+  it('refuses when the PR cannot be read, naming why', async () => {
     const down = newHost({ prBody: async () => { throw new Error('gh: could not resolve host'); } });
-    const unread = await startReviewer(down);
-    const text = (await unread.tool!.execute('n2', toolArgs())).content[0]!.text;
+    const { tool } = await startReviewer(down);
+    const text = (await tool!.execute('n2', toolArgs())).content[0]!.text;
     expect(text).toContain('fix_round_issue_unresolved');
     expect(text).toContain('could not resolve host');
     expect(executors(down)).toBe(0);
   });
+
+  it('reads the marker past a fenced example, as merge-guard does (A)', async () => {
+    const body = [
+      'How to mark a PR:',
+      '```',
+      '<!-- xtrm issue=CORE-2528 holder=example run=example -->',
+      '```',
+      '> <!-- xtrm issue=CORE-2530 holder=quoted run=quoted -->',
+      '<!-- xtrm issue=ISSUE-1 holder=author run=r -->',
+    ].join('\n');
+    const h = newHost({ prBody: async () => body });
+    const { tool } = await startReviewer(h);
+    const text = (await tool!.execute('m1', toolArgs())).content[0]!.text;
+    expect(text).toContain('dispatched');
+    expect(h.journal.every((entry) => entry.ref === 'ISSUE-1')).toBe(true);
+    // The fenced and quoted Issues are never the PR's Issue.
+    expect((await tool!.execute('m2', toolArgs({ issue_ref: 'CORE-2528', head_sha: heads[1] }))).content[0]!.text).toContain('fix_round_issue_mismatch');
+  });
+
+  it('refuses a PR whose body names two different Issues, or an unsafe ref (A)', async () => {
+    const two = newHost({ prBody: async () => '<!-- xtrm issue=ISSUE-1 -->\n<!-- xtrm issue=ISSUE-2 -->' });
+    const first = await startReviewer(two);
+    const ambiguous = (await first.tool!.execute('x1', toolArgs())).content[0]!.text;
+    expect(ambiguous).toContain('fix_round_issue_unresolved');
+    expect(ambiguous).toContain('different Issues (ISSUE-1, ISSUE-2)');
+
+    const unsafe = newHost({ prBody: async () => '<!-- xtrm issue=-rf-1 -->' });
+    const second = await startReviewer(unsafe);
+    const text = (await second.tool!.execute('x2', toolArgs())).content[0]!.text;
+    expect(text).toContain('fix_round_issue_unresolved');
+    expect(text).toContain('not a Substrate ref');
+    expect(executors(two) + executors(unsafe)).toBe(0);
+  });
+
 });
 
 describe('fix-round wake paths (review item 4 and F-D)', () => {

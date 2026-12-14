@@ -3,10 +3,12 @@ import {
   FIX_ROUND_HARD_MAX,
   FIX_ROUND_TOOL,
   canonicalPr,
-  parsePrMarkerIssue,
+  parsePrMarkerIssues,
+  resolvePrMarkerIssue,
   createFixRoundTools,
   buildFixRoundContract,
   countFixRounds,
+  parseFixRounds,
   isRepoRelativePath,
   renderFindingEntry,
   runFixRound,
@@ -211,7 +213,7 @@ describe('runFixRound — executor route', () => {
     expect(outcome.ok).toBe(false);
     expect(outcome.text).toContain('fix_round_file_missing');
     expect(countFixRounds(h.journal, PR)).toBe(0);
-    expect(h.journal.at(-1)!.summary).toMatch(/^fix-round-withdrawn 1 pr=/);
+    expect(h.journal.at(-1)!.summary).toMatch(/^fix-round-withdrawn 1 pr=\S+ head=[0-9a-f]{40}\n/);
   });
 });
 
@@ -432,7 +434,7 @@ describe('runFixRound — the round count cannot be varied by the caller (review
     const none = harness({ prIssue: null });
     const unnamed = await runFixRound(none.ctx, args());
     expect(unnamed.text).toContain('fix_round_issue_unresolved');
-    expect(unnamed.text).toContain('no `issue=`');
+    expect(unnamed.text).toContain('no usable `issue=`');
     expect(none.journal).toHaveLength(0);
 
     const broken = harness();
@@ -447,12 +449,60 @@ describe('runFixRound — the round count cannot be varied by the caller (review
     expect((await runFixRound(unresolvable.ctx, args())).text).toContain('fix_round_issue_unresolved');
   });
 
-  it('reads the Issue from the PR marker', () => {
-    expect(parsePrMarkerIssue('body\n\n<!-- xtrm issue=SPECIALISTS-4544 holder=s4544 run=abc -->')).toBe('SPECIALISTS-4544');
-    expect(parsePrMarkerIssue('<!--xtrm holder=x issue=CORE-2905 run=y-->')).toBe('CORE-2905');
-    expect(parsePrMarkerIssue('<!-- agent=x issue=CORE-1 -->')).toBeUndefined();
-    expect(parsePrMarkerIssue('no marker here')).toBeUndefined();
-    expect(parsePrMarkerIssue('<!-- xtrm holder=x -->')).toBeUndefined();
+  describe('the PR marker is read the way merge-guard reads it (review A)', () => {
+    const REAL = '<!-- xtrm issue=SPECIALISTS-4544 holder=s4544 run=abc -->';
+    const issue = (body: string) => resolvePrMarkerIssue(body);
+
+    it('reads a plain marker, with or without the space after the comment opener', () => {
+      expect(issue(`body\n\n${REAL}`)).toEqual({ kind: 'issue', ref: 'SPECIALISTS-4544' });
+      expect(issue('<!--xtrm holder=x issue=CORE-2905 run=y-->')).toEqual({ kind: 'issue', ref: 'CORE-2905' });
+    });
+
+    it('ignores comments that are not xtrm markers, and markers with no issue=', () => {
+      expect(issue('<!-- agent=x issue=CORE-1 -->')).toEqual({ kind: 'none' });
+      expect(issue('<!-- see xtrm-tools run=9 issue=CORE-1 -->')).toEqual({ kind: 'none' });
+      expect(issue('<!-- xtrm holder=x -->')).toEqual({ kind: 'none' });
+      expect(issue('no marker here')).toEqual({ kind: 'none' });
+      expect(issue('')).toEqual({ kind: 'none' });
+    });
+
+    it('skips a marker inside a fenced code block, whatever the fence', () => {
+      const example = '<!-- xtrm issue=CORE-2528 holder=x run=y -->';
+      for (const fence of ['```', '~~~', '   ```md']) {
+        expect(issue(`${fence}\n${example}\n${fence.trim().slice(0, 3)}\n\n${REAL}`)).toEqual({ kind: 'issue', ref: 'SPECIALISTS-4544' });
+      }
+      // A 4-backtick block that contains a 3-backtick line does not leak its content.
+      expect(issue(`\`\`\`\`\n\`\`\`\n${example}\n\`\`\`\n\`\`\`\`\n${REAL}`)).toEqual({ kind: 'issue', ref: 'SPECIALISTS-4544' });
+      // A ~~~ line cannot close a ``` block.
+      expect(issue(`\`\`\`\n~~~\n${example}\n\`\`\`\n${REAL}`)).toEqual({ kind: 'issue', ref: 'SPECIALISTS-4544' });
+      expect(parsePrMarkerIssues(`\`\`\`\n${example}\n\`\`\``)).toEqual([]);
+    });
+
+    it('skips a marker on a quote line', () => {
+      expect(issue(`> <!-- xtrm issue=CORE-2528 holder=x run=y -->\n\n${REAL}`)).toEqual({ kind: 'issue', ref: 'SPECIALISTS-4544' });
+      expect(issue('  > <!-- xtrm issue=CORE-2528 -->')).toEqual({ kind: 'none' });
+    });
+
+    // The last marker wins in merge-guard, and so here; because two DIFFERENT Issues are refused first,
+    // "last" and "first" can only differ for markers that name one Issue, so the visible rule is this one.
+    it('accepts the same Issue declared more than once (a body that was appended to)', () => {
+      expect(issue(`<!-- xtrm issue=SPECIALISTS-4544 holder=a run=1 -->\n\n<!-- xtrm issue=SPECIALISTS-4544 holder=b run=2 -->`))
+        .toEqual({ kind: 'issue', ref: 'SPECIALISTS-4544' });
+    });
+
+    it('treats two markers naming different Issues as a contradiction, naming none', () => {
+      expect(issue('<!-- xtrm issue=CORE-1 -->\n<!-- xtrm issue=CORE-2 -->')).toEqual({ kind: 'ambiguous', refs: ['CORE-1', 'CORE-2'] });
+    });
+
+    it('refuses a ref that is not a Substrate ref, since it is text on its way to sb', () => {
+      for (const ref of ['core-1', '-rf-1', 'CORE-', 'CORE-1;ls', 'CORE_1']) {
+        expect(issue(`<!-- xtrm issue=${ref} -->`)).toEqual({ kind: 'unsafe', ref });
+      }
+    });
+
+    it('reads a CRLF body, as the GitHub web editor writes it', () => {
+      expect(issue(`\`\`\`\r\n<!-- xtrm issue=CORE-2528 -->\r\n\`\`\`\r\n${REAL}\r\n`)).toEqual({ kind: 'issue', ref: 'SPECIALISTS-4544' });
+    });
   });
 
   it('names the record that failed when the count cannot be read', async () => {
@@ -524,7 +574,7 @@ describe('runFixRound — another host appends first (cross-process, review roun
     expect(outcome.ok).toBe(false);
     expect(outcome.text).toContain('fix_round_raced');
     expect(h.dispatched).toHaveLength(0);
-    expect(h.journal.at(-1)!.summary).toMatch(/^fix-round-withdrawn 1 pr=/);
+    expect(h.journal.at(-1)!.summary).toMatch(/^fix-round-withdrawn 1 pr=\S+ head=[0-9a-f]{40}\n/);
     // The competing host's round is the one that stands.
     expect(countFixRounds(h.journal.filter((entry) => entry.ref === 'SPECIALISTS-9'), PR)).toBe(1);
   });
@@ -564,7 +614,45 @@ describe('runFixRound — another host appends first (cross-process, review roun
     expect(outcome.text).toContain('fix_round_count_unavailable');
     expect(outcome.text).toContain('re-read after the append');
     expect(h.dispatched).toHaveLength(0);
-    expect(h.journal.at(-1)!.summary).toMatch(/^fix-round-withdrawn 1 pr=/);
+    expect(h.journal.at(-1)!.summary).toMatch(/^fix-round-withdrawn 1 pr=\S+ head=[0-9a-f]{40}\n/);
+  });
+
+  it('a withdrawal names the round AND its head, so it removes its own entry and not a racing host\'s (review D)', async () => {
+    const failure = Object.assign(new Error('workspace refused'), { reason: 'fix_round_head_moved' });
+    // Host A (HEAD) appends round 1 first. Host B (HEAD_2) appends ITS round 1 right after, having seen
+    // an empty Journal too. A's dispatch then fails and A withdraws: it must remove A's entry, not B's.
+    const h = harness({ failDispatch: failure });
+    const append = h.ctx.appendFinding;
+    h.ctx.appendFinding = async (ref, summary) => {
+      const result = await append(ref, summary);
+      if (summary.startsWith('fix-round ')) await append(ref, round(1, 'executor', HEAD_2));
+      return result;
+    };
+    const outcome = await runFixRound(h.ctx, args({ head_sha: HEAD }));
+    expect(outcome.ok).toBe(false);
+    expect(outcome.text).toContain('fix_round_head_moved');
+    expect(h.journal.at(-1)!.summary).toMatch(new RegExp(`^fix-round-withdrawn 1 pr=${PR} head=${HEAD}\\n`));
+    // B's round and its routed head still stand.
+    const standing = parseFixRounds(h.journal.filter((entry) => entry.ref === 'SPECIALISTS-9'), PR);
+    expect(standing.map((entry) => entry.head)).toEqual([HEAD_2]);
+    const again = await runFixRound(harness({ journal: h.journal }).ctx, args({ head_sha: HEAD_2 }));
+    expect(again.text).toContain('fix_round_head_already_routed');
+  });
+
+  it('parses a withdrawal by head and round, and an older one by number alone', () => {
+    const open = (n: number, head: string) => ({ summary: round(n, 'executor', head) });
+    const both = [open(1, HEAD), open(1, HEAD_2)];
+    expect(countFixRounds([...both, { summary: `fix-round-withdrawn 1 pr=${PR} head=${HEAD_2}\nwhy` }], PR)).toBe(1);
+    const standing = parseFixRounds([...both, { summary: `fix-round-withdrawn 1 pr=${PR} head=${HEAD_2}\nwhy` }], PR);
+    expect(standing.map((entry) => entry.head)).toEqual([HEAD]);
+    // The other head's withdrawal removes the other entry.
+    expect(parseFixRounds([...both, { summary: `fix-round-withdrawn 1 pr=${PR} head=${HEAD}\nwhy` }], PR).map((entry) => entry.head)).toEqual([HEAD_2]);
+    // An abbreviated head names the same commit.
+    expect(parseFixRounds([...both, { summary: `fix-round-withdrawn 1 pr=${PR} head=${HEAD_2.slice(0, 9)}\nwhy` }], PR).map((entry) => entry.head)).toEqual([HEAD]);
+    // A withdrawal for a head that has no round 1 removes nothing.
+    expect(countFixRounds([...both, { summary: `fix-round-withdrawn 1 pr=${PR} head=${'c'.repeat(40)}\nwhy` }], PR)).toBe(2);
+    // Before the head was recorded, a withdrawal matched the newest round with that number.
+    expect(parseFixRounds([...both, { summary: `fix-round-withdrawn 1 pr=${PR}\nwhy` }], PR).map((entry) => entry.head)).toEqual([HEAD]);
   });
 });
 
@@ -646,7 +734,7 @@ describe('runFixRound — Journal summary cap (review F7)', () => {
     const h = harness({ failDispatch: failure });
     await runFixRound(h.ctx, args());
     const withdrawn = h.journal.at(-1)!.summary;
-    expect(withdrawn).toMatch(/^fix-round-withdrawn 1 pr=/);
+    expect(withdrawn).toMatch(/^fix-round-withdrawn 1 pr=\S+ head=[0-9a-f]{40}\n/);
     expect(withdrawn.length).toBeLessThan(JOURNAL_SUMMARY_MAX);
     expect(countFixRounds(h.journal, PR)).toBe(0);
   });

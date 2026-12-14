@@ -147,7 +147,7 @@ import {
 } from './workspace-lease.js';
 import { createGuardedTools } from './guarded-tools.js';
 import { createAskFn, createAskTools, ASK_TOOL, ESCALATE_TOOL, type AskToolContext } from './ask-tool.js';
-import { canonicalPr, createFixRoundTools, FIX_ROUND_HARD_MAX, FIX_ROUND_TOOL, parsePrMarkerIssue } from './fix-round.js';
+import { createFixRoundTools, FIX_ROUND_HARD_MAX, FIX_ROUND_TOOL, resolvePrMarkerIssue } from './fix-round.js';
 import { startControlServer, type ControlServerHandle } from './control/server.js';
 import type { ControlHostMeta } from './control/protocol.js';
 import { loadPiSdk, type PiSdk, type PiAgentSessionLike, type PiAgentSessionEvent, type PiModelRuntimeLike, type PiResourceLoaderLike } from './pi-sdk.js';
@@ -2549,14 +2549,17 @@ export class NativeActivationHost {
           maxRounds: Math.min(fixRoundConfig.max_rounds ?? FIX_ROUND_HARD_MAX, FIX_ROUND_HARD_MAX),
           self: participantId,
           activationId,
-          // The PR's Issue is derived from the PR, never taken from the caller (review round 4): the
-          // marker's `issue=`, else the review family this reviewer belongs to.
+          // The PR's Issue is derived from the PR, never taken from the caller (review rounds 4 and 5):
+          // the `issue=` of its xtrm marker, read the way merge-guard reads it, and nothing else. There
+          // is NO fallback to this reviewer's family: that is the reviewer's own task Issue, and a
+          // replaced reviewer would count on its own Journal. A PR without a usable marker is refused.
           resolvePrIssue: async (pr) => {
-            const fromMarker = parsePrMarkerIssue(await this.prBody(pr));
-            if (fromMarker) return fromMarker;
-            const snapshot = this.registry.get(activationId)?.snapshot;
-            const key = snapshot?.reviewFamilyKey;
-            if (key?.startsWith('issue:') && snapshot?.reviewPr && canonicalPr(snapshot.reviewPr) === pr) return key.slice('issue:'.length);
+            const marker = resolvePrMarkerIssue(await this.prBody(pr));
+            if (marker.kind === 'issue') return marker.ref;
+            if (marker.kind === 'ambiguous') {
+              throw new Error(`the PR body carries xtrm markers naming different Issues (${marker.refs.join(', ')}); leave exactly one`);
+            }
+            if (marker.kind === 'unsafe') throw new Error(`the PR marker names '${marker.ref}', which is not a Substrate ref`);
             return undefined;
           },
           sameIssue: async (left, right) => {

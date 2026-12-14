@@ -182,10 +182,14 @@ One call does the whole round:
    a protected or malformed branch, a malformed head.
 2. It counts the PR's rounds on ONE record every host shares: the Journal of the
    PR's own Issue. That Issue is derived by the host, never taken from the caller:
-   the `issue=` of the PR's xtrm marker (read with `gh pr view`), else the review
-   family the reviewer belongs to. An `issue_ref` that is not that Issue is refused
-   (`fix_round_issue_mismatch`, naming the right one), and a PR that names none, or
-   whose Issue cannot be determined, is refused (`fix_round_issue_unresolved`). A
+   the `issue=` of the PR's xtrm marker (read with `gh pr view`) and nothing else. The
+   marker is read the way merge-guard reads it: fenced code blocks and `>` quote lines
+   are skipped, the last marker speaks for the PR, two markers naming different Issues
+   name none, and a ref that is not a Substrate ref is refused. There is no fallback to
+   the reviewer's review family, which is the reviewer's own task Issue. An
+   `issue_ref` that is not the PR's Issue is refused (`fix_round_issue_mismatch`,
+   naming the right one), and a PR with no usable marker, or whose body cannot be
+   read, is refused (`fix_round_issue_unresolved`). A
    replaced reviewer on its own task Issue, another coordinator's host in another
    worktree, or a PR spelled with another case, leading zeros or a `.git` suffix
    therefore reads the same count. The `review_url` must name the same PR. Calls for

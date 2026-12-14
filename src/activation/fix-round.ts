@@ -16,7 +16,7 @@
  *
  * Rounds are counted on ONE record that every host shares and the caller cannot vary: the Journal
  * of the PR's own Issue. That Issue is not taken from the caller. The host derives it from the PR
- * (the `issue=` of the PR's xtrm marker, else the review family key) and this module refuses any
+ * (the `issue=` of the PR's xtrm marker, and nothing else) and this module refuses any
  * `issue_ref` that is not that Issue, so a replaced reviewer, a reviewer dispatched by another
  * coordinator in another worktree, or a PR spelled another way (case, leading zeros, `.git`) all
  * read the same count (review rounds 2 and 4). A per-host file was tried and removed: it lived under
@@ -106,13 +106,66 @@ export function canonicalPr(pr: string): string | undefined {
   return `${owner}/${repo}#${number}`;
 }
 
+// The marker grammar below is a port of the one XTRM uses everywhere else (core
+// cli/src/core/review-posting.ts `parseIssueMarkers`, which merge-guard calls; CORE-2590): an xtrm
+// comment, `<!-- xtrm issue=<REF> holder=<h> run=<id> -->`, whose content STARTS with `xtrm`, that
+// carries `issue=`, outside fenced code blocks and `>` quote lines. It is kept in step by hand: a
+// body that reads one way here and another way in merge-guard would count rounds on one Issue and
+// be merged under another.
+const XTRM_MARKER = /<!--[ \t]*xtrm[ \t]+([^>]*?)-->/g;
+/** A fence opens with up to 3 spaces, then 3+ backticks or 3+ tildes. */
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+/** A fence closes on the same character, at least as long, with nothing else. */
+const FENCE_CLOSE = /^ {0,3}(`+|~+)[ \t]*$/;
+/** The ref format a Substrate Issue uses: an upper-case key, a dash and digits. Safe as an `sb` argument. */
+const ISSUE_REF_PATTERN = /^[A-Z][A-Z0-9]*-\d+$/;
+
+/** Every `issue=` an xtrm marker declares in a PR body, in body order, skipping fences and quotes. */
+export function parsePrMarkerIssues(body: string): string[] {
+  const out: string[] = [];
+  let fence: { char: string; length: number } | null = null;
+  // CRLF: a body from the GitHub web editor keeps a \r on every line.
+  for (const line of (body ?? '').split(/\r?\n/)) {
+    if (fence) {
+      const close = line.match(FENCE_CLOSE);
+      if (close && close[1]![0] === fence.char && close[1]!.length >= fence.length) fence = null;
+      continue;
+    }
+    const open = line.match(FENCE_OPEN);
+    // A backtick fence's info string may not contain a backtick (CommonMark).
+    if (open && !(open[1]![0] === '`' && open[2]!.includes('`'))) {
+      fence = { char: open[1]![0]!, length: open[1]!.length };
+      continue;
+    }
+    if (/^\s*>/.test(line)) continue;
+    for (const match of line.matchAll(XTRM_MARKER)) {
+      for (const part of (match[1] ?? '').trim().split(/\s+/)) {
+        const index = part.indexOf('=');
+        if (index > 0 && part.slice(0, index) === 'issue' && part.slice(index + 1)) out.push(part.slice(index + 1));
+      }
+    }
+  }
+  return out;
+}
+
+export type PrMarkerIssue =
+  | { kind: 'issue'; ref: string }
+  | { kind: 'none' }
+  | { kind: 'ambiguous'; refs: string[] }
+  | { kind: 'unsafe'; ref: string };
+
 /**
- * The Issue a PR body names in its xtrm marker, `<!-- xtrm issue=<ref> holder=... run=... -->`.
- * Undefined when the body carries no marker or the marker names no Issue.
+ * The Issue a PR names, by the merge-guard rule: the LAST marker speaks for the PR (a body may be
+ * appended to), two markers naming DIFFERENT Issues are a contradiction and name none, and a ref that
+ * is not a Substrate ref is never passed on (it is attacker-controlled text on its way to `sb`).
  */
-export function parsePrMarkerIssue(body: string): string | undefined {
-  const match = body.match(/<!--\s*xtrm\b[^>]*?\bissue=([A-Za-z0-9][A-Za-z0-9._:-]*)/);
-  return match?.[1];
+export function resolvePrMarkerIssue(body: string): PrMarkerIssue {
+  const issues = parsePrMarkerIssues(body);
+  const distinct = [...new Set(issues)];
+  if (distinct.length > 1) return { kind: 'ambiguous', refs: distinct };
+  const ref = issues.at(-1);
+  if (ref === undefined) return { kind: 'none' };
+  return ISSUE_REF_PATTERN.test(ref) ? { kind: 'issue', ref } : { kind: 'unsafe', ref };
 }
 
 export function isRepoRelativePath(path: string): boolean {
@@ -259,10 +312,15 @@ export function parseFixRounds(entries: ReadonlyArray<{ summary: string; sequenc
       }
       continue;
     }
-    const withdrawn = first.match(/^fix-round-withdrawn (\d+) pr=(\S+)/);
+    const withdrawn = first.match(/^fix-round-withdrawn (\d+) pr=(\S+)(?: head=([0-9a-fA-F]{7,40}))?/);
     if (withdrawn && canonicalPr(withdrawn[2] ?? '') === pr) {
+      // A withdrawal names the round AND its head: two hosts that raced both wrote "round 1", for
+      // different heads, and a withdrawal by number alone removed whichever came last (review D). An
+      // entry from before the head was recorded still matches by number.
+      const head = withdrawn[3];
       for (let index = rounds.length - 1; index >= 0; index -= 1) {
-        if (rounds[index]?.round === Number(withdrawn[1])) {
+        const candidate = rounds[index]!;
+        if (candidate.round === Number(withdrawn[1]) && (head === undefined || sameCommit(candidate.head, head))) {
           rounds.splice(index, 1);
           break;
         }
@@ -372,7 +430,7 @@ export interface FixRoundToolContext {
   activationId: string;
   /**
    * The Issue the PR belongs to, derived by the host from the PR itself (the `issue=` of its xtrm
-   * marker, else the review family key). Never taken from the caller. Resolves to undefined when
+   * marker; a marker-less PR has none). Never taken from the caller. Resolves to undefined when
    * the PR names none, which refuses the round.
    */
   resolvePrIssue(pr: string): Promise<string | undefined>;
@@ -498,7 +556,7 @@ async function runFixRoundLocked(
   if (prIssue === undefined) {
     return refuseRound(
       'fix_round_issue_unresolved',
-      `${args.pr} names no Issue (no \`issue=\` in its xtrm marker, and no review family), so its rounds cannot be counted on one Journal. `
+      `${args.pr} names no Issue (no usable \`issue=\` in an xtrm marker of its body), so its rounds cannot be counted on one Journal. `
         + 'Escalate this blocker to the coordinator.',
     );
   }
@@ -678,7 +736,7 @@ async function withdraw(
   why: string,
 ): Promise<void> {
   try {
-    await ctx.appendFinding(prIssue, `${WITHDRAWN_MARKER} ${round} pr=${args.pr}\n${why.slice(0, MAX_NOTE_CHARS)}`);
+    await ctx.appendFinding(prIssue, `${WITHDRAWN_MARKER} ${round} pr=${args.pr} head=${args.head_sha}\n${why.slice(0, MAX_NOTE_CHARS)}`);
   } catch {
     // The failure to withdraw leaves the round counted and the head routed: the safe direction, never an extra executor.
   }
