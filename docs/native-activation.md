@@ -180,7 +180,15 @@ One call does the whole round:
 1. It validates the request and refuses before any write: a file outside the
    findings (`fix_round_file_outside_findings`), a path outside the repository,
    a protected or malformed branch, a malformed head.
-2. It counts the PR's rounds from the Issue's own `finding` entries. The third
+2. It counts the PR's rounds from two records the caller cannot vary: the Issue's own
+   `finding` entries, and a per-PR record under `.specialists/fix-rounds/` keyed on
+   the canonical PR (owner/repo lower-cased, number without leading zeros), so a
+   replaced reviewer that names its own task Issue, or spells the PR another way,
+   reads the same count (the longer record wins). The `review_url` must name the
+   same PR. Calls for one PR run one at a time (the tool is declared
+   `executionMode: sequential`, and a per-PR lock covers the check, the append, the
+   record and the dispatch); the wait for the coordinator on a limit happens
+   outside the lock. The third
    automatic round does not run: the tool raises the escalate path to the
    coordinator and returns its answer. A Journal that cannot be read refuses
    (`fix_round_count_unavailable`) instead of reading as zero rounds. The finding entries are read newest
@@ -211,14 +219,18 @@ One call does the whole round:
    review prompt when the executor settles (`fix_round_reviewer_woken`). An
    executor that failed wakes the reviewer too, with the failure named. When the
    reviewer cannot be resumed, a `note` on the PR Issue says so
-   (`fix_round_wake_undelivered`). A question the executor raises waits in the
+   (`fix_round_wake_undelivered`), including when the reviewer was stopped, failed or
+   is still busy after the wait. A question the executor raises waits in the
    Fleet's pending asks. The executor's Issue is created as a child of the PR Issue (`parent_ref`), so a
    terminal PR Issue refuses the round (`parent_terminal`) and the round is
    withdrawn. The round's executor and its Issue are also named in a
    `fix-round-dispatched` entry on the PR Issue. The fix worktree is keyed on
    the PR Issue and the reviewed head (never on the executor's own Issue, which is
-   new for every dispatch), so a later dispatch for the same head reuses it and a
-   dirty one refuses (`fix_round_workspace_dirty`); a new head gets its own tree.
+   new for every dispatch), so a later dispatch for the same head reuses it; a new
+   head gets its own tree. A reused tree is only inspected, never moved (the lease
+   is taken later than provisioning): it must be clean AND at the reviewed commit,
+   so uncommitted work and an unpushed commit both refuse with
+   `fix_round_workspace_dirty`, and the earlier executor keeps its work.
 
 The reviewer never approves in the pass that routed a fix; it delta-reviews the
 new head against its own finding list. The coordinator reads rounds from the

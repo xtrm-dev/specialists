@@ -14,10 +14,11 @@ vi.mock('node:child_process', async (importOriginal) => {
   };
 });
 
-import { NativeActivationHost, type ActivationForensicSink } from '../../../src/activation/native-host.js';
+import { HOST_TOOL_NAMES, NativeActivationHost, type ActivationForensicSink } from '../../../src/activation/native-host.js';
 import { provisionFixRoundWorkspace, workspaceIdentityFor } from '../../../src/activation/workspace-lease.js';
 import { DispatchRejectedError, type FixRoundPlacement } from '../../../src/activation/types.js';
 import { FIX_ROUND_TOOL } from '../../../src/activation/fix-round.js';
+import { ASK_TOOL, ESCALATE_TOOL } from '../../../src/activation/ask-tool.js';
 import { SpecialistSchema } from '../../../src/specialist/schema.js';
 import { testWorkItems } from '../../utils/test-work-items.js';
 import { FAKE_AGENT_DIR, FakeResourceLoader } from '../../utils/pi-resource-loader-double.js';
@@ -39,9 +40,28 @@ const REVIEW = 'https://github.com/xtrm-dev/specialists/pull/610#pullrequestrevi
 
 interface FakeSession extends PiAgentSessionLike {
   prompts: string[];
+  /** While set, the NEXT turn never settles: a reviewer that is busy, or an executor still working. */
+  holdOpen: boolean;
 }
 
-function fakeSession(): FakeSession {
+/**
+ * How sessions created from now on behave. Read when a session is created, so a test flips it
+ * after the reviewer exists and the executor (created later) picks it up.
+ */
+interface Behaviour {
+  mode: 'ok' | 'hold' | 'fail';
+  /** In `hold` mode a turn settles once this resolves. */
+  gate: Promise<void>;
+  release: () => void;
+}
+
+function newBehaviour(): Behaviour {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  return { mode: 'ok', gate, release };
+}
+
+function fakeSession(behaviour: Pick<Behaviour, 'mode' | 'gate'> = { mode: 'ok', gate: Promise.resolve() }): FakeSession {
   const listeners: Array<(e: PiAgentSessionEvent) => void> = [];
   const messages: unknown[] = [];
   const session = {
@@ -49,10 +69,17 @@ function fakeSession(): FakeSession {
     messages,
     isIdle: true,
     prompts: [] as string[],
+    holdOpen: false,
     async prompt(text: string) {
       session.prompts.push(text);
       listeners.forEach((l) => l({ type: 'agent_start' }));
-      messages.push({ role: 'assistant', content: 'done' });
+      if (session.holdOpen) return new Promise<never>(() => {});
+      if (behaviour.mode === 'hold') await behaviour.gate;
+      if (behaviour.mode === 'fail') {
+        messages.push({ role: 'assistant', content: '', stopReason: 'error', errorMessage: 'boom: provider refused' });
+      } else {
+        messages.push({ role: 'assistant', content: 'done' });
+      }
       listeners.forEach((l) => l({ type: 'agent_end', willRetry: false }));
       listeners.forEach((l) => l({ type: 'agent_settled' }));
     },
@@ -76,10 +103,10 @@ interface CreatedSession {
   tools: string[];
 }
 
-function makeSdk(created: CreatedSession[]): PiSdk {
+function makeSdk(created: CreatedSession[], behaviour: Behaviour = newBehaviour()): PiSdk {
   return {
     createAgentSession: async (options?: Record<string, unknown>) => {
-      const session = fakeSession();
+      const session = fakeSession({ mode: behaviour.mode, gate: behaviour.gate });
       if (Array.isArray(options?.tools)) session.getActiveToolNames = () => options!.tools as string[];
       created.push({
         session,
@@ -138,7 +165,7 @@ function collectingSink(): ActivationForensicSink & { names: string[] } {
   return { names, emit(e) { names.push(e.name); } };
 }
 
-function newHost(opts: { cwd?: string; placements?: Array<{ issueRef: string; role: string; placement: FixRoundPlacement }>; refuseWith?: string } = {}) {
+function newHost(opts: { cwd?: string; wake?: { intervalMs: number; attempts: number }; placements?: Array<{ issueRef: string; role: string; placement: FixRoundPlacement }>; refuseWith?: string } = {}) {
   const journal: Array<{ ref: string; kind: string; sequence: number; summary: string }> = [];
   const inlineContracts: Array<{ contract: string; opts?: unknown }> = [];
   const created: CreatedSession[] = [];
@@ -161,13 +188,25 @@ function newHost(opts: { cwd?: string; placements?: Array<{ issueRef: string; ro
     const ref = `ISSUE-EXEC-${inlineContracts.length}`;
     return { ref, issueId: `iss_${ref}`, claimId: 1 };
   }) as typeof workItems.inlineCreate;
+  const notes: Array<{ ref: string; kind: string; summary?: string }> = [];
+  const summaryCalls: Array<{ ref: string; kind: string; opts: unknown }> = [];
+  workItems.journal = (async (ref: string, kind: string, journalOpts?: { summary?: string }) => {
+    notes.push({ ref, kind, summary: journalOpts?.summary });
+  }) as typeof workItems.journal;
+  const listEntries = (workItems as unknown as Record<string, (ref: string, kind: string, o?: unknown) => Promise<unknown>>).listEntrySummaries!;
+  (workItems as unknown as Record<string, unknown>).listEntrySummaries = async (ref: string, kind: string, o?: unknown) => {
+    summaryCalls.push({ ref, kind, opts: o });
+    return listEntries(ref, kind, o);
+  };
+  const behaviour = newBehaviour();
   const forensics = collectingSink();
   const workspace = opts.cwd ?? tempDir('fix-round-ws-');
   const host = new NativeActivationHost({
     loader: { get: async (name: string) => specFor(name) } as never,
     workItems,
     forensics,
-    loadSdk: async () => makeSdk(created),
+    loadSdk: async () => makeSdk(created, behaviour),
+    ...(opts.wake ? { fixRoundWake: opts.wake } : {}),
     cwd: workspace,
     identityEnvRun: () => ({ status: 0, stdout: JSON.stringify({ env: {} }) }),
     provisionWriterWorkspace: workspaceIdentityFor,
@@ -180,7 +219,7 @@ function newHost(opts: { cwd?: string; placements?: Array<{ issueRef: string; ro
       return workspaceIdentityFor(cwd);
     } }),
   });
-  return { host, forensics, journal, inlineContracts, created, state };
+  return { host, forensics, journal, inlineContracts, created, state, notes, summaryCalls, behaviour };
 }
 
 const toolArgs = (overrides: Record<string, unknown> = {}) => ({
@@ -393,6 +432,84 @@ describe('fix round through the host', () => {
   });
 });
 
+describe('fix-round wake paths (review item 4 and F-D)', () => {
+  const FAST = { intervalMs: 10, attempts: 6 };
+  const reviewerRow = (h: ReturnType<typeof newHost>) => h.host.list().find((row) => row.specialist === 'pr-reviewer')!;
+  const noteText = (h: ReturnType<typeof newHost>) => h.notes.filter((entry) => entry.kind === 'note').map((entry) => entry.summary ?? '').join('\n');
+
+  it('a stopped reviewer gets an undelivered-wake note on the PR Issue, not silence (F-D)', async () => {
+    const h = newHost({ wake: FAST });
+    const { handle, tool } = await startReviewer(h);
+    h.behaviour.mode = 'hold';
+    await tool!.execute('call-1', toolArgs());
+    await h.host.stop(handle.activationId, 'coordinator stopped the reviewer between rounds');
+    h.behaviour.release();
+    await vi.waitFor(() => expect(noteText(h)).toContain('fix-round wake undelivered'), { timeout: 3000 });
+    const note = noteText(h);
+    expect(note).toContain(PR);
+    expect(note).toContain('no longer registered');
+    expect(note).toContain('executor');
+    expect(note).toContain('Coordinator: resume or replace the reviewer');
+    expect(h.forensics.names).toContain('fix_round_wake_undelivered');
+    expect(h.forensics.names).not.toContain('fix_round_reviewer_woken');
+  });
+
+  it('wakes the reviewer with the failure when the executor failed', async () => {
+    const h = newHost({ wake: FAST });
+    const { tool } = await startReviewer(h);
+    const reviewer = h.created[0]!.session;
+    h.behaviour.mode = 'fail';
+    await tool!.execute('call-1', toolArgs());
+    await vi.waitFor(() => expect(reviewer.prompts).toHaveLength(2), { timeout: 3000 });
+    const wake = reviewer.prompts[1]!;
+    expect(wake).toMatch(/Fix round: executor \S+ (failed|ended with status 'failed')/);
+    expect(wake).toMatch(/fix (did not land|may not have landed)/);
+    expect(wake).not.toContain('settled (completed)');
+    expect(wake).toContain('If the head did not move, the fix did not land');
+  });
+
+  it('wakes with a plain settled outcome when the executor completed', async () => {
+    const h = newHost({ wake: FAST });
+    const { tool } = await startReviewer(h);
+    const reviewer = h.created[0]!.session;
+    await tool!.execute('call-1', toolArgs());
+    await vi.waitFor(() => expect(reviewer.prompts).toHaveLength(2), { timeout: 3000 });
+    expect(reviewer.prompts[1]).toMatch(/Fix round: executor \S+ settled \(completed\)\./);
+  });
+
+  it('does not resume a reviewer that is busy, and reports the exhausted wait instead', async () => {
+    const h = newHost({ wake: FAST });
+    const { handle, tool } = await startReviewer(h);
+    const reviewer = h.created[0]!.session;
+    h.behaviour.mode = 'hold';
+    await tool!.execute('call-1', toolArgs());
+    // The reviewer is mid-turn when the executor settles.
+    reviewer.holdOpen = true;
+    await h.host.resume(handle.activationId, 'a question that keeps the reviewer busy');
+    expect(reviewerRow(h).state).toBe('running');
+    h.behaviour.release();
+    await vi.waitFor(() => expect(noteText(h)).toContain('fix-round wake undelivered'), { timeout: 3000 });
+    expect(noteText(h)).toContain('still busy after 6 checks');
+    // Never resumed mid-turn: only the original turn and the busy-making resume reached the session.
+    expect(reviewer.prompts).toHaveLength(2);
+    expect(h.forensics.names).not.toContain('fix_round_wake_failed');
+    expect(h.forensics.names).not.toContain('fix_round_reviewer_woken');
+  });
+
+  it('reads the finding entries without a limit, so the newest rounds are never hidden', async () => {
+    const h = newHost();
+    const { tool } = await startReviewer(h);
+    await tool!.execute('call-1', toolArgs());
+    const reads = h.summaryCalls.filter((call) => call.kind === 'finding');
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.every((call) => call.opts === undefined)).toBe(true);
+  });
+
+  it('keeps every host tool name out of discovery through one list', () => {
+    expect([...HOST_TOOL_NAMES].sort()).toEqual([ASK_TOOL, ESCALATE_TOOL, FIX_ROUND_TOOL].sort());
+  });
+});
+
 describe('fix-round workspace through the real dispatch path (review F6)', () => {
   const executorRows = (h: ReturnType<typeof newHost>) => h.host.list().filter((row) => row.specialist === 'executor');
   const settled = async (h: ReturnType<typeof newHost>, count: number) => {
@@ -436,6 +553,30 @@ describe('fix-round workspace through the real dispatch path (review F6)', () =>
     expect((refused as DispatchRejectedError).reason).toBe('fix_round_workspace_dirty');
     expect(existsSync(join(tree, 'src/a.ts'))).toBe(true);
     expect(sh(tree, 'status', '--porcelain')).toContain('src/a.ts');
+  });
+
+  it('never moves a reused tree: an executor that committed and has not pushed keeps its commit (review F-E)', async () => {
+    const { clone, head } = repoWithPrBranch();
+    const h = newHost({ cwd: clone });
+    await startReviewer(h);
+    h.behaviour.mode = 'hold';
+    const running = await second(h, head);
+    const tree = running.workspace.worktreePath;
+    // The executor is still working: it holds the lease, and it has committed its fix locally.
+    writeFileSync(join(tree, 'src/a.ts'), 'fixed\n');
+    sh(tree, 'add', 'src/a.ts');
+    sh(tree, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-m', 'the fix, not pushed yet');
+    const committed = sh(tree, 'rev-parse', 'HEAD');
+    expect(committed).not.toBe(head);
+
+    // A second dispatch for the same head (a drifting caller, or a retry) must not touch that tree.
+    const refused = await second(h, head).then(() => null, (error: unknown) => error);
+    expect((refused as DispatchRejectedError).reason).toBe('fix_round_workspace_dirty');
+    expect(String((refused as DispatchRejectedError).detail.note)).toContain('committed there');
+    expect(sh(tree, 'rev-parse', 'HEAD')).toBe(committed);
+    expect(sh(tree, 'log', '-1', '--format=%s')).toBe('the fix, not pushed yet');
+    h.behaviour.release();
+    await running.result;
   });
 
   it('gives another head its own worktree', async () => {

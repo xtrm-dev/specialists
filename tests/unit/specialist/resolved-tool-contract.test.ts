@@ -166,6 +166,13 @@ describe('resolved tool contract', () => {
     expect(effective.toolsList).toContain('ext_tool_a');
   });
 
+  it('never lets the fix-round host tool enter the effective contract either (SPECIALISTS-4544)', () => {
+    const base = buildResolvedToolContract({ tier: 'READ_ONLY', catalogs });
+    const effective = withDiscoveredExtensionTools(base, { pinned: ['dispatch_fix_round', 'ext_tool_a'] });
+    expect(effective.toolsList).not.toContain('dispatch_fix_round');
+    expect(effective.toolsList).toContain('ext_tool_a');
+  });
+
   it('keeps soft-deny tools visible and reports preference signal', () => {
     const contract = buildResolvedToolContract({
       tier: 'LOW',

@@ -145,7 +145,7 @@ import {
 } from './workspace-lease.js';
 import { createGuardedTools } from './guarded-tools.js';
 import { createAskFn, createAskTools, ASK_TOOL, ESCALATE_TOOL, type AskToolContext } from './ask-tool.js';
-import { createFixRoundTools, FIX_ROUND_HARD_MAX, FIX_ROUND_TOOL } from './fix-round.js';
+import { createFileRoundStore, createFixRoundTools, FIX_ROUND_HARD_MAX, FIX_ROUND_TOOL } from './fix-round.js';
 import { startControlServer, type ControlServerHandle } from './control/server.js';
 import type { ControlHostMeta } from './control/protocol.js';
 import { loadPiSdk, type PiSdk, type PiAgentSessionLike, type PiAgentSessionEvent, type PiModelRuntimeLike, type PiResourceLoaderLike } from './pi-sdk.js';
@@ -807,7 +807,7 @@ export async function discoverDynamicExtensionTools(input: {
       // F2: the host's own ask/escalate names must never be pinned — an extension
       // registering them collides with the host's customTools. The reserved-name refusal
       // above already covers the loaded half; this keeps them out of the contract too.
-      if (name === ASK_TOOL || name === ESCALATE_TOOL || name === FIX_ROUND_TOOL) {
+      if (HOST_TOOL_NAMES.includes(name)) {
         refusedProvenance.push(name);
         continue;
       }
@@ -895,6 +895,13 @@ export async function bindActivationSession(
     return { bound: false, error: error instanceof Error ? error.message : String(error) };
   }
 }
+
+/**
+ * Every tool name the host itself registers on a session. An extension may not register one, and
+ * discovery never pins one. ONE list, so adding a host tool cannot reach one use site and miss the
+ * other (review: the fix-round name was absent from a literal copy).
+ */
+export const HOST_TOOL_NAMES: readonly string[] = [ASK_TOOL, ESCALATE_TOOL, FIX_ROUND_TOOL];
 
 /** How long a fix-round wake waits for the reviewer to finish its turn: 5 s apart, about 10 minutes. */
 const FIX_ROUND_WAKE_INTERVAL_MS = 5_000;
@@ -1118,6 +1125,8 @@ export interface NativeActivationHostDeps {
   cwd?: string;
   /** The isolated worktree a writer runs in. Defaults to `provisionWriterWorkspace` (git). */
   provisionWriterWorkspace?: (cwd: string, issueRef: string, role: string) => ProvisionedWorkspace;
+  /** Fix-round wake polling: how often, and how many times, to check that the reviewer is idle. Tests shorten it. */
+  fixRoundWake?: { intervalMs: number; attempts: number };
   /** The worktree a fix-round executor runs in, detached at the PR head. Defaults to `provisionFixRoundWorkspace` (git). */
   provisionFixRoundWorkspace?: (cwd: string, issueRef: string, role: string, placement: FixRoundPlacement) => ProvisionedWorkspace;
   /** Background tasks this activation started that are still running; see `liveBackgroundTasks`. */
@@ -1289,6 +1298,7 @@ export class NativeActivationHost {
   private readonly identityEnvRun?: IdentityEnvRun;
   private readonly cwd: string;
   private readonly provisionWriterWorkspace: (cwd: string, issueRef: string, role: string) => ProvisionedWorkspace;
+  private readonly fixRoundWake: { intervalMs: number; attempts: number };
   private readonly provisionFixRoundWorkspace: (cwd: string, issueRef: string, role: string, placement: FixRoundPlacement) => ProvisionedWorkspace;
   private readonly backgroundTaskAlive: (pid: number) => boolean;
   /**
@@ -1416,6 +1426,7 @@ export class NativeActivationHost {
     // runtime diagnostics to a file before any activation can emit one.
     setRuntimeDiagnosticsSink(createFileDiagnosticsSink(runtimeDiagnosticsSinkPath(this.cwd)));
     this.provisionWriterWorkspace = deps.provisionWriterWorkspace ?? provisionWriterWorkspace;
+    this.fixRoundWake = deps.fixRoundWake ?? { intervalMs: FIX_ROUND_WAKE_INTERVAL_MS, attempts: FIX_ROUND_WAKE_ATTEMPTS };
     this.provisionFixRoundWorkspace = deps.provisionFixRoundWorkspace ?? provisionFixRoundWorkspace;
     this.backgroundTaskAlive = deps.backgroundTaskAlive ?? processAlive;
     this.backgroundPollMs = deps.backgroundPollMs ?? 5_000;
@@ -2203,7 +2214,7 @@ export class NativeActivationHost {
         // trusted name; the `already`-filter in the materializer handles the PIN, not the
         // LOAD, so this must refuse. deniedNativeTools stays excluded (not held) and pinned
         // names need no protection (extension-attributed by construction).
-        reservedNames: [...toolContract.nativeTools, ...toolContract.extensionTools, ASK_TOOL, ESCALATE_TOOL, FIX_ROUND_TOOL],
+        reservedNames: [...toolContract.nativeTools, ...toolContract.extensionTools, ...HOST_TOOL_NAMES],
         // A′ attribution (unitAI-1pqtl.3): the registry labels expected for the remote
         // sources THIS activation resolved, derived from the declared set (never a
         // hardcoded list, never a wildcard). REQUIRED with no default, like reservedNames.
@@ -2522,6 +2533,8 @@ export class NativeActivationHost {
           maxRounds: Math.min(fixRoundConfig.max_rounds ?? FIX_ROUND_HARD_MAX, FIX_ROUND_HARD_MAX),
           self: participantId,
           activationId,
+          // Keyed on the canonical PR, outside any Issue the caller names (review F-A).
+          rounds: createFileRoundStore(join(this.cwd, '.specialists', 'fix-rounds')),
           listFindings: async (ref) => {
             if (!workItems.listEntrySummaries) throw new Error('this work boundary cannot list Journal entries');
             // No limit: a forward LIMIT would drop the NEWEST rounds on a long Journal and under-read the count.
@@ -3169,19 +3182,26 @@ export class NativeActivationHost {
     pr: string;
     head: string;
   }): void {
+    // Captured NOW. A stopped reviewer is removed from the registry, and the undelivered wake has
+    // to be reported exactly then, so nothing below may depend on the record still being there.
+    const known = this.registry.get(args.reviewerActivationId)?.snapshot;
+    const identity = {
+      activationId: args.reviewerActivationId,
+      attemptId: known?.attemptId ?? 'unknown',
+      participantId: known?.participantId ?? 'unknown',
+      specialist: known?.specialist ?? PR_REVIEWER_SPECIALIST,
+      beadId: known?.issueRef ?? args.prIssueRef,
+    };
     const emitFor = (name: string, payload: Record<string, unknown>): void => {
-      const record = this.registry.get(args.reviewerActivationId);
-      if (!record) return;
       this.forensics.emit({
-        activationId: args.reviewerActivationId,
-        attemptId: record.snapshot.attemptId,
-        participantId: record.snapshot.participantId,
-        specialist: record.snapshot.specialist,
-        beadId: record.snapshot.issueRef,
+        ...identity,
+        attemptId: this.registry.get(args.reviewerActivationId)?.snapshot.attemptId ?? identity.attemptId,
         name,
         payload,
       });
     };
+    const intervalMs = this.fixRoundWake.intervalMs;
+    const attempts = this.fixRoundWake.attempts;
     void (async () => {
       let outcome: string;
       try {
@@ -3192,10 +3212,15 @@ export class NativeActivationHost {
       } catch (error) {
         outcome = `executor ${args.executorActivationId} failed: ${error instanceof Error ? error.message : String(error)}. Its fix did not land.`;
       }
-      for (let attempt = 0; attempt < FIX_ROUND_WAKE_ATTEMPTS; attempt += 1) {
+      let why = `the reviewer was still busy after ${attempts} checks`;
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
         const record = this.registry.get(args.reviewerActivationId);
-        if (!record) return;
-        if (FAMILY_RESUMABLE_STATES.has(record.snapshot.state)) {
+        // Gone or dead: waiting cannot help. A stopped reviewer is the realistic case (the
+        // coordinator stops reviewers between rounds), and it used to end the wake in silence.
+        if (!record) { why = 'the reviewer is no longer registered (stopped or removed)'; break; }
+        const state = record.snapshot.state;
+        if (state === 'stopping' || state === 'stopped' || state === 'failed') { why = `the reviewer is ${state}`; break; }
+        if (FAMILY_RESUMABLE_STATES.has(state)) {
           const prompt = [
             deltaReviewPrompt({
               familyKey: record.snapshot.reviewFamilyKey ?? reviewFamilyKey({ issueRef: args.prIssueRef, pr: args.pr }) ?? `issue:${args.prIssueRef}`,
@@ -3214,18 +3239,21 @@ export class NativeActivationHost {
             emitFor('fix_round_reviewer_woken', { executor_activation: args.executorActivationId, pr: args.pr });
             return;
           } catch (error) {
-            emitFor('fix_round_wake_failed', { reason: error instanceof DispatchRejectedError ? error.reason : 'unexpected_error' });
+            const reason = error instanceof DispatchRejectedError ? error.reason : 'unexpected_error';
+            emitFor('fix_round_wake_failed', { reason });
+            why = `the resume was refused (${reason})`;
             break;
           }
         }
-        await new Promise((resolve) => setTimeout(resolve, FIX_ROUND_WAKE_INTERVAL_MS));
+        // Busy (running, needs_reply, escalated...): resuming now would cut into its turn or its ask.
+        await new Promise((resolve) => setTimeout(resolve, intervalMs));
       }
-      // The reviewer could not be resumed (gone, stuck or never idle). Say so where the coordinator reads rounds.
-      emitFor('fix_round_wake_undelivered', { executor_activation: args.executorActivationId, pr: args.pr });
+      // Not delivered. Say so where the coordinator reads rounds, whatever became of the reviewer.
+      emitFor('fix_round_wake_undelivered', { executor_activation: args.executorActivationId, pr: args.pr, why });
       try {
         const boundary = await this.resolveWorkItems();
         await boundary.journal(args.prIssueRef, 'note', {
-          summary: `fix-round wake undelivered for ${args.pr}: ${outcome} The reviewer ${args.reviewerActivationId} could not be resumed, `
+          summary: `fix-round wake undelivered for ${args.pr}: ${outcome} The reviewer ${args.reviewerActivationId} was not resumed (${why}), `
             + 'so nobody is delta-reviewing the new head. Coordinator: resume or replace the reviewer.',
         });
       } catch {

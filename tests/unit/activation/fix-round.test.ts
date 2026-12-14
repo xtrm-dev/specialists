@@ -1,6 +1,14 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tempDir } from '../../utils/temp-dir.js';
 import {
   FIX_ROUND_HARD_MAX,
+  FIX_ROUND_TOOL,
+  canonicalPr,
+  createFileRoundStore,
+  createFixRoundTools,
+  type RecordedRound,
   buildFixRoundContract,
   countFixRounds,
   isRepoRelativePath,
@@ -39,8 +47,9 @@ function args(overrides: Record<string, unknown> = {}): Record<string, unknown> 
   };
 }
 
-function harness(opts: { maxRounds?: number; failDispatch?: Error } = {}) {
-  const journal: Array<{ sequence: number; summary: string }> = [];
+function harness(opts: { maxRounds?: number; failDispatch?: Error; store?: boolean; delay?: boolean } = {}) {
+  const journal: Array<{ sequence: number; summary: string; ref?: string }> = [];
+  const stored = new Map<string, RecordedRound[]>();
   const dispatched: Array<Parameters<FixRoundToolContext['dispatchExecutor']>[0]> = [];
   const escalations: string[] = [];
   const events: string[] = [];
@@ -49,13 +58,22 @@ function harness(opts: { maxRounds?: number; failDispatch?: Error } = {}) {
     maxRounds: opts.maxRounds ?? 2,
     self: 'specialist::pr-reviewer',
     activationId: 'act:review',
-    listFindings: async () => journal.slice(),
-    appendFinding: async (_ref, summary) => {
+    ...(opts.store === false ? {} : {
+      rounds: {
+        load: async (pr: string) => (stored.get(pr) ?? []).map((row) => ({ ...row })),
+        save: async (pr: string, rounds: readonly RecordedRound[]) => { stored.set(pr, rounds.map((row) => ({ ...row }))); },
+      },
+    }),
+    // Per Issue, like the real Journal: a caller that names another Issue reads an empty list.
+    listFindings: async (ref: string) => journal.filter((entry) => entry.ref === ref),
+    appendFinding: async (ref, summary) => {
+      if (opts.delay) await new Promise((resolve) => setTimeout(resolve, 2));
       const sequence = journal.length + 1;
-      journal.push({ sequence, summary });
+      journal.push({ sequence, summary, ref });
       return { sequence };
     },
     dispatchExecutor: async (input) => {
+      if (opts.delay) await new Promise((resolve) => setTimeout(resolve, 2));
       if (opts.failDispatch) throw opts.failDispatch;
       dispatched.push(input);
       return { activationId: `act:exec-${dispatched.length}`, issueRef: `SPECIALISTS-1${dispatched.length}` };
@@ -66,7 +84,7 @@ function harness(opts: { maxRounds?: number; failDispatch?: Error } = {}) {
     },
     emit: (name) => { events.push(name); },
   };
-  return { ctx, journal, dispatched, escalations, events };
+  return { ctx, journal, dispatched, escalations, events, stored };
 }
 
 describe('validateFixRoundArgs', () => {
@@ -326,6 +344,177 @@ describe('runFixRound — the Journal write (review F7)', () => {
   });
 });
 
+describe('runFixRound — the round count cannot be varied by the caller (review F-A)', () => {
+  const spend = async (h: ReturnType<typeof harness>) => {
+    await runFixRound(h.ctx, args({ head_sha: HEAD }));
+    await runFixRound(h.ctx, args({ head_sha: HEAD_2 }));
+    expect(h.dispatched).toHaveLength(2);
+  };
+
+  it('canonicalises the PR: case and leading zeros are one PR', () => {
+    expect(canonicalPr('XTRM-dev/Specialists#0610')).toBe('xtrm-dev/specialists#610');
+    expect(canonicalPr('a/b#0')).toBeUndefined();
+    expect(canonicalPr('a/b#x')).toBeUndefined();
+    const result = validateFixRoundArgs(args({ pr: 'XTRM-dev/Specialists#0610' }));
+    expect(result.ok && result.value.pr).toBe('xtrm-dev/specialists#610');
+  });
+
+  it.each(['XTRM-dev/specialists#610', 'xtrm-dev/specialists#0610', 'xtrm-DEV/Specialists#00610'])(
+    'spells of the same PR (%s) do not start the count again',
+    async (spelling) => {
+      const h = harness();
+      await spend(h);
+      const third = await runFixRound(h.ctx, args({ pr: spelling, head_sha: 'c'.repeat(40) }));
+      expect(third.ok).toBe(false);
+      expect(third.text).toContain('fix_round_limit');
+      expect(h.dispatched).toHaveLength(2);
+      expect(h.escalations).toHaveLength(1);
+    },
+  );
+
+  it('a replaced reviewer that names its own task Issue reads the same per-PR count', async () => {
+    const h = harness();
+    await spend(h);
+    // The Journal of the OTHER Issue is empty; only the per-PR record can know about the two rounds.
+    const third = await runFixRound(h.ctx, args({ issue_ref: 'CORE-2976', head_sha: 'c'.repeat(40) }));
+    expect(third.ok).toBe(false);
+    expect(third.text).toContain('fix_round_limit');
+    expect(h.dispatched).toHaveLength(2);
+    expect(h.journal.filter((entry) => entry.ref === 'CORE-2976')).toHaveLength(0);
+  });
+
+  it('a head routed under one Issue is not routed again under another', async () => {
+    const h = harness();
+    await runFixRound(h.ctx, args());
+    const again = await runFixRound(h.ctx, args({ issue_ref: 'CORE-2976' }));
+    expect(again.ok).toBe(false);
+    expect(again.text).toContain('fix_round_head_already_routed');
+    expect(h.dispatched).toHaveLength(1);
+  });
+
+  it('keeps the per-PR record in step with a withdrawn round', async () => {
+    const failure = Object.assign(new Error('refused'), { reason: 'fix_round_head_moved' });
+    const h = harness({ failDispatch: failure });
+    await runFixRound(h.ctx, args());
+    expect(h.stored.get('xtrm-dev/specialists#610') ?? []).toHaveLength(0);
+  });
+
+  it('fails closed when the per-PR record cannot be read or written', async () => {
+    const broken = harness();
+    broken.ctx.rounds = { load: async () => { throw new Error('disk full'); }, save: async () => {} };
+    const unread = await runFixRound(broken.ctx, args());
+    expect(unread.text).toContain('fix_round_count_unavailable');
+    expect(broken.dispatched).toHaveLength(0);
+
+    const unwritable = harness();
+    unwritable.ctx.rounds = { load: async () => [], save: async () => { throw new Error('read-only'); } };
+    const unsaved = await runFixRound(unwritable.ctx, args());
+    expect(unsaved.ok).toBe(false);
+    expect(unsaved.text).toContain('fix_round_count_unavailable');
+    expect(unwritable.dispatched).toHaveLength(0);
+    expect(unwritable.journal.at(-1)!.summary).toMatch(/^fix-round-withdrawn 1 pr=/);
+  });
+
+  it('counts entries written under another spelling of the PR, and withdraws them the same way', () => {
+    const entries = [
+      { summary: 'fix-round 1/2 pr=XTRM-dev/Specialists#0610 route=author author=w9\nhead: ' + HEAD },
+      { summary: 'fix-round 2/2 pr=xtrm-dev/specialists#610 route=executor\nhead: ' + HEAD_2 },
+      { summary: 'fix-round-withdrawn 2 pr=XTRM-DEV/specialists#00610\nwhy' },
+    ];
+    expect(countFixRounds(entries, PR)).toBe(1);
+    expect(countFixRounds(entries.slice(0, 2), PR)).toBe(2);
+  });
+
+  it('refuses a review URL that belongs to another PR', () => {
+    for (const review_url of [
+      'https://github.com/xtrm-dev/specialists/pull/611#pullrequestreview-1',
+      'https://github.com/xtrm-dev/specialists/pull/6100',
+      'https://github.com/other/specialists/pull/610',
+    ]) {
+      const result = validateFixRoundArgs(args({ review_url }));
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.refusal.reason).toBe('fix_round_review_url_mismatch');
+    }
+    expect(validateFixRoundArgs(args({ review_url: 'https://github.com/XTRM-dev/Specialists/pull/610#pullrequestreview-77' })).ok).toBe(true);
+  });
+});
+
+describe('runFixRound — one decision at a time per PR (review F-B)', () => {
+  it('two parallel same-head executor calls dispatch exactly one executor', async () => {
+    const h = harness({ delay: true });
+    const results = await Promise.all([runFixRound(h.ctx, args()), runFixRound(h.ctx, args())]);
+    expect(results.map((r) => r.ok).sort()).toEqual([false, true]);
+    expect(h.dispatched).toHaveLength(1);
+    expect(countFixRounds(h.journal, PR)).toBe(1);
+  });
+
+  it('two parallel author calls burn one round, not two', async () => {
+    const h = harness({ delay: true });
+    const call = () => runFixRound(h.ctx, args({ route: 'author', author_holder: 'w9' }));
+    const results = await Promise.all([call(), call()]);
+    expect(results.map((r) => r.ok).sort()).toEqual([false, true]);
+    expect(countFixRounds(h.journal, PR)).toBe(1);
+  });
+
+  it('serialises across spellings of the PR, since the lock key is the canonical one', async () => {
+    const h = harness({ delay: true });
+    const results = await Promise.all([
+      runFixRound(h.ctx, args()),
+      runFixRound(h.ctx, args({ pr: 'XTRM-dev/specialists#0610' })),
+    ]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(h.dispatched).toHaveLength(1);
+  });
+
+  it('does not hold the lock while the coordinator is asked', async () => {
+    const h = harness();
+    await runFixRound(h.ctx, args({ head_sha: HEAD }));
+    await runFixRound(h.ctx, args({ head_sha: HEAD_2 }));
+    let answer!: (text: string) => void;
+    h.ctx.escalate = (body) => {
+      h.escalations.push(body);
+      // Only the first ask waits for a human; the rest are answered at once.
+      return h.escalations.length === 1 ? new Promise<string>((resolve) => { answer = resolve; }) : Promise.resolve('already escalated');
+    };
+    const waiting = runFixRound(h.ctx, args({ head_sha: 'c'.repeat(40) }));
+    await vi.waitFor(() => expect(h.escalations).toHaveLength(1));
+    // Another call for the same PR is decided while the first still waits for a human.
+    const other = await runFixRound(h.ctx, args({ head_sha: 'd'.repeat(40) }));
+    expect(other.text).toContain('fix_round_limit');
+    answer('coordinator takes it');
+    expect((await waiting).text).toContain('coordinator takes it');
+  });
+
+  it('declares the tool sequential, because Pi runs a message\'s tool calls in parallel by default', () => {
+    const h = harness();
+    const tools = createFixRoundTools({ defineTool: (definition: unknown) => definition } as never, h.ctx) as Array<{ name: string; executionMode?: string }>;
+    expect(tools[0]).toMatchObject({ name: FIX_ROUND_TOOL, executionMode: 'sequential' });
+  });
+});
+
+describe('createFileRoundStore', () => {
+  const dir = () => tempDir('fix-rounds-');
+
+  it('round-trips rounds keyed on the canonical PR and reads an absent PR as none', async () => {
+    const root = dir();
+    const store = createFileRoundStore(join(root, 'nested'));
+    expect(await store.load(PR)).toEqual([]);
+    await store.save(PR, [{ round: 1, route: 'author', head: HEAD }]);
+    expect(await store.load(PR)).toEqual([{ round: 1, route: 'author', head: HEAD }]);
+    expect(await store.load('xtrm-dev/specialists#611')).toEqual([]);
+    expect(readdirSync(join(root, 'nested'))).toEqual(['xtrm-dev__specialists__610.json']);
+  });
+
+  it('refuses a malformed record instead of reading it as zero rounds', async () => {
+    const root = dir();
+    const store = createFileRoundStore(root);
+    writeFileSync(join(root, 'xtrm-dev__specialists__610.json'), '{"rounds":"nope"}');
+    await expect(store.load(PR)).rejects.toThrow(/malformed/);
+    writeFileSync(join(root, 'xtrm-dev__specialists__610.json'), 'not json');
+    await expect(store.load(PR)).rejects.toThrow();
+  });
+});
+
 describe('runFixRound — Journal summary cap (review F7)', () => {
   const JOURNAL_SUMMARY_MAX = 20_000; // Substrate src/domain/journal.ts
   const findings = (count: number, textLength: number) =>
@@ -390,7 +579,7 @@ describe('runFixRound — round limit', () => {
     const h = harness();
     await runFixRound(h.ctx, args({ head_sha: HEAD }));
     await runFixRound(h.ctx, args({ head_sha: HEAD_2 }));
-    const other = await runFixRound(h.ctx, args({ pr: 'xtrm-dev/specialists#611' }));
+    const other = await runFixRound(h.ctx, args({ pr: 'xtrm-dev/specialists#611', review_url: REVIEW.replace('/610', '/611') }));
     expect(other.ok).toBe(true);
   });
 

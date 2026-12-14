@@ -269,7 +269,14 @@ export function provisionFixRoundWorkspace(
     const worktreePath = join(mainRoot, '.xtrm', 'worktrees', `${basename(mainRoot)}-fix-${slugify(role)}-${slugify(placement.prIssueRef)}-${tip.slice(0, 12)}`);
     let created = false;
     if (existsSync(worktreePath)) {
-      const dirty = execFileSync('git', ['status', '--porcelain'], { cwd: worktreePath, encoding: 'utf-8' }).trim();
+      // A reused tree is only INSPECTED here, never moved. Provisioning runs before the writer
+      // lease is taken, so a `git checkout` on a tree another executor still holds would reset its
+      // HEAD and orphan its commit before the lease refusal could fire (review F-E). Reuse is
+      // therefore allowed only when the tree is exactly what a fresh one would be: clean, and at
+      // the reviewed commit. An unpushed commit moves HEAD, so it is not "clean".
+      const inTree = (...args: string[]): string =>
+        execFileSync('git', args, { cwd: worktreePath, encoding: 'utf-8' }).trim();
+      const dirty = inTree('status', '--porcelain');
       if (dirty) {
         throw new DispatchRejectedError('fix_round_workspace_dirty', {
           issueRef,
@@ -277,7 +284,15 @@ export function provisionFixRoundWorkspace(
           note: `${worktreePath} holds uncommitted changes from an earlier round; clean it before another round.`,
         });
       }
-      execFileSync('git', ['checkout', '--detach', tip], { cwd: worktreePath, stdio: 'ignore' });
+      const at = inTree('rev-parse', 'HEAD');
+      if (at !== tip) {
+        throw new DispatchRejectedError('fix_round_workspace_dirty', {
+          issueRef,
+          workspace: cwd,
+          note: `${worktreePath} is at ${at.slice(0, 12)}, not the reviewed head ${tip.slice(0, 12)}: an earlier round committed there `
+            + '(pushed or not). Push or discard that work before another round; the tree was not touched.',
+        });
+      }
     } else {
       git('worktree', 'add', '--detach', worktreePath, tip);
       created = true;

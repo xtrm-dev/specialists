@@ -31,6 +31,8 @@ export const RUNTIME_IGNORE_PATTERNS = [
   // Writer-lease and peer-interaction state.
   '.specialists/leases/',
   '.specialists/interactions/',
+  // Per-PR fix-round records (SPECIALISTS-4544).
+  '.specialists/fix-rounds/',
   // Runtime diagnostics written by the in-process host.
   '.specialists/logs/',
   // Runtime artifacts written at the repository root of .specialists/.
