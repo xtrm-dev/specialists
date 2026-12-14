@@ -305,6 +305,28 @@ export interface SpecialistWorkItemBoundary {
         summary?: string;
     }): Promise<void>;
     /**
+     * Append one Journal entry that carries text and report where it landed (SPECIALISTS-4544).
+     * `journal` returns nothing, and a fix round must hand the executor or the author the entry's
+     * sequence number — a pointer, not a retelling. Optional for the same reason as the writers:
+     * a boundary without a journal service cannot give a sequence and the caller must refuse.
+     */
+    appendSummaryEntry?(ref: string, kind: string, summary: string, opts?: {
+        participantId?: string;
+        activationId?: string;
+    }): Promise<{
+        sequence: number;
+    }>;
+    /**
+     * The text of existing entries of one kind, oldest first, with their sequence numbers.
+     * Reads the semantic summary only; an entry without one is omitted. Optional like the writers.
+     */
+    listEntrySummaries?(ref: string, kind: string, opts?: {
+        limit?: number;
+    }): Promise<Array<{
+        sequence: number;
+        summary: string;
+    }>>;
+    /**
      * S1 settlement surface (ADR §§38–39). Optional so existing fakes keep
      * compiling; the host degrades to store-only publication when absent.
      * `appendResult` writes the bounded Journal `result` with the X1 envelope;
@@ -496,9 +518,16 @@ export interface JournalServicePort {
     listEntries?(issueId: string, opts?: {
         kind?: string;
         limit?: number;
+        before?: number;
     }): Promise<Array<{
         id: string;
         kind?: string;
+        /** Entry sequence on its Issue. Optional so fakes keep compiling. */
+        sequence?: number;
+        /** Semantic checkpoint; only `summary` is read here. */
+        semantic?: {
+            summary?: string | null;
+        } | null;
         activationId?: string | null;
         /**
          * NOT a producer field. `issue_journal` has no attempt column (substrate

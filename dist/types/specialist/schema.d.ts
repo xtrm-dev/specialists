@@ -20,6 +20,22 @@ export declare const ModelByScrutinySchema: z.ZodObject<{
     HIGH?: string | undefined;
     CRITICAL?: string | undefined;
 }>;
+/** Fix-round routing for a PR reviewer (SPECIALISTS-4544). Present means the host gives the
+ *  activation the `dispatch_fix_round` tool: findings on a PARTIAL review go to the PR author or
+ *  to ONE scoped `executor` on the PR branch, without a hop through the lead. The tool is the only
+ *  dispatch path the reviewer has, so it cannot start any other Specialist or a free-form task. */
+export declare const FixRoundSchema: z.ZodObject<{
+    /** The Specialist the host may dispatch for a fix round. */
+    executor: z.ZodString;
+    /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+    max_rounds: z.ZodDefault<z.ZodNumber>;
+}, "strict", z.ZodTypeAny, {
+    executor: string;
+    max_rounds: number;
+}, {
+    executor: string;
+    max_rounds?: number | undefined;
+}>;
 export declare const ExecutionSchema: z.ZodObject<{
     mode: z.ZodDefault<z.ZodEnum<["tool", "skill", "auto"]>>;
     model: z.ZodNullable<z.ZodString>;
@@ -71,6 +87,20 @@ export declare const ExecutionSchema: z.ZodObject<{
      *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
      *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
     lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+    /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+     *  grant a Specialist the right to dispatch another one. */
+    fix_round: z.ZodOptional<z.ZodObject<{
+        /** The Specialist the host may dispatch for a fix round. */
+        executor: z.ZodString;
+        /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+        max_rounds: z.ZodDefault<z.ZodNumber>;
+    }, "strict", z.ZodTypeAny, {
+        executor: string;
+        max_rounds: number;
+    }, {
+        executor: string;
+        max_rounds?: number | undefined;
+    }>>;
     /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
      *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
      *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -146,6 +176,20 @@ export declare const ExecutionSchema: z.ZodObject<{
      *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
      *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
     lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+    /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+     *  grant a Specialist the right to dispatch another one. */
+    fix_round: z.ZodOptional<z.ZodObject<{
+        /** The Specialist the host may dispatch for a fix round. */
+        executor: z.ZodString;
+        /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+        max_rounds: z.ZodDefault<z.ZodNumber>;
+    }, "strict", z.ZodTypeAny, {
+        executor: string;
+        max_rounds: number;
+    }, {
+        executor: string;
+        max_rounds?: number | undefined;
+    }>>;
     /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
      *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
      *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -221,6 +265,20 @@ export declare const ExecutionSchema: z.ZodObject<{
      *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
      *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
     lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+    /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+     *  grant a Specialist the right to dispatch another one. */
+    fix_round: z.ZodOptional<z.ZodObject<{
+        /** The Specialist the host may dispatch for a fix round. */
+        executor: z.ZodString;
+        /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+        max_rounds: z.ZodDefault<z.ZodNumber>;
+    }, "strict", z.ZodTypeAny, {
+        executor: string;
+        max_rounds: number;
+    }, {
+        executor: string;
+        max_rounds?: number | undefined;
+    }>>;
     /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
      *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
      *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -321,6 +379,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -396,6 +468,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -471,6 +557,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -818,6 +918,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -893,6 +1007,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -968,6 +1096,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -1315,6 +1457,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -1390,6 +1546,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -1465,6 +1635,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -1814,6 +1998,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -1889,6 +2087,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -1964,6 +2176,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -2311,6 +2537,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -2386,6 +2626,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -2461,6 +2715,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -2808,6 +3076,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -2883,6 +3165,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -2958,6 +3254,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -3307,6 +3617,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -3382,6 +3706,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -3457,6 +3795,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -3804,6 +4156,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -3879,6 +4245,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -3954,6 +4334,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -4301,6 +4695,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -4376,6 +4784,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the
@@ -4451,6 +4873,20 @@ export declare const SpecialistSchema: z.ZodObject<{
              *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
              *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+            /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+             *  grant a Specialist the right to dispatch another one. */
+            fix_round: z.ZodOptional<z.ZodObject<{
+                /** The Specialist the host may dispatch for a fix round. */
+                executor: z.ZodString;
+                /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+                max_rounds: z.ZodDefault<z.ZodNumber>;
+            }, "strict", z.ZodTypeAny, {
+                executor: string;
+                max_rounds: number;
+            }, {
+                executor: string;
+                max_rounds?: number | undefined;
+            }>>;
             /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
              *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
              *  subscription login. OFF by default and absent from every shipped definition: the flag is the

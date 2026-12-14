@@ -4441,7 +4441,7 @@ ${result.warnings.map((w) => `  \u26A0 ${w}`).join(`
   const raw = JSON.parse(jsonContent);
   return SpecialistSchema.parseAsync(raw);
 }
-var KebabCase, Semver, MetadataSchema, ExtensionToggleSchema, ModelByScrutinySchema, ExecutionSchema, PromptSchema, ScriptEntrySchema, SkillsSchema, CapabilitiesSchema, ValidationSchema, MandatoryRuleSchema, MandatoryRulesSchema, SpecialistPermissionTierSchema, SpecialistPermissionsSchema, StallDetectionSchema, SpecialistSchema, OVERRIDE_ALLOWED_EXECUTION_FIELDS, OVERRIDE_ALLOWED_NESTED_EXECUTION_PATHS, OVERRIDE_ALLOWED_STALL_DETECTION_PATHS, OVERRIDE_ALLOWED_PROMPT_FIELDS, OVERRIDE_ALLOWED_MANDATORY_RULES_FIELDS, OVERRIDE_ALLOWED_TOP_FIELDS, BLOCKED_OVERRIDE_FIELDS;
+var KebabCase, Semver, MetadataSchema, ExtensionToggleSchema, ModelByScrutinySchema, FixRoundSchema, ExecutionSchema, PromptSchema, ScriptEntrySchema, SkillsSchema, CapabilitiesSchema, ValidationSchema, MandatoryRuleSchema, MandatoryRulesSchema, SpecialistPermissionTierSchema, SpecialistPermissionsSchema, StallDetectionSchema, SpecialistSchema, OVERRIDE_ALLOWED_EXECUTION_FIELDS, OVERRIDE_ALLOWED_NESTED_EXECUTION_PATHS, OVERRIDE_ALLOWED_STALL_DETECTION_PATHS, OVERRIDE_ALLOWED_PROMPT_FIELDS, OVERRIDE_ALLOWED_MANDATORY_RULES_FIELDS, OVERRIDE_ALLOWED_TOP_FIELDS, BLOCKED_OVERRIDE_FIELDS;
 var init_schema = __esm(() => {
   init_zod();
   KebabCase = stringType().regex(/^[a-z][a-z0-9-]*$/, "Must be kebab-case");
@@ -4461,6 +4461,10 @@ var init_schema = __esm(() => {
     HIGH: stringType().trim().min(1).optional(),
     CRITICAL: stringType().trim().min(1).optional()
   }).strict();
+  FixRoundSchema = objectType({
+    executor: KebabCase,
+    max_rounds: numberType().int().min(1).max(2).default(2)
+  }).strict();
   ExecutionSchema = objectType({
     mode: enumType(["tool", "skill", "auto"]).default("auto"),
     model: stringType().nullable(),
@@ -4479,6 +4483,7 @@ var init_schema = __esm(() => {
     permission_required: enumType(["READ_ONLY", "LOW", "MEDIUM", "HIGH"]).default("READ_ONLY"),
     requires_worktree: booleanType().default(true),
     lease_waiver: booleanType().optional().default(false),
+    fix_round: FixRoundSchema.optional(),
     claude_bridge: booleanType().optional().default(false),
     bare: booleanType().default(false),
     thinking_level: enumType(["off", "minimal", "low", "medium", "high", "xhigh"]).optional(),
@@ -24751,6 +24756,54 @@ function createWorkItemBoundary(ports) {
       const { summary: _evidence, ...storeOpts } = opts;
       await store.addJournal(ref, kind, storeOpts);
     },
+    ...journalService ? {
+      async appendSummaryEntry(ref, kind, summary, opts = {}) {
+        const issueId = (await issues.resolveRef(ref)).id;
+        const entry = await journalService.appendEntry(issueId, {
+          kind,
+          semantic: { summary },
+          ...opts.participantId ? { participantId: opts.participantId } : {},
+          ...opts.activationId ? { activationId: opts.activationId } : {}
+        });
+        return { sequence: entry.sequence };
+      }
+    } : {},
+    ...journalService?.listEntries ? {
+      async listEntrySummaries(ref, kind, opts = {}) {
+        const issueId = (await issues.resolveRef(ref)).id;
+        const pick = (entries) => {
+          const picked = [];
+          for (const entry of entries) {
+            const summary = entry.semantic?.summary;
+            if (typeof entry.sequence === "number" && typeof summary === "string" && summary.length > 0) {
+              picked.push({ sequence: entry.sequence, summary });
+            }
+          }
+          return picked;
+        };
+        if (opts.limit !== undefined) {
+          return pick(await journalService.listEntries(issueId, { kind, limit: opts.limit }));
+        }
+        const collected = [];
+        let before = Number.MAX_SAFE_INTEGER;
+        for (let page = 0;page < JOURNAL_PAGE_MAX_PAGES; page += 1) {
+          const entries = await journalService.listEntries(issueId, { kind, limit: JOURNAL_PAGE_SIZE, before });
+          const sequences = entries.map((entry) => entry.sequence).filter((value) => typeof value === "number");
+          collected.push(...pick(entries));
+          if (entries.length < JOURNAL_PAGE_SIZE || sequences.length === 0)
+            break;
+          const oldest = Math.min(...sequences);
+          if (oldest >= before)
+            break;
+          before = oldest;
+          if (page === JOURNAL_PAGE_MAX_PAGES - 1) {
+            throw new Error(`journal has more than ${JOURNAL_PAGE_MAX_PAGES * JOURNAL_PAGE_SIZE} ${kind} entries: the count cannot be proven`);
+          }
+        }
+        const seen = new Set;
+        return collected.filter((entry) => seen.has(entry.sequence) ? false : (seen.add(entry.sequence), true)).sort((left, right) => left.sequence - right.sequence);
+      }
+    } : {},
     ...journalService || provenanceService ? {
       async appendResult(ref, input) {
         if (!journalService)
@@ -25081,7 +25134,7 @@ async function openWorkItemBoundary(opts = {}) {
     }
   });
 }
-var require4, SUBSTRATE_PACKAGE = "@jaggerxtrm/substrate", SATISFIED_BLOCKER_STATES, INLINE_PARENT_TERMINAL_STATES, INLINE_ISSUE_KINDS, SUBSTRATE_REQUIRED_MODULES, SUBSTRATE_REQUIRED_ISSUE_METHODS, dispatcherUnsupportedWarned = false;
+var require4, SUBSTRATE_PACKAGE = "@jaggerxtrm/substrate", SATISFIED_BLOCKER_STATES, INLINE_PARENT_TERMINAL_STATES, INLINE_ISSUE_KINDS, JOURNAL_PAGE_SIZE = 200, JOURNAL_PAGE_MAX_PAGES = 50, SUBSTRATE_REQUIRED_MODULES, SUBSTRATE_REQUIRED_ISSUE_METHODS, dispatcherUnsupportedWarned = false;
 var init_workitem_store = __esm(() => {
   init_session();
   init_runtime_diagnostics();
@@ -59846,7 +59899,11 @@ var init_server = __esm(() => {
     reviewer_family_busy: "invalid_state",
     review_head_unchanged: "invalid_state",
     review_pr_required: "bad_request",
-    host_budget_exceeded: "invalid_state"
+    host_budget_exceeded: "invalid_state",
+    fix_round_requires_writer: "bad_request",
+    fix_round_head_moved: "invalid_state",
+    fix_round_file_missing: "bad_request",
+    fix_round_workspace_dirty: "invalid_state"
   };
 });
 
@@ -61192,6 +61249,55 @@ function provisionWriterWorkspace(cwd, issueRef, role) {
       issueRef,
       workspace: cwd,
       note: `a write-capable activation needs its own git worktree and none could be created for ${cwd}: ` + (String(stderr ?? "").trim() || (error instanceof Error ? error.message : String(error)))
+    });
+  }
+}
+function provisionFixRoundWorkspace(cwd, issueRef, role, placement) {
+  const git = (...args) => execFileSync5("git", args, { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  try {
+    git("fetch", "origin", `+refs/heads/${placement.branch}:refs/remotes/origin/${placement.branch}`);
+    const tip = git("rev-parse", "--verify", `refs/remotes/origin/${placement.branch}^{commit}`);
+    if (!tip.toLowerCase().startsWith(placement.head.toLowerCase())) {
+      throw new DispatchRejectedError("fix_round_head_moved", {
+        issueRef,
+        workspace: cwd,
+        note: `origin/${placement.branch} is at ${tip.slice(0, 12)}, not the reviewed head ${placement.head}: ` + "the findings describe a head that is no longer the PR head. Delta-review the new head instead of fixing the old one."
+      });
+    }
+    const missing = placement.files.filter((file) => spawnSync27("git", ["cat-file", "-e", `${tip}:${file}`], { cwd, stdio: "ignore" }).status !== 0);
+    if (missing.length > 0) {
+      throw new DispatchRejectedError("fix_round_file_missing", {
+        issueRef,
+        workspace: cwd,
+        note: `the findings name files that do not exist at ${tip.slice(0, 12)}: ${missing.join(", ")}. A fix round adds no file; ` + "a finding that needs one is a scope change for the coordinator."
+      });
+    }
+    const mainRoot = dirname25(git("rev-parse", "--path-format=absolute", "--git-common-dir"));
+    const worktreePath = join54(mainRoot, ".xtrm", "worktrees", `${basename12(mainRoot)}-fix-${slugify2(role)}-${slugify2(placement.prIssueRef)}-${tip.slice(0, 12)}`);
+    let created = false;
+    if (existsSync50(worktreePath)) {
+      const dirty = execFileSync5("git", ["status", "--porcelain"], { cwd: worktreePath, encoding: "utf-8" }).trim();
+      if (dirty) {
+        throw new DispatchRejectedError("fix_round_workspace_dirty", {
+          issueRef,
+          workspace: cwd,
+          note: `${worktreePath} holds uncommitted changes from an earlier round; clean it before another round.`
+        });
+      }
+      execFileSync5("git", ["checkout", "--detach", tip], { cwd: worktreePath, stdio: "ignore" });
+    } else {
+      git("worktree", "add", "--detach", worktreePath, tip);
+      created = true;
+    }
+    return { repositoryRoot: cwd, worktreePath, created };
+  } catch (error) {
+    if (error instanceof DispatchRejectedError)
+      throw error;
+    const stderr = error.stderr;
+    throw new DispatchRejectedError("workspace_isolation_unavailable", {
+      issueRef,
+      workspace: cwd,
+      note: `the fix-round worktree for ${placement.branch} could not be created: ` + (String(stderr ?? "").trim() || (error instanceof Error ? error.message : String(error)))
     });
   }
 }
@@ -94794,7 +94900,11 @@ var init_rejection = __esm(() => {
     "reviewer_family_busy",
     "review_head_unchanged",
     "review_pr_required",
-    "host_budget_exceeded"
+    "host_budget_exceeded",
+    "fix_round_requires_writer",
+    "fix_round_head_moved",
+    "fix_round_file_missing",
+    "fix_round_workspace_dirty"
   ];
   FIX_BY_REASON = {
     unknown_specialist: "Check specialist_list for the exact Specialist name and re-dispatch with a known name.",
@@ -94844,7 +94954,11 @@ var init_rejection = __esm(() => {
     reviewer_family_busy: "A pr-reviewer already owns this PR family in a live state. Answer its ask with specialist_reply, steer or stop it, or pass fresh:true to replace it with a new reviewer.",
     review_head_unchanged: "The family reviewer already holds this head, so nothing was dispatched and no turn was spent. If a review for this head is genuinely missing, pass fresh:true to force one.",
     review_pr_required: "This Issue holds more than one PR review family, so pr is required to say which one the dispatch means. Pass pr with owner/repo#123.",
-    host_budget_exceeded: 'The host budget refuses a new activation: memory pressure, available memory, load, the live agent cap, or the gate did not answer in time (it fails closed). The note lists each reading and its limit. Retry when the host recovers or reap an agent; the operator override is host_budget_override="<reason>" on this dispatch (recorded in the xt audit log and the Issue Journal).'
+    host_budget_exceeded: 'The host budget refuses a new activation: memory pressure, available memory, load, the live agent cap, or the gate did not answer in time (it fails closed). The note lists each reading and its limit. Retry when the host recovers or reap an agent; the operator override is host_budget_override="<reason>" on this dispatch (recorded in the xt audit log and the Issue Journal).',
+    fix_round_requires_writer: "A fix round places a writer on the PR branch. Dispatch it only through the reviewer's dispatch_fix_round tool, which names a write-tier executor.",
+    fix_round_head_moved: "The PR branch moved past the reviewed head, so the findings describe code that is no longer the PR head. Delta-review the new head, then route its findings.",
+    fix_round_file_missing: "A finding names a file that does not exist at the reviewed head. A fix round adds no file: escalate the scope change to the coordinator.",
+    fix_round_workspace_dirty: "The fix-round worktree holds uncommitted changes from an earlier round. Have the earlier executor commit or discard them, then retry."
   };
   STALE_DOWNSTREAM_REASONS = ["work_item_store_unavailable"];
   STALE_RUNTIME_REASON = "stale_runtime: the runtime serving this session was rebuilt after it loaded, so this " + "refusal came from superseded code. Restart the session, then retry the dispatch \u2014 do " + "not act on the refusal text below.";
@@ -96726,11 +96840,8 @@ var init_guarded_tools = __esm(() => {
 });
 
 // src/activation/ask-tool.ts
-function createAskTools(sdk, ctx) {
-  const ask = async (kind, body) => {
-    if (!body?.trim()) {
-      return toolText("Refused: an empty question cannot be answered. State the question.");
-    }
+function createAskFn(ctx) {
+  return async (kind, body) => {
     ctx.onAsk?.(kind, body);
     const reply = await ctx.transport.request({
       kind,
@@ -96741,7 +96852,16 @@ function createAskTools(sdk, ctx) {
       body
     });
     ctx.onAnswered?.(kind);
-    return toolText(reply.body);
+    return reply.body;
+  };
+}
+function createAskTools(sdk, ctx) {
+  const askFn = createAskFn(ctx);
+  const ask = async (kind, body) => {
+    if (!body?.trim()) {
+      return toolText("Refused: an empty question cannot be answered. State the question.");
+    }
+    return toolText(await askFn(kind, body));
   };
   return [
     sdk.defineTool({
@@ -96773,6 +96893,385 @@ function createAskTools(sdk, ctx) {
 var ASK_TOOL = "ask_coordinator", ESCALATE_TOOL = "escalate_to_coordinator", toolText = (text) => ({
   content: [{ type: "text", text }],
   details: {}
+});
+
+// src/activation/fix-round.ts
+function isRepoRelativePath(path) {
+  if (path.length === 0 || path.length > 300)
+    return false;
+  if (path.startsWith("/") || path.includes("\\"))
+    return false;
+  if (/[\s\u0000-\u001f]/.test(path))
+    return false;
+  return !path.split("/").some((segment) => segment === "" || segment === ".." || segment === ".");
+}
+function validBranch(branch) {
+  if (!/^[A-Za-z0-9._/-]+$/.test(branch))
+    return false;
+  if (branch.startsWith("-") || branch.startsWith("/") || branch.endsWith("/") || branch.endsWith(".lock"))
+    return false;
+  if (branch.includes("..") || branch.includes("//"))
+    return false;
+  return !PROTECTED_BRANCHES.has(branch);
+}
+function validateFixRoundArgs(raw) {
+  const input = raw ?? {};
+  const issueRef = str(input.issue_ref);
+  if (!issueRef)
+    return refuse("fix_round_issue_required", "issue_ref is required: the finding entry is written on the PR's Issue.");
+  const pr = str(input.pr);
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+$/.test(pr)) {
+    return refuse("fix_round_pr_invalid", "pr must be owner/repo#<number>.");
+  }
+  const reviewUrl = str(input.review_url);
+  if (!/^https:\/\/\S+\/pull\/\d+\S*$/.test(reviewUrl)) {
+    return refuse("fix_round_review_url_invalid", "review_url must be the https URL of the formal review you posted on the PR.");
+  }
+  const head = str(input.head_sha);
+  if (!/^[0-9a-f]{7,40}$/i.test(head)) {
+    return refuse("fix_round_head_invalid", "head_sha must be the reviewed commit SHA (7-40 hex characters).");
+  }
+  const branch = str(input.branch);
+  if (!validBranch(branch)) {
+    return refuse("fix_round_branch_invalid", `branch '${branch}' is not a pushable PR branch name (it must be the PR head ref, never a default or protected branch).`);
+  }
+  const route = str(input.route);
+  if (route !== "author" && route !== "executor") {
+    return refuse("fix_round_route_invalid", 'route must be "author" or "executor".');
+  }
+  const authorHolder = str(input.author_holder);
+  if (route === "author" && !/^[A-Za-z0-9._-]+$/.test(authorHolder)) {
+    return refuse("fix_round_author_required", 'route "author" needs author_holder: the holder= value from the PR marker.');
+  }
+  if (!Array.isArray(input.findings) || input.findings.length === 0) {
+    return refuse("fix_round_findings_required", "findings must list at least one finding with file, line and text.");
+  }
+  if (input.findings.length > MAX_FINDINGS) {
+    return refuse("fix_round_too_many_findings", `a fix round carries at most ${MAX_FINDINGS} findings; more than that is a re-plan for the coordinator.`);
+  }
+  const findings = [];
+  for (const [index, entry] of input.findings.entries()) {
+    const item = entry ?? {};
+    const file = str(item.file);
+    const line = typeof item.line === "number" ? item.line : Number.NaN;
+    const text = str(item.text);
+    if (!isRepoRelativePath(file)) {
+      return refuse("fix_round_file_invalid", `finding ${index + 1}: file '${file}' is not a repo-relative path.`);
+    }
+    if (!Number.isInteger(line) || line < 1) {
+      return refuse("fix_round_line_invalid", `finding ${index + 1}: line must be a positive integer.`);
+    }
+    if (!text || text.length > MAX_FINDING_TEXT) {
+      return refuse("fix_round_text_invalid", `finding ${index + 1}: text must be 1-${MAX_FINDING_TEXT} characters.`);
+    }
+    findings.push({ file, line, text });
+  }
+  const findingFiles = [...new Set(findings.map((finding) => finding.file))];
+  if (findingFiles.length > MAX_FILES) {
+    return refuse("fix_round_too_many_files", `the findings name ${findingFiles.length} files; a fix round touches at most ${MAX_FILES}.`);
+  }
+  let files = findingFiles;
+  if (input.files !== undefined) {
+    if (!Array.isArray(input.files) || input.files.length === 0) {
+      return refuse("fix_round_files_invalid", "files, when given, must be a non-empty list drawn from the finding files.");
+    }
+    const requested = [...new Set(input.files.map(str))];
+    const outside = requested.filter((file) => !findingFiles.includes(file));
+    if (outside.length > 0) {
+      return refuse("fix_round_file_outside_findings", `the executor may touch only files the findings name; refused: ${outside.join(", ")}. ` + "A file the fix needs but no finding names is a scope change: escalate to the coordinator.");
+    }
+    files = requested;
+  }
+  return {
+    ok: true,
+    value: {
+      issue_ref: issueRef,
+      pr,
+      review_url: reviewUrl,
+      head_sha: head,
+      branch,
+      route,
+      ...route === "author" ? { author_holder: authorHolder } : {},
+      findings,
+      files
+    }
+  };
+}
+function parseFixRounds(entries, pr) {
+  const rounds = [];
+  for (const { summary } of entries) {
+    const lines = summary.split(`
+`);
+    const first = lines[0] ?? "";
+    const started = first.match(/^fix-round (\d+)\/\d+ pr=(\S+) route=(\S+)/);
+    if (started) {
+      if (started[2] === pr) {
+        const head = lines.find((line) => line.startsWith("head: "))?.slice(6).trim() ?? "";
+        rounds.push({ round: Number(started[1]), route: started[3] ?? "", head });
+      }
+      continue;
+    }
+    const withdrawn = first.match(/^fix-round-withdrawn (\d+) pr=(\S+)/);
+    if (withdrawn && withdrawn[2] === pr) {
+      for (let index = rounds.length - 1;index >= 0; index -= 1) {
+        if (rounds[index]?.round === Number(withdrawn[1])) {
+          rounds.splice(index, 1);
+          break;
+        }
+      }
+    }
+  }
+  return rounds;
+}
+function sameCommit(left, right) {
+  const a = left.toLowerCase();
+  const b = right.toLowerCase();
+  return a.length > 0 && b.length > 0 && (a.startsWith(b) || b.startsWith(a));
+}
+function renderFindingEntry(input) {
+  const lines = [
+    `${FIX_ROUND_MARKER} ${input.round}/${input.maxRounds} pr=${input.pr} route=${input.route}` + (input.authorHolder ? ` author=${input.authorHolder}` : ""),
+    `review: ${input.reviewUrl}`,
+    `head: ${input.head}`,
+    `branch: ${input.branch}`,
+    "findings:",
+    ...input.findings.map((finding, index) => `${index + 1}. ${finding.file}:${finding.line} ${finding.text}`)
+  ];
+  return lines.join(`
+`);
+}
+function buildFixRoundContract(input) {
+  const fileLines = input.files.map((file) => `\u2022 ${file}`).join(`
+`);
+  return [
+    "PROBLEM",
+    `Fix round ${input.round}/${input.maxRounds} for ${input.pr} (Issue ${input.issueRef}). The pr-reviewer reviewed head ${input.head} ` + `and returned PARTIAL (review: ${input.reviewUrl}). The numbered findings are Journal entry seq ${input.findingSeq} ` + `(kind finding) on Issue ${input.issueRef}: read it with \`sb journal show ${input.issueRef} --kind finding\`. That entry is the fix list, verbatim.`,
+    "",
+    "SUCCESS",
+    `Every numbered finding in entry seq ${input.findingSeq} is fixed in the files below, committed on top of ${input.head} and pushed to ${input.branch}. ` + "The new head SHA is reported in the result.",
+    "",
+    "SCOPE",
+    fileLines,
+    "",
+    "NON_GOALS",
+    "\u2022 Adding, renaming or deleting any file.",
+    "\u2022 Any change a finding does not ask for.",
+    `\u2022 Pushing to any branch other than ${input.branch}; force pushes; merging, closing or reviewing the PR.`,
+    "",
+    "CONSTRAINTS",
+    `\u2022 The workspace is already at ${input.head} of ${input.branch}. Commit there, then \`git push origin HEAD:${input.branch}\`.`,
+    "\u2022 Touch only the files listed in SCOPE. If a finding cannot be fixed inside them, stop and ask the coordinator: do not widen.",
+    "\u2022 Commit messages carry no attribution lines.",
+    "",
+    "VALIDATION",
+    `\u2022 {"check":"git diff --name-only ${input.head}..HEAD lists only the SCOPE files and adds none"}`,
+    '\u2022 {"check":"The targeted tests the findings name pass; report the exact command and result"}',
+    "",
+    "OUTPUT",
+    `\u2022 {"artifact":"a commit on ${input.branch}, pushed; its SHA in the result"}`,
+    "",
+    "SCRUTINY",
+    "MEDIUM"
+  ].join(`
+`);
+}
+async function runFixRound(ctx, raw) {
+  const validated = validateFixRoundArgs(raw);
+  if (!validated.ok) {
+    ctx.emit?.("fix_round_refused", { reason: validated.refusal.reason });
+    return {
+      ok: false,
+      text: `Refused (${validated.refusal.reason}): ${validated.refusal.note}`,
+      details: { refused: validated.refusal.reason }
+    };
+  }
+  const args = validated.value;
+  const maxRounds = Math.min(ctx.maxRounds, FIX_ROUND_HARD_MAX);
+  let recorded;
+  try {
+    recorded = parseFixRounds(await ctx.listFindings(args.issue_ref), args.pr);
+  } catch (error) {
+    const note = error instanceof Error ? error.message : String(error);
+    ctx.emit?.("fix_round_refused", { reason: "fix_round_count_unavailable" });
+    return {
+      ok: false,
+      text: `Refused (fix_round_count_unavailable): the Issue's finding entries could not be read, so the round count is unknown: ${note}. ` + "Escalate this blocker to the coordinator.",
+      details: { refused: "fix_round_count_unavailable" }
+    };
+  }
+  const latest = recorded.at(-1);
+  const sameHead = latest !== undefined && sameCommit(latest.head, args.head_sha);
+  if (sameHead && !(latest.route === "author" && args.route === "executor")) {
+    ctx.emit?.("fix_round_refused", { reason: "fix_round_head_already_routed" });
+    return {
+      ok: false,
+      text: `Refused (fix_round_head_already_routed): round ${latest.round} already routed head ${args.head_sha} to ${latest.route}. ` + "Wait for a new head and delta-review it; a head is routed once.",
+      details: { refused: "fix_round_head_already_routed", round: latest.round }
+    };
+  }
+  const prior = recorded.length;
+  if (prior >= maxRounds) {
+    ctx.emit?.("fix_round_limit", { pr: args.pr, rounds: prior });
+    const answer = await ctx.escalate(`Fix round limit reached for ${args.pr} (Issue ${args.issue_ref}): ${prior} automatic round(s) already ran and the head ` + `${args.head_sha} is still PARTIAL (review ${args.review_url}). A third automatic round is not allowed. ` + "Decide who fixes the remaining findings, or whether the PR is re-scoped.");
+    return {
+      ok: false,
+      text: `Refused (fix_round_limit): ${prior} of ${maxRounds} automatic rounds already ran for ${args.pr}. ` + `You escalated to the coordinator; the answer: ${answer}`,
+      details: { refused: "fix_round_limit", rounds: prior }
+    };
+  }
+  const round = prior + 1;
+  const entry = renderFindingEntry({
+    round,
+    maxRounds,
+    route: args.route,
+    authorHolder: args.author_holder,
+    pr: args.pr,
+    branch: args.branch,
+    reviewUrl: args.review_url,
+    head: args.head_sha,
+    findings: args.findings
+  });
+  if (entry.length > MAX_ENTRY_CHARS) {
+    ctx.emit?.("fix_round_refused", { reason: "fix_round_findings_too_long" });
+    return {
+      ok: false,
+      text: `Refused (fix_round_findings_too_long): the finding entry would be ${entry.length} characters; the Journal takes about ${MAX_ENTRY_CHARS}. ` + "Shorten the finding texts or send fewer findings. A list that long is a re-plan: escalate it to the coordinator.",
+      details: { refused: "fix_round_findings_too_long" }
+    };
+  }
+  let sequence;
+  try {
+    ({ sequence } = await ctx.appendFinding(args.issue_ref, entry));
+  } catch (error) {
+    const note = error instanceof Error ? error.message : String(error);
+    ctx.emit?.("fix_round_refused", { reason: "fix_round_entry_unavailable" });
+    return {
+      ok: false,
+      text: `Refused (fix_round_entry_unavailable): the finding entry could not be written, so nothing was dispatched: ${note}. Escalate this blocker to the coordinator.`,
+      details: { refused: "fix_round_entry_unavailable" }
+    };
+  }
+  ctx.emit?.("fix_round_recorded", { pr: args.pr, round, route: args.route, finding_seq: sequence });
+  if (args.route === "author") {
+    return {
+      ok: true,
+      text: [
+        `Round ${round}/${maxRounds} recorded: finding entry seq ${sequence} on ${args.issue_ref}.`,
+        `Resume the PR author (holder ${args.author_holder}) with a pointer, not a retelling: ` + `"${args.pr} head ${args.head_sha} is PARTIAL. Findings: Issue ${args.issue_ref} journal entry seq ${sequence} ` + `(sb journal show ${args.issue_ref} --kind finding). Review: ${args.review_url}. Fix on ${args.branch} and push. Then hand me the new head yourself: ` + `specialist_dispatch(specialist: pr-reviewer, issue_ref: ${args.issue_ref}, pr: ${args.pr}, head_sha: <new head>), which resumes me for the delta review."`,
+        'If the author session is not alive, call this tool again for the same head with route "executor": that is a second round and counts toward the cap of 2.',
+        "Do not approve in this pass. Wait for the new head, then delta-review it against this finding list only."
+      ].join(`
+`),
+      details: { round, findingSeq: sequence, route: "author" }
+    };
+  }
+  const contract = buildFixRoundContract({
+    issueRef: args.issue_ref,
+    pr: args.pr,
+    round,
+    maxRounds,
+    reviewUrl: args.review_url,
+    findingSeq: sequence,
+    head: args.head_sha,
+    branch: args.branch,
+    files: args.files
+  });
+  const check = validateContractText(contract);
+  if (!check.ok) {
+    await withdraw(ctx, args, round, `rendered contract invalid: ${JSON.stringify(check)}`);
+    return { ok: false, text: "Refused (fix_round_contract_invalid): the host could not render a valid executor contract. Escalate to the coordinator.", details: { refused: "fix_round_contract_invalid" } };
+  }
+  try {
+    const started = await ctx.dispatchExecutor({
+      executor: ctx.executor,
+      contract,
+      title: `fix round ${round}/${maxRounds} for ${args.pr}`,
+      issueRef: args.issue_ref,
+      pr: args.pr,
+      branch: args.branch,
+      head: args.head_sha,
+      files: args.files
+    });
+    ctx.emit?.("fix_round_dispatched", { pr: args.pr, round, finding_seq: sequence, executor_activation: started.activationId });
+    try {
+      await ctx.appendFinding(args.issue_ref, `${DISPATCHED_MARKER} ${round} pr=${args.pr}
+executor: ${ctx.executor} ${started.activationId}` + `${started.issueRef ? `
+executor issue: ${started.issueRef}` : ""}
+finding entry: seq ${sequence}`);
+    } catch (error) {
+      ctx.emit?.("fix_round_dispatch_unrecorded", { note: error instanceof Error ? error.message : String(error) });
+    }
+    return {
+      ok: true,
+      text: [
+        `Round ${round}/${maxRounds} dispatched: ${ctx.executor} ${started.activationId}${started.issueRef ? ` on ${started.issueRef}` : ""}, ` + `finding entry seq ${sequence} on ${args.issue_ref}, files: ${args.files.join(", ")}.`,
+        "Do not approve in this pass. End your turn: when the executor settles, the host resumes you for the delta review of the new head against this finding list only. Nobody else needs to relay it."
+      ].join(`
+`),
+      details: { round, findingSeq: sequence, route: "executor", executorActivation: started.activationId }
+    };
+  } catch (error) {
+    const note = error instanceof Error ? error.message : String(error);
+    const reason = error.reason ?? "fix_round_dispatch_failed";
+    await withdraw(ctx, args, round, `${reason}: ${note}`);
+    ctx.emit?.("fix_round_refused", { reason });
+    return {
+      ok: false,
+      text: `Refused (${reason}): the executor was not started and round ${round} is withdrawn: ${note}`,
+      details: { refused: reason, withdrawnRound: round }
+    };
+  }
+}
+async function withdraw(ctx, args, round, why) {
+  try {
+    await ctx.appendFinding(args.issue_ref, `${WITHDRAWN_MARKER} ${round} pr=${args.pr}
+${why.slice(0, MAX_NOTE_CHARS)}`);
+  } catch {}
+}
+function createFixRoundTools(sdk, ctx) {
+  return [
+    sdk.defineTool({
+      name: FIX_ROUND_TOOL,
+      description: "Route the findings of a PARTIAL review to whoever fixes them, without the coordinator. Writes ONE finding entry on the " + `PR's Issue (verbatim findings, review URL, head SHA) and, for route "executor", starts one scoped executor on the PR ` + 'branch limited to the files the findings name. For route "author" it records the round and returns the pointer to send ' + "to the PR author. At most 2 automatic rounds per PR: the next call escalates to the coordinator. It never approves.",
+      parameters: {
+        type: "object",
+        properties: {
+          issue_ref: { type: "string", description: "The PR's Substrate Issue ref." },
+          pr: { type: "string", description: "owner/repo#number." },
+          review_url: { type: "string", description: "URL of the formal review you posted at head_sha." },
+          head_sha: { type: "string", description: "The reviewed head SHA." },
+          branch: { type: "string", description: "The PR head branch (never main or master)." },
+          route: { type: "string", enum: ["author", "executor"], description: "author: author session is alive. executor: dispatch one scoped executor." },
+          author_holder: { type: "string", description: "holder= from the PR marker. Required for route author." },
+          findings: {
+            type: "array",
+            description: "The numbered findings, verbatim. file is repo-relative.",
+            items: {
+              type: "object",
+              properties: {
+                file: { type: "string" },
+                line: { type: "number" },
+                text: { type: "string" }
+              },
+              required: ["file", "line", "text"]
+            }
+          },
+          files: { type: "array", items: { type: "string" }, description: "Optional: narrow the executor to a subset of the finding files." }
+        },
+        required: ["issue_ref", "pr", "review_url", "head_sha", "branch", "route", "findings"]
+      },
+      execute: async (_toolCallId, args) => {
+        const outcome = await runFixRound(ctx, args);
+        return { content: [{ type: "text", text: outcome.text }], details: outcome.details };
+      }
+    })
+  ];
+}
+var FIX_ROUND_TOOL = "dispatch_fix_round", FIX_ROUND_HARD_MAX = 2, FIX_ROUND_MARKER = "fix-round", WITHDRAWN_MARKER = "fix-round-withdrawn", DISPATCHED_MARKER = "fix-round-dispatched", JOURNAL_SUMMARY_MAX = 20000, MAX_ENTRY_CHARS, MAX_NOTE_CHARS = 1000, MAX_FINDINGS = 30, MAX_FINDING_TEXT = 600, MAX_FILES = 30, refuse = (reason, note) => ({ ok: false, refusal: { reason, note } }), str = (value) => typeof value === "string" ? value.trim() : "", PROTECTED_BRANCHES;
+var init_fix_round = __esm(() => {
+  init_contract_sections();
+  MAX_ENTRY_CHARS = JOURNAL_SUMMARY_MAX - 2000;
+  PROTECTED_BRANCHES = new Set(["main", "master", "stable", "HEAD"]);
 });
 
 // src/activation/pi-sdk.ts
@@ -98277,7 +98776,7 @@ async function discoverDynamicExtensionTools(input) {
     const refusedCollisions = [];
     const refusedProvenance = [];
     for (const name of discoveredRaw) {
-      if (name === ASK_TOOL || name === ESCALATE_TOOL) {
+      if (name === ASK_TOOL || name === ESCALATE_TOOL || name === FIX_ROUND_TOOL) {
         refusedProvenance.push(name);
         continue;
       }
@@ -98376,6 +98875,7 @@ class NativeActivationHost {
   identityEnvRun;
   cwd;
   provisionWriterWorkspace;
+  provisionFixRoundWorkspace;
   backgroundTaskAlive;
   backgroundTasks = new Map;
   backgroundWatch = new Map;
@@ -98410,6 +98910,7 @@ class NativeActivationHost {
     this.cwd = deps.cwd ?? process.cwd();
     setRuntimeDiagnosticsSink(createFileDiagnosticsSink(runtimeDiagnosticsSinkPath(this.cwd)));
     this.provisionWriterWorkspace = deps.provisionWriterWorkspace ?? provisionWriterWorkspace;
+    this.provisionFixRoundWorkspace = deps.provisionFixRoundWorkspace ?? provisionFixRoundWorkspace;
     this.backgroundTaskAlive = deps.backgroundTaskAlive ?? processAlive;
     this.backgroundPollMs = deps.backgroundPollMs ?? 5000;
     this.interactions = new InteractionTransport(deps.peer ? { deliver: this.wirePeerDelivery(deps.peer) } : {});
@@ -98718,9 +99219,14 @@ class NativeActivationHost {
         note: error instanceof Error ? error.message : String(error)
       });
     }
+    if (request.fixRound && access !== "write") {
+      return reject("fix_round_requires_writer", {
+        note: `a fix round places a writer on the PR branch, and ${request.specialist} resolves to a ${tier} tier`
+      });
+    }
     if (access === "write" || leaseWaiver) {
       try {
-        const { created, ...provisioned } = this.provisionWriterWorkspace(this.cwd, issueRef, request.specialist);
+        const { created, ...provisioned } = request.fixRound && access === "write" ? this.provisionFixRoundWorkspace(this.cwd, issueRef, request.specialist, request.fixRound) : this.provisionWriterWorkspace(this.cwd, issueRef, request.specialist);
         workspace = provisioned;
         if (created)
           removeFreshWorkspace = () => removeWriterWorkspace(this.cwd, provisioned);
@@ -98866,7 +99372,7 @@ class NativeActivationHost {
         agentDir: sdk.getAgentDir(),
         dynamicExtensions,
         model: modelCheck.model,
-        reservedNames: [...toolContract.nativeTools, ...toolContract.extensionTools, ASK_TOOL, ESCALATE_TOOL],
+        reservedNames: [...toolContract.nativeTools, ...toolContract.extensionTools, ASK_TOOL, ESCALATE_TOOL, FIX_ROUND_TOOL],
         allowedRemoteSources: expectedRemoteExtensionLabels(declaredExtensions, skippedDeclaredSources)
       });
       if (dynamicExtensions.length > 0)
@@ -99043,10 +99549,10 @@ class NativeActivationHost {
       thinking_override: request.thinkingOverride !== undefined,
       workspace: workspace.worktreePath,
       tools: effectiveToolContract.toolsList.join(","),
-      custom_tools: `${ASK_TOOL},${ESCALATE_TOOL}`
+      custom_tools: [ASK_TOOL, ESCALATE_TOOL, ...specialist.specialist.execution?.fix_round ? [FIX_ROUND_TOOL] : []].join(",")
     });
     emit("activation_starting", { pi_session_id: null });
-    const askTools = createAskTools(sdk, {
+    const askContext = {
       transport: this.interactions,
       activationId,
       currentAttemptId: () => this.registry.get(activationId)?.snapshot.attemptId ?? attemptId,
@@ -99070,7 +99576,48 @@ class NativeActivationHost {
           this.save(record.snapshot);
         emit(kind === "escalation" ? "escalation_resolved" : "clarification_answered");
       }
-    });
+    };
+    const askTools = createAskTools(sdk, askContext);
+    const fixRoundConfig = specialist.specialist.execution?.fix_round;
+    const fixRoundTools = fixRoundConfig ? createFixRoundTools(sdk, {
+      executor: fixRoundConfig.executor,
+      maxRounds: Math.min(fixRoundConfig.max_rounds ?? FIX_ROUND_HARD_MAX, FIX_ROUND_HARD_MAX),
+      self: participantId,
+      activationId,
+      listFindings: async (ref) => {
+        if (!workItems.listEntrySummaries)
+          throw new Error("this work boundary cannot list Journal entries");
+        return workItems.listEntrySummaries(ref, "finding");
+      },
+      appendFinding: async (ref, summary) => {
+        if (!workItems.appendSummaryEntry)
+          throw new Error("this work boundary cannot append a Journal entry with a sequence");
+        return workItems.appendSummaryEntry(ref, "finding", summary, { participantId, activationId });
+      },
+      dispatchExecutor: async (input) => {
+        const handle = await this.start({
+          specialist: input.executor,
+          contract: input.contract,
+          title: input.title,
+          kind: "task",
+          parentRef: input.issueRef,
+          fixRound: { prIssueRef: input.issueRef, branch: input.branch, head: input.head, files: input.files },
+          requestedByParticipantId: participantId,
+          surface: "fix-round"
+        });
+        this.wakeReviewerAfterFixRound({
+          reviewerActivationId: activationId,
+          executorActivationId: handle.activationId,
+          executorResult: handle.result,
+          prIssueRef: input.issueRef,
+          pr: input.pr,
+          head: input.head
+        });
+        return { activationId: handle.activationId, issueRef: handle.issueRef };
+      },
+      escalate: createAskFn(askContext).bind(null, "escalation"),
+      emit: (name, payload) => emit(name, payload)
+    }) : [];
     const activationLaunchEnv = resolveAgentLaunchEnv({
       holder: activationHolder,
       roleName: specialist.specialist.metadata.name,
@@ -99133,14 +99680,14 @@ class NativeActivationHost {
         });
       }
       const baseSessionOptions = {
-        customTools: [...askTools, ...guardedTools.tools],
+        customTools: [...askTools, ...fixRoundTools, ...guardedTools.tools],
         cwd: workspace.worktreePath,
         ...claudeBridge ? { modelRuntime } : {},
         resourceLoader,
         model: modelCheck.model,
         ...thinkingLevel ? { thinkingLevel } : {},
         noTools: "builtin",
-        tools: [...effectiveToolContract.toolsList, ASK_TOOL, ESCALATE_TOOL]
+        tools: [...effectiveToolContract.toolsList, ASK_TOOL, ESCALATE_TOOL, ...fixRoundConfig ? [FIX_ROUND_TOOL] : []]
       };
       const PROMISED_TOOLS = [...effectiveToolContract.toolsList];
       const missingPromisedTools = (candidate) => {
@@ -99408,6 +99955,66 @@ class NativeActivationHost {
     } catch (error) {
       throw error;
     }
+  }
+  wakeReviewerAfterFixRound(args) {
+    const emitFor = (name, payload) => {
+      const record = this.registry.get(args.reviewerActivationId);
+      if (!record)
+        return;
+      this.forensics.emit({
+        activationId: args.reviewerActivationId,
+        attemptId: record.snapshot.attemptId,
+        participantId: record.snapshot.participantId,
+        specialist: record.snapshot.specialist,
+        beadId: record.snapshot.issueRef,
+        name,
+        payload
+      });
+    };
+    (async () => {
+      let outcome;
+      try {
+        const result = await args.executorResult;
+        outcome = result.status === "completed" ? `executor ${args.executorActivationId} settled (${result.status}).` : `executor ${args.executorActivationId} ended with status '${String(result.status)}': its fix may not have landed.`;
+      } catch (error) {
+        outcome = `executor ${args.executorActivationId} failed: ${error instanceof Error ? error.message : String(error)}. Its fix did not land.`;
+      }
+      for (let attempt = 0;attempt < FIX_ROUND_WAKE_ATTEMPTS; attempt += 1) {
+        const record = this.registry.get(args.reviewerActivationId);
+        if (!record)
+          return;
+        if (FAMILY_RESUMABLE_STATES.has(record.snapshot.state)) {
+          const prompt = [
+            deltaReviewPrompt({
+              familyKey: record.snapshot.reviewFamilyKey ?? reviewFamilyKey({ issueRef: args.prIssueRef, pr: args.pr }) ?? `issue:${args.prIssueRef}`,
+              pr: args.pr,
+              previousHead: args.head
+            }),
+            "",
+            `Fix round: ${outcome} Read the new head from the PR (\`gh pr view <pr> --json headRefOid\`), ` + `audit it against YOUR finding list on Issue ${args.prIssueRef} only, and never approve what you did not delta-review at that head. ` + "If the head did not move, the fix did not land: say so and escalate."
+          ].join(`
+`);
+          try {
+            await this.resume(args.reviewerActivationId, prompt, {
+              review: { familyKey: record.snapshot.reviewFamilyKey ?? `issue:${args.prIssueRef}`, pr: args.pr, previousHead: args.head }
+            });
+            emitFor("fix_round_reviewer_woken", { executor_activation: args.executorActivationId, pr: args.pr });
+            return;
+          } catch (error) {
+            emitFor("fix_round_wake_failed", { reason: error instanceof DispatchRejectedError ? error.reason : "unexpected_error" });
+            break;
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, FIX_ROUND_WAKE_INTERVAL_MS));
+      }
+      emitFor("fix_round_wake_undelivered", { executor_activation: args.executorActivationId, pr: args.pr });
+      try {
+        const boundary = await this.resolveWorkItems();
+        await boundary.journal(args.prIssueRef, "note", {
+          summary: `fix-round wake undelivered for ${args.pr}: ${outcome} The reviewer ${args.reviewerActivationId} could not be resumed, ` + "so nobody is delta-reviewing the new head. Coordinator: resume or replace the reviewer."
+        });
+      } catch {}
+    })();
   }
   async decideReviewFamily(args) {
     const { review, familyKey, emit, reject } = args;
@@ -100772,7 +101379,7 @@ function legacyOnlyConfigNotes(spec) {
   }
   return notes;
 }
-var HOST_ENV_SPAWNING_TOOLS, STOP_ABORT_TIMEOUT_MS = 1e4, TOKEN_USAGE_KEYS, WRITE_TIERS, TOOL_DURATION_CHECK_INTERVAL_MS = 1e4, LIVE_BACKGROUND_STATUSES, TERMINAL_BACKGROUND_STATUSES, BACKGROUND_TASK_MAX_HOLD_MS, NON_LOCAL_EXTENSION_PREFIXES, defaultExtensionSourceResolutionEnv, EXTENSION_CLASS_SOURCES, BUILTIN_TOOL_SOURCES, EMPTY_DISCOVERY, FALLBACK_RETRYABLE_CLASSES, NULL_FORENSIC_SINK, gateExtensionProviders, provisionalModelPatterns;
+var HOST_ENV_SPAWNING_TOOLS, STOP_ABORT_TIMEOUT_MS = 1e4, TOKEN_USAGE_KEYS, WRITE_TIERS, TOOL_DURATION_CHECK_INTERVAL_MS = 1e4, LIVE_BACKGROUND_STATUSES, TERMINAL_BACKGROUND_STATUSES, BACKGROUND_TASK_MAX_HOLD_MS, NON_LOCAL_EXTENSION_PREFIXES, defaultExtensionSourceResolutionEnv, EXTENSION_CLASS_SOURCES, BUILTIN_TOOL_SOURCES, EMPTY_DISCOVERY, FIX_ROUND_WAKE_INTERVAL_MS = 5000, FIX_ROUND_WAKE_ATTEMPTS = 120, FALLBACK_RETRYABLE_CLASSES, NULL_FORENSIC_SINK, gateExtensionProviders, provisionalModelPatterns;
 var init_native_host = __esm(() => {
   init_loader();
   init_system_prompt();
@@ -100797,6 +101404,7 @@ var init_native_host = __esm(() => {
   init_peer_adapter();
   init_workspace_lease();
   init_guarded_tools();
+  init_fix_round();
   init_server();
   init_pi_sdk();
   init_native_activation_observability();

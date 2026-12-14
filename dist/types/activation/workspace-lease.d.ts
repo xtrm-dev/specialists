@@ -86,7 +86,7 @@
  * route shell work through RPC `bash` (H2), because those are the two bypasses that our own
  * discipline is what closes.
  */
-import { type ActivationId, type AttemptId, type WorkspaceIdentity } from './types.js';
+import { type ActivationId, type AttemptId, type FixRoundPlacement, type WorkspaceIdentity } from './types.js';
 /**
  * Build the one workspace identity used by the native runtime and every lease reader.
  *
@@ -116,6 +116,21 @@ export type ProvisionedWorkspace = WorkspaceIdentity & {
     created?: boolean;
 };
 export declare function provisionWriterWorkspace(cwd: string, issueRef: string, role: string): ProvisionedWorkspace;
+/**
+ * The worktree a fix-round executor works in (SPECIALISTS-4544): detached at the reviewed head of
+ * the PR branch, never on `sp/<issue>` and never on a branch of its own.
+ *
+ * Three refusals are the point of the function, each made before any session exists:
+ *  - the branch tip is not the reviewed head (`fix_round_head_moved`): the reviewer's findings
+ *    describe a head that is no longer the PR's, so the fix would land on code nobody read;
+ *  - a named file is not in the tree at that head (`fix_round_file_missing`): a fix round adds no
+ *    file, and a finding that needs one is a scope change for the coordinator;
+ *  - a reused worktree is dirty (`fix_round_workspace_dirty`): it belongs to an earlier round.
+ *
+ * `branch` is left off the returned identity on purpose: `removeWriterWorkspace` deletes
+ * `workspace.branch`, and this one is the PR's branch, which a refused dispatch must never delete.
+ */
+export declare function provisionFixRoundWorkspace(cwd: string, issueRef: string, role: string, placement: FixRoundPlacement): ProvisionedWorkspace;
 /**
  * Undo a `provisionWriterWorkspace` that created a fresh worktree and branch for a dispatch that
  * was then refused. Best effort: a refusal stays a refusal even when cleanup cannot run.

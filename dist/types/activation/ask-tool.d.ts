@@ -64,5 +64,14 @@ export interface AgentToolResult {
     }>;
     details: Record<string, unknown>;
 }
+/**
+ * The blocking ask/escalate call, as a plain function.
+ *
+ * Shared by the model-facing tools below and by host tools that must raise a blocker on the
+ * model's behalf (the fix-round limit, SPECIALISTS-4544): both go through the same transport,
+ * the same pending-ask state and the same forensic events, so an escalation raised by a tool is
+ * indistinguishable from one the model raised itself.
+ */
+export declare function createAskFn(ctx: AskToolContext): (kind: 'question' | 'escalation', body: string) => Promise<string>;
 export declare function createAskTools(sdk: PiSdk, ctx: AskToolContext): unknown[];
 //# sourceMappingURL=ask-tool.d.ts.map
