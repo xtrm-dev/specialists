@@ -16,7 +16,7 @@
  *
  * Rounds are counted on ONE record that every host shares and the caller cannot vary: the Journal
  * of the PR's own Issue. That Issue is not taken from the caller. The host derives it from the PR
- * (the `issue=` of the PR's xtrm marker, else the review family key) and this module refuses any
+ * (the `issue=` of the PR's xtrm marker, and nothing else) and this module refuses any
  * `issue_ref` that is not that Issue, so a replaced reviewer, a reviewer dispatched by another
  * coordinator in another worktree, or a PR spelled another way (case, leading zeros, `.git`) all
  * read the same count (review rounds 2 and 4). A per-host file was tried and removed: it lived under
@@ -69,11 +69,26 @@ export type FixRoundValidation = {
 /** A repo-relative path: no root, no parent segment, no backslash, no whitespace or control char. */
 /** `owner/repo#N` in one spelling: lower-case owner and repo, the number without leading zeros. */
 export declare function canonicalPr(pr: string): string | undefined;
+/** Every `issue=` an xtrm marker declares in a PR body, in body order, skipping fences and quotes. */
+export declare function parsePrMarkerIssues(body: string): string[];
+export type PrMarkerIssue = {
+    kind: 'issue';
+    ref: string;
+} | {
+    kind: 'none';
+} | {
+    kind: 'ambiguous';
+    refs: string[];
+} | {
+    kind: 'unsafe';
+    ref: string;
+};
 /**
- * The Issue a PR body names in its xtrm marker, `<!-- xtrm issue=<ref> holder=... run=... -->`.
- * Undefined when the body carries no marker or the marker names no Issue.
+ * The Issue a PR names, by the merge-guard rule: the LAST marker speaks for the PR (a body may be
+ * appended to), two markers naming DIFFERENT Issues are a contradiction and name none, and a ref that
+ * is not a Substrate ref is never passed on (it is attacker-controlled text on its way to `sb`).
  */
-export declare function parsePrMarkerIssue(body: string): string | undefined;
+export declare function resolvePrMarkerIssue(body: string): PrMarkerIssue;
 export declare function isRepoRelativePath(path: string): boolean;
 /**
  * Validate a raw tool call into a request the rest of the module may trust.
@@ -148,7 +163,7 @@ export interface FixRoundToolContext {
     activationId: string;
     /**
      * The Issue the PR belongs to, derived by the host from the PR itself (the `issue=` of its xtrm
-     * marker, else the review family key). Never taken from the caller. Resolves to undefined when
+     * marker; a marker-less PR has none). Never taken from the caller. Resolves to undefined when
      * the PR names none, which refuses the round.
      */
     resolvePrIssue(pr: string): Promise<string | undefined>;

@@ -96919,9 +96919,42 @@ function canonicalPr(pr) {
   }
   return `${owner}/${repo}#${number}`;
 }
-function parsePrMarkerIssue(body) {
-  const match = body.match(/<!--\s*xtrm\b[^>]*?\bissue=([A-Za-z0-9][A-Za-z0-9._:-]*)/);
-  return match?.[1];
+function parsePrMarkerIssues(body) {
+  const out = [];
+  let fence = null;
+  for (const line of (body ?? "").split(/\r?\n/)) {
+    if (fence) {
+      const close = line.match(FENCE_CLOSE);
+      if (close && close[1][0] === fence.char && close[1].length >= fence.length)
+        fence = null;
+      continue;
+    }
+    const open = line.match(FENCE_OPEN);
+    if (open && !(open[1][0] === "`" && open[2].includes("`"))) {
+      fence = { char: open[1][0], length: open[1].length };
+      continue;
+    }
+    if (/^\s*>/.test(line))
+      continue;
+    for (const match of line.matchAll(XTRM_MARKER)) {
+      for (const part of (match[1] ?? "").trim().split(/\s+/)) {
+        const index = part.indexOf("=");
+        if (index > 0 && part.slice(0, index) === "issue" && part.slice(index + 1))
+          out.push(part.slice(index + 1));
+      }
+    }
+  }
+  return out;
+}
+function resolvePrMarkerIssue(body) {
+  const issues = parsePrMarkerIssues(body);
+  const distinct = [...new Set(issues)];
+  if (distinct.length > 1)
+    return { kind: "ambiguous", refs: distinct };
+  const ref = issues.at(-1);
+  if (ref === undefined)
+    return { kind: "none" };
+  return ISSUE_REF_PATTERN.test(ref) ? { kind: "issue", ref } : { kind: "unsafe", ref };
 }
 function isRepoRelativePath(path) {
   if (path.length === 0 || path.length > 300)
@@ -97043,10 +97076,12 @@ function parseFixRounds(entries, pr) {
       }
       continue;
     }
-    const withdrawn = first.match(/^fix-round-withdrawn (\d+) pr=(\S+)/);
+    const withdrawn = first.match(/^fix-round-withdrawn (\d+) pr=(\S+)(?: head=([0-9a-fA-F]{7,40}))?/);
     if (withdrawn && canonicalPr(withdrawn[2] ?? "") === pr) {
+      const head = withdrawn[3];
       for (let index = rounds.length - 1;index >= 0; index -= 1) {
-        if (rounds[index]?.round === Number(withdrawn[1])) {
+        const candidate = rounds[index];
+        if (candidate.round === Number(withdrawn[1]) && (head === undefined || sameCommit(candidate.head, head))) {
           rounds.splice(index, 1);
           break;
         }
@@ -97168,7 +97203,7 @@ async function runFixRoundLocked(ctx, args) {
     return refuseRound("fix_round_issue_unresolved", `the Issue of ${args.pr} could not be determined (its xtrm marker or the Issue ${args.issue_ref}): ${note}. ` + "Without it the round count cannot be bound to one Journal. Escalate this blocker to the coordinator.");
   }
   if (prIssue === undefined) {
-    return refuseRound("fix_round_issue_unresolved", `${args.pr} names no Issue (no \`issue=\` in its xtrm marker, and no review family), so its rounds cannot be counted on one Journal. ` + "Escalate this blocker to the coordinator.");
+    return refuseRound("fix_round_issue_unresolved", `${args.pr} names no Issue (no usable \`issue=\` in an xtrm marker of its body), so its rounds cannot be counted on one Journal. ` + "Escalate this blocker to the coordinator.");
   }
   if (!named) {
     return refuseRound("fix_round_issue_mismatch", `issue_ref ${args.issue_ref} is not the Issue of ${args.pr}, which is ${prIssue}. The round count and the finding entries live on that ` + `Issue's Journal, which every host shares. Call again with issue_ref: ${prIssue}.`, { prIssue });
@@ -97312,7 +97347,7 @@ finding entry: seq ${sequence}`);
 }
 async function withdraw(ctx, args, prIssue, round, why) {
   try {
-    await ctx.appendFinding(prIssue, `${WITHDRAWN_MARKER} ${round} pr=${args.pr}
+    await ctx.appendFinding(prIssue, `${WITHDRAWN_MARKER} ${round} pr=${args.pr} head=${args.head_sha}
 ${why.slice(0, MAX_NOTE_CHARS)}`);
   } catch {}
 }
@@ -97356,10 +97391,14 @@ function createFixRoundTools(sdk, ctx) {
     })
   ];
 }
-var FIX_ROUND_TOOL = "dispatch_fix_round", FIX_ROUND_HARD_MAX = 2, FIX_ROUND_MARKER = "fix-round", WITHDRAWN_MARKER = "fix-round-withdrawn", DISPATCHED_MARKER = "fix-round-dispatched", JOURNAL_SUMMARY_MAX = 20000, MAX_ENTRY_CHARS, MAX_NOTE_CHARS = 1000, MAX_FINDINGS = 30, MAX_FINDING_TEXT = 600, MAX_FILES = 30, refuse = (reason, note) => ({ ok: false, refusal: { reason, note } }), str = (value) => typeof value === "string" ? value.trim() : "", PROTECTED_BRANCHES, prLocks;
+var FIX_ROUND_TOOL = "dispatch_fix_round", FIX_ROUND_HARD_MAX = 2, FIX_ROUND_MARKER = "fix-round", WITHDRAWN_MARKER = "fix-round-withdrawn", DISPATCHED_MARKER = "fix-round-dispatched", JOURNAL_SUMMARY_MAX = 20000, MAX_ENTRY_CHARS, MAX_NOTE_CHARS = 1000, MAX_FINDINGS = 30, MAX_FINDING_TEXT = 600, MAX_FILES = 30, refuse = (reason, note) => ({ ok: false, refusal: { reason, note } }), str = (value) => typeof value === "string" ? value.trim() : "", XTRM_MARKER, FENCE_OPEN, FENCE_CLOSE, ISSUE_REF_PATTERN, PROTECTED_BRANCHES, prLocks;
 var init_fix_round = __esm(() => {
   init_contract_sections();
   MAX_ENTRY_CHARS = JOURNAL_SUMMARY_MAX - 2000;
+  XTRM_MARKER = /<!--[ \t]*xtrm[ \t]+([^>]*?)-->/g;
+  FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+  FENCE_CLOSE = /^ {0,3}(`+|~+)[ \t]*$/;
+  ISSUE_REF_PATTERN = /^[A-Z][A-Z0-9]*-\d+$/;
   PROTECTED_BRANCHES = new Set(["main", "master", "stable", "HEAD"]);
   prLocks = new Map;
 });
@@ -99689,13 +99728,14 @@ class NativeActivationHost {
       self: participantId,
       activationId,
       resolvePrIssue: async (pr) => {
-        const fromMarker = parsePrMarkerIssue(await this.prBody(pr));
-        if (fromMarker)
-          return fromMarker;
-        const snapshot = this.registry.get(activationId)?.snapshot;
-        const key = snapshot?.reviewFamilyKey;
-        if (key?.startsWith("issue:") && snapshot?.reviewPr && canonicalPr(snapshot.reviewPr) === pr)
-          return key.slice("issue:".length);
+        const marker = resolvePrMarkerIssue(await this.prBody(pr));
+        if (marker.kind === "issue")
+          return marker.ref;
+        if (marker.kind === "ambiguous") {
+          throw new Error(`the PR body carries xtrm markers naming different Issues (${marker.refs.join(", ")}); leave exactly one`);
+        }
+        if (marker.kind === "unsafe")
+          throw new Error(`the PR marker names '${marker.ref}', which is not a Substrate ref`);
         return;
       },
       sameIssue: async (left, right) => {
