@@ -120,6 +120,7 @@ import {
   type ActivationForensicSink,
 } from '../../../src/activation/native-host.js';
 import { ASK_TOOL, ESCALATE_TOOL } from '../../../src/activation/ask-tool.js';
+import { FIX_ROUND_TOOL } from '../../../src/activation/fix-round.js';
 // Writers here run in their non-git temp dir; worktree isolation has its own test (SPECIALISTS-4310).
 import { workspaceIdentityFor } from '../../../src/activation/workspace-lease.js';
 import { GUARDED_TOOL_NAMES } from '../../../src/activation/guarded-tools.js';
@@ -351,17 +352,19 @@ function sortedEqual(left: readonly string[], right: readonly string[]): boolean
 }
 
 const ASK_TOOLS = [ASK_TOOL, ESCALATE_TOOL];
+/** Host tool a definition earns with `execution.fix_round` (SPECIALISTS-4544): native only, never in legacy. */
+const fixRoundTools = (native: ExecutionProfile): string[] => (native.tools.includes(FIX_ROUND_TOOL) ? [FIX_ROUND_TOOL] : []);
 
 const INTENTIONAL_DIVERGENCES: Partial<Record<ProfileKey, NamedDivergence>> = {
   customTools: {
     category: 'workspace strategy',
     reason: 'native RECONSTRUCTS the reconstructible mutating builtins as custom tools so every mutating call consults the workspace lease (guarded-tools.ts); legacy forwards the same names as plain builtins and gates them in the CLI',
-    // Checked shape, not a skip: native registers exactly the two ask tools plus one guarded
+    // Checked shape, not a skip: native registers exactly the two ask tools (plus the fix-round tool when the definition declares `fix_round`) plus one guarded
     // replacement per reconstructible mutating tool its OWN allowlist carries, and legacy
     // registers none. A guard that stopped reconstructing `bash` fails here.
     holds: (native, legacy) => sortedEqual(
       native.customTools,
-      [...ASK_TOOLS, ...GUARDED_TOOL_NAMES.filter((name) => native.tools.includes(name))],
+      [...ASK_TOOLS, ...fixRoundTools(native), ...GUARDED_TOOL_NAMES.filter((name) => native.tools.includes(name))],
     ) && legacy.customTools.length === 0,
   },
   tools: {
@@ -369,7 +372,7 @@ const INTENTIONAL_DIVERGENCES: Partial<Record<ProfileKey, NamedDivergence>> = {
     reason: 'the two ask tools appear in the native allowlist too, because pi applies `tools` as a hard filter over customTools as well; everything else must be identical',
     holds: (native, legacy) =>
       ASK_TOOLS.every((tool) => native.tools.includes(tool))
-      && sortedEqual(native.tools.filter((tool) => !ASK_TOOLS.includes(tool)), legacy.tools),
+      && sortedEqual(native.tools.filter((tool) => !ASK_TOOLS.includes(tool) && tool !== FIX_ROUND_TOOL), legacy.tools),
   },
   extensions: {
     category: 'process topology',

@@ -25,6 +25,17 @@ export const ModelByScrutinySchema = z.object({
   CRITICAL: z.string().trim().min(1).optional(),
 }).strict();
 
+/** Fix-round routing for a PR reviewer (SPECIALISTS-4544). Present means the host gives the
+ *  activation the `dispatch_fix_round` tool: findings on a PARTIAL review go to the PR author or
+ *  to ONE scoped `executor` on the PR branch, without a hop through the lead. The tool is the only
+ *  dispatch path the reviewer has, so it cannot start any other Specialist or a free-form task. */
+export const FixRoundSchema = z.object({
+  /** The Specialist the host may dispatch for a fix round. */
+  executor: KebabCase,
+  /** Automatic rounds per PR before the next one escalates to the coordinator. Hard cap 2. */
+  max_rounds: z.number().int().min(1).max(2).default(2),
+}).strict();
+
 export const ExecutionSchema = z.object({
   mode: z.enum(['tool', 'skill', 'auto']).default('auto'),
   model: z.string().nullable(),
@@ -61,6 +72,9 @@ export const ExecutionSchema = z.object({
    *  OWN worktree (never the shared checkout). Deliberately NOT in the override allowlists:
    *  full user-scope specs carry it, sparse overrides cannot waive a shipped specialist. */
   lease_waiver: z.boolean().optional().default(false),
+  /** See `FixRoundSchema`. Deliberately NOT in the override allowlists: a sparse override cannot
+   *  grant a Specialist the right to dispatch another one. */
+  fix_round: FixRoundSchema.optional(),
   /** Opt-in Claude Code route (SPECIALISTS-4405): serve this specialist's Claude models through
    *  pi-claude-bridge, i.e. the Claude Code CLI and the Claude Agent SDK on the operator's own
    *  subscription login. OFF by default and absent from every shipped definition: the flag is the

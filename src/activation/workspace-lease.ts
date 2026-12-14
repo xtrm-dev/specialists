@@ -93,7 +93,7 @@ import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, realpath
 import { basename, dirname, join } from 'node:path';
 import { runtimeWarn } from '../utils/runtime-diagnostics.js';
 import { runtimeIgnoreExcludePatterns } from '../utils/runtime-ignore.js';
-import { DispatchRejectedError, type ActivationId, type AttemptId, type WorkspaceIdentity } from './types.js';
+import { DispatchRejectedError, type ActivationId, type AttemptId, type FixRoundPlacement, type WorkspaceIdentity } from './types.js';
 
 /**
  * Build the one workspace identity used by the native runtime and every lease reader.
@@ -213,6 +213,83 @@ export function provisionWriterWorkspace(cwd: string, issueRef: string, role: st
       issueRef,
       workspace: cwd,
       note: `a write-capable activation needs its own git worktree and none could be created for ${cwd}: `
+        + (String(stderr ?? '').trim() || (error instanceof Error ? error.message : String(error))),
+    });
+  }
+}
+
+/**
+ * The worktree a fix-round executor works in (SPECIALISTS-4544): detached at the reviewed head of
+ * the PR branch, never on `sp/<issue>` and never on a branch of its own.
+ *
+ * Three refusals are the point of the function, each made before any session exists:
+ *  - the branch tip is not the reviewed head (`fix_round_head_moved`): the reviewer's findings
+ *    describe a head that is no longer the PR's, so the fix would land on code nobody read;
+ *  - a named file is not in the tree at that head (`fix_round_file_missing`): a fix round adds no
+ *    file, and a finding that needs one is a scope change for the coordinator;
+ *  - a reused worktree is dirty (`fix_round_workspace_dirty`): it belongs to an earlier round.
+ *
+ * `branch` is left off the returned identity on purpose: `removeWriterWorkspace` deletes
+ * `workspace.branch`, and this one is the PR's branch, which a refused dispatch must never delete.
+ */
+export function provisionFixRoundWorkspace(
+  cwd: string,
+  issueRef: string,
+  role: string,
+  placement: FixRoundPlacement,
+): ProvisionedWorkspace {
+  const git = (...args: string[]): string =>
+    execFileSync('git', args, { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  try {
+    git('fetch', 'origin', `+refs/heads/${placement.branch}:refs/remotes/origin/${placement.branch}`);
+    const tip = git('rev-parse', '--verify', `refs/remotes/origin/${placement.branch}^{commit}`);
+    if (!tip.toLowerCase().startsWith(placement.head.toLowerCase())) {
+      throw new DispatchRejectedError('fix_round_head_moved', {
+        issueRef,
+        workspace: cwd,
+        note: `origin/${placement.branch} is at ${tip.slice(0, 12)}, not the reviewed head ${placement.head}: `
+          + 'the findings describe a head that is no longer the PR head. Delta-review the new head instead of fixing the old one.',
+      });
+    }
+    const missing = placement.files.filter((file) =>
+      spawnSync('git', ['cat-file', '-e', `${tip}:${file}`], { cwd, stdio: 'ignore' }).status !== 0);
+    if (missing.length > 0) {
+      throw new DispatchRejectedError('fix_round_file_missing', {
+        issueRef,
+        workspace: cwd,
+        note: `the findings name files that do not exist at ${tip.slice(0, 12)}: ${missing.join(', ')}. A fix round adds no file; `
+          + 'a finding that needs one is a scope change for the coordinator.',
+      });
+    }
+    const mainRoot = dirname(git('rev-parse', '--path-format=absolute', '--git-common-dir'));
+    // Keyed on the PR Issue and the reviewed head (the resolved commit, so an abbreviated SHA keys the
+    // same tree), never on `issueRef`: that is the EXECUTOR's Issue, created fresh for every dispatch, so
+    // a key built from it is never seen twice and neither reuse nor the dirty refusal could fire in
+    // production. One PR head, one fix worktree.
+    const worktreePath = join(mainRoot, '.xtrm', 'worktrees', `${basename(mainRoot)}-fix-${slugify(role)}-${slugify(placement.prIssueRef)}-${tip.slice(0, 12)}`);
+    let created = false;
+    if (existsSync(worktreePath)) {
+      const dirty = execFileSync('git', ['status', '--porcelain'], { cwd: worktreePath, encoding: 'utf-8' }).trim();
+      if (dirty) {
+        throw new DispatchRejectedError('fix_round_workspace_dirty', {
+          issueRef,
+          workspace: cwd,
+          note: `${worktreePath} holds uncommitted changes from an earlier round; clean it before another round.`,
+        });
+      }
+      execFileSync('git', ['checkout', '--detach', tip], { cwd: worktreePath, stdio: 'ignore' });
+    } else {
+      git('worktree', 'add', '--detach', worktreePath, tip);
+      created = true;
+    }
+    return { repositoryRoot: cwd, worktreePath, created };
+  } catch (error) {
+    if (error instanceof DispatchRejectedError) throw error;
+    const stderr = (error as { stderr?: unknown }).stderr;
+    throw new DispatchRejectedError('workspace_isolation_unavailable', {
+      issueRef,
+      workspace: cwd,
+      note: `the fix-round worktree for ${placement.branch} could not be created: `
         + (String(stderr ?? '').trim() || (error instanceof Error ? error.message : String(error))),
     });
   }

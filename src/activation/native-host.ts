@@ -136,6 +136,7 @@ import { PeerAdapter, type TransportForensicEvent } from './transport/peer-adapt
 import {
   acquire as acquireLease,
   admitToolCall,
+  provisionFixRoundWorkspace,
   provisionWriterWorkspace,
   release as releaseLease,
   removeWriterWorkspace,
@@ -143,7 +144,8 @@ import {
   type ProvisionedWorkspace,
 } from './workspace-lease.js';
 import { createGuardedTools } from './guarded-tools.js';
-import { createAskTools, ASK_TOOL, ESCALATE_TOOL } from './ask-tool.js';
+import { createAskFn, createAskTools, ASK_TOOL, ESCALATE_TOOL, type AskToolContext } from './ask-tool.js';
+import { createFixRoundTools, FIX_ROUND_HARD_MAX, FIX_ROUND_TOOL } from './fix-round.js';
 import { startControlServer, type ControlServerHandle } from './control/server.js';
 import type { ControlHostMeta } from './control/protocol.js';
 import { loadPiSdk, type PiSdk, type PiAgentSessionLike, type PiAgentSessionEvent, type PiModelRuntimeLike, type PiResourceLoaderLike } from './pi-sdk.js';
@@ -187,6 +189,7 @@ import {
   type ActivationState,
   type ActivationTokenUsage,
   type AttemptId,
+  type FixRoundPlacement,
   type LiveActivationStats,
   THINKING_LEVELS,
   type WorkspaceAccess,
@@ -804,7 +807,7 @@ export async function discoverDynamicExtensionTools(input: {
       // F2: the host's own ask/escalate names must never be pinned — an extension
       // registering them collides with the host's customTools. The reserved-name refusal
       // above already covers the loaded half; this keeps them out of the contract too.
-      if (name === ASK_TOOL || name === ESCALATE_TOOL) {
+      if (name === ASK_TOOL || name === ESCALATE_TOOL || name === FIX_ROUND_TOOL) {
         refusedProvenance.push(name);
         continue;
       }
@@ -892,6 +895,10 @@ export async function bindActivationSession(
     return { bound: false, error: error instanceof Error ? error.message : String(error) };
   }
 }
+
+/** How long a fix-round wake waits for the reviewer to finish its turn: 5 s apart, about 10 minutes. */
+const FIX_ROUND_WAKE_INTERVAL_MS = 5_000;
+const FIX_ROUND_WAKE_ATTEMPTS = 120;
 
 /** Signal 0 probes existence; EPERM means alive under another uid. */
 function processAlive(pid: number): boolean {
@@ -1111,6 +1118,8 @@ export interface NativeActivationHostDeps {
   cwd?: string;
   /** The isolated worktree a writer runs in. Defaults to `provisionWriterWorkspace` (git). */
   provisionWriterWorkspace?: (cwd: string, issueRef: string, role: string) => ProvisionedWorkspace;
+  /** The worktree a fix-round executor runs in, detached at the PR head. Defaults to `provisionFixRoundWorkspace` (git). */
+  provisionFixRoundWorkspace?: (cwd: string, issueRef: string, role: string, placement: FixRoundPlacement) => ProvisionedWorkspace;
   /** Background tasks this activation started that are still running; see `liveBackgroundTasks`. */
   backgroundTaskAlive?: (pid: number) => boolean;
   /** How often a lease held over running background tasks re-checks them. Defaults to 5s. */
@@ -1280,6 +1289,7 @@ export class NativeActivationHost {
   private readonly identityEnvRun?: IdentityEnvRun;
   private readonly cwd: string;
   private readonly provisionWriterWorkspace: (cwd: string, issueRef: string, role: string) => ProvisionedWorkspace;
+  private readonly provisionFixRoundWorkspace: (cwd: string, issueRef: string, role: string, placement: FixRoundPlacement) => ProvisionedWorkspace;
   private readonly backgroundTaskAlive: (pid: number) => boolean;
   /**
    * Per activation: background tasks its tools reported as started, by the identity the
@@ -1406,6 +1416,7 @@ export class NativeActivationHost {
     // runtime diagnostics to a file before any activation can emit one.
     setRuntimeDiagnosticsSink(createFileDiagnosticsSink(runtimeDiagnosticsSinkPath(this.cwd)));
     this.provisionWriterWorkspace = deps.provisionWriterWorkspace ?? provisionWriterWorkspace;
+    this.provisionFixRoundWorkspace = deps.provisionFixRoundWorkspace ?? provisionFixRoundWorkspace;
     this.backgroundTaskAlive = deps.backgroundTaskAlive ?? processAlive;
     this.backgroundPollMs = deps.backgroundPollMs ?? 5_000;
     this.interactions = new InteractionTransport(
@@ -1919,9 +1930,16 @@ export class NativeActivationHost {
     // gets the same isolation for the opposite reason: not to protect the checkout from its
     // writes, but to give its bash a workspace whose lease it may hold. Resolved before the
     // dispatch check so the gate, the bind, the lease and the session all see one workspace.
+    if (request.fixRound && access !== 'write') {
+      return reject('fix_round_requires_writer', {
+        note: `a fix round places a writer on the PR branch, and ${request.specialist} resolves to a ${tier} tier`,
+      });
+    }
     if (access === 'write' || leaseWaiver) {
       try {
-        const { created, ...provisioned } = this.provisionWriterWorkspace(this.cwd, issueRef, request.specialist);
+        const { created, ...provisioned } = request.fixRound && access === 'write'
+          ? this.provisionFixRoundWorkspace(this.cwd, issueRef, request.specialist, request.fixRound)
+          : this.provisionWriterWorkspace(this.cwd, issueRef, request.specialist);
         workspace = provisioned;
         if (created) removeFreshWorkspace = () => removeWriterWorkspace(this.cwd, provisioned);
       } catch (error) {
@@ -2185,7 +2203,7 @@ export class NativeActivationHost {
         // trusted name; the `already`-filter in the materializer handles the PIN, not the
         // LOAD, so this must refuse. deniedNativeTools stays excluded (not held) and pinned
         // names need no protection (extension-attributed by construction).
-        reservedNames: [...toolContract.nativeTools, ...toolContract.extensionTools, ASK_TOOL, ESCALATE_TOOL],
+        reservedNames: [...toolContract.nativeTools, ...toolContract.extensionTools, ASK_TOOL, ESCALATE_TOOL, FIX_ROUND_TOOL],
         // A′ attribution (unitAI-1pqtl.3): the registry labels expected for the remote
         // sources THIS activation resolved, derived from the declared set (never a
         // hardcoded list, never a wildcard). REQUIRED with no default, like reservedNames.
@@ -2461,14 +2479,14 @@ export class NativeActivationHost {
       thinking_override: request.thinkingOverride !== undefined,
       workspace: workspace.worktreePath,
       tools: effectiveToolContract.toolsList.join(','),
-      custom_tools: `${ASK_TOOL},${ESCALATE_TOOL}`,
+      custom_tools: [ASK_TOOL, ESCALATE_TOOL, ...(specialist.specialist.execution?.fix_round ? [FIX_ROUND_TOOL] : [])].join(','),
     });
     emit('activation_starting', { pi_session_id: null });
 
     // The ask/escalate tools are CUSTOM tools, admitted alongside the resolved allowlist
     // rather than added to it. A read-only Specialist gains the ability to ask without
     // gaining any mutation capability — asking is not a workspace operation.
-    const askTools = createAskTools(sdk, {
+    const askContext: AskToolContext = {
       transport: this.interactions,
       activationId,
       currentAttemptId: () => this.registry.get(activationId)?.snapshot.attemptId ?? attemptId,
@@ -2490,7 +2508,61 @@ export class NativeActivationHost {
         if (record) this.save(record.snapshot);
         emit(kind === 'escalation' ? 'escalation_resolved' : 'clarification_answered');
       },
-    });
+    };
+    const askTools = createAskTools(sdk, askContext);
+
+
+    // Fix-round routing (SPECIALISTS-4544). Only a definition that declares `execution.fix_round`
+    // gets the tool, and the tool can start only that definition's named executor with a contract
+    // the tool renders. Findings go to the Issue's Journal, not to the coordinator's inbox.
+    const fixRoundConfig = specialist.specialist.execution?.fix_round;
+    const fixRoundTools = fixRoundConfig
+      ? createFixRoundTools(sdk, {
+          executor: fixRoundConfig.executor,
+          maxRounds: Math.min(fixRoundConfig.max_rounds ?? FIX_ROUND_HARD_MAX, FIX_ROUND_HARD_MAX),
+          self: participantId,
+          activationId,
+          listFindings: async (ref) => {
+            if (!workItems.listEntrySummaries) throw new Error('this work boundary cannot list Journal entries');
+            // No limit: a forward LIMIT would drop the NEWEST rounds on a long Journal and under-read the count.
+            return workItems.listEntrySummaries(ref, 'finding');
+          },
+          appendFinding: async (ref, summary) => {
+            if (!workItems.appendSummaryEntry) throw new Error('this work boundary cannot append a Journal entry with a sequence');
+            return workItems.appendSummaryEntry(ref, 'finding', summary, { participantId, activationId });
+          },
+          dispatchExecutor: async (input) => {
+            // The executor answers to the REVIEWER, not to the lead (SPECIALISTS-4544 VALIDATION 1:
+            // no message to the lead). Its dispatcher is this activation, with no coordinator
+            // session, so its settlement publishes to the Journal and wakes nobody else. The
+            // reviewer is resumed for the delta review below instead.
+            const handle = await this.start({
+              specialist: input.executor,
+              contract: input.contract,
+              title: input.title,
+              kind: 'task',
+              // Parented under the PR's Issue, so the fix is reachable from the Issue the coordinator
+              // reads. A terminal PR Issue refuses here (`parent_terminal`) and the round is withdrawn:
+              // a closed Issue takes no fix round.
+              parentRef: input.issueRef,
+              fixRound: { prIssueRef: input.issueRef, branch: input.branch, head: input.head, files: input.files },
+              requestedByParticipantId: participantId,
+              surface: 'fix-round',
+            });
+            this.wakeReviewerAfterFixRound({
+              reviewerActivationId: activationId,
+              executorActivationId: handle.activationId,
+              executorResult: handle.result,
+              prIssueRef: input.issueRef,
+              pr: input.pr,
+              head: input.head,
+            });
+            return { activationId: handle.activationId, issueRef: handle.issueRef };
+          },
+          escalate: createAskFn(askContext).bind(null, 'escalation'),
+          emit: (name, payload) => emit(name, payload),
+        })
+      : [];
 
     // CORE-2525/2528 identity, SPECIALISTS-4456 channel: the activation's identity is
     // built here and handed to the activation's OWN shells through the bash tool's
@@ -2645,7 +2717,7 @@ export class NativeActivationHost {
     // The ask/escalate tools are shared across attempts on purpose: they key off the live
     // attempt id, not the session, so a fallback keeps the same pending-ask correlation.
     const baseSessionOptions = {
-      customTools: [...askTools, ...guardedTools.tools],
+      customTools: [...askTools, ...fixRoundTools, ...guardedTools.tools],
       cwd: workspace.worktreePath,
       // SPECIALISTS-4405: with the Claude Code route on, the session gets the SAME ModelRuntime
       // the gate used, so the bridge's provider registration lands on a runtime this host holds
@@ -2674,7 +2746,7 @@ export class NativeActivationHost {
       // and fallback session is built from these same options, so no attempt can exceed the
       // contract the child was shown. The hard filter stays: `tools` is never omitted on a
       // prompted session.
-      tools: [...effectiveToolContract.toolsList, ASK_TOOL, ESCALATE_TOOL],
+      tools: [...effectiveToolContract.toolsList, ASK_TOOL, ESCALATE_TOOL, ...(fixRoundConfig ? [FIX_ROUND_TOOL] : [])],
       // No `systemPrompt` here: pi ignores that option. The role prompt rides the resource
       // loader above (HIRYUEN-774) and is verified on every created session below.
     };
@@ -3076,6 +3148,90 @@ export class NativeActivationHost {
       // is visible rather than implied by the absence of a catch.
       throw error;
     }
+  }
+
+  /**
+   * Resume the reviewer when the fix-round executor it dispatched settles (SPECIALISTS-4544).
+   *
+   * The reviewer ends its turn after `dispatch_fix_round`, so nothing woke it when the new head
+   * landed and the lead had to relay it: the hop the fix round exists to remove. This is the
+   * delivery path. It waits (bounded) for the reviewer to be resumable, then resumes it with the
+   * same delta-review prompt a coordinator dispatch would have produced, naming the head it last
+   * reviewed. An executor that failed still wakes the reviewer, with the failure in the prompt,
+   * because a fix that never landed must reach someone who can escalate it. Every outcome is a
+   * forensic event; a wake that cannot be delivered is written to the PR Issue's Journal.
+   */
+  private wakeReviewerAfterFixRound(args: {
+    reviewerActivationId: string;
+    executorActivationId: string;
+    executorResult: Promise<ActivationResult>;
+    prIssueRef: string;
+    pr: string;
+    head: string;
+  }): void {
+    const emitFor = (name: string, payload: Record<string, unknown>): void => {
+      const record = this.registry.get(args.reviewerActivationId);
+      if (!record) return;
+      this.forensics.emit({
+        activationId: args.reviewerActivationId,
+        attemptId: record.snapshot.attemptId,
+        participantId: record.snapshot.participantId,
+        specialist: record.snapshot.specialist,
+        beadId: record.snapshot.issueRef,
+        name,
+        payload,
+      });
+    };
+    void (async () => {
+      let outcome: string;
+      try {
+        const result = await args.executorResult;
+        outcome = result.status === 'completed'
+          ? `executor ${args.executorActivationId} settled (${result.status}).`
+          : `executor ${args.executorActivationId} ended with status '${String(result.status)}': its fix may not have landed.`;
+      } catch (error) {
+        outcome = `executor ${args.executorActivationId} failed: ${error instanceof Error ? error.message : String(error)}. Its fix did not land.`;
+      }
+      for (let attempt = 0; attempt < FIX_ROUND_WAKE_ATTEMPTS; attempt += 1) {
+        const record = this.registry.get(args.reviewerActivationId);
+        if (!record) return;
+        if (FAMILY_RESUMABLE_STATES.has(record.snapshot.state)) {
+          const prompt = [
+            deltaReviewPrompt({
+              familyKey: record.snapshot.reviewFamilyKey ?? reviewFamilyKey({ issueRef: args.prIssueRef, pr: args.pr }) ?? `issue:${args.prIssueRef}`,
+              pr: args.pr,
+              previousHead: args.head,
+            }),
+            '',
+            `Fix round: ${outcome} Read the new head from the PR (\`gh pr view <pr> --json headRefOid\`), `
+              + `audit it against YOUR finding list on Issue ${args.prIssueRef} only, and never approve what you did not delta-review at that head. `
+              + 'If the head did not move, the fix did not land: say so and escalate.',
+          ].join('\n');
+          try {
+            await this.resume(args.reviewerActivationId, prompt, {
+              review: { familyKey: record.snapshot.reviewFamilyKey ?? `issue:${args.prIssueRef}`, pr: args.pr, previousHead: args.head },
+            });
+            emitFor('fix_round_reviewer_woken', { executor_activation: args.executorActivationId, pr: args.pr });
+            return;
+          } catch (error) {
+            emitFor('fix_round_wake_failed', { reason: error instanceof DispatchRejectedError ? error.reason : 'unexpected_error' });
+            break;
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, FIX_ROUND_WAKE_INTERVAL_MS));
+      }
+      // The reviewer could not be resumed (gone, stuck or never idle). Say so where the coordinator reads rounds.
+      emitFor('fix_round_wake_undelivered', { executor_activation: args.executorActivationId, pr: args.pr });
+      try {
+        const boundary = await this.resolveWorkItems();
+        await boundary.journal(args.prIssueRef, 'note', {
+          summary: `fix-round wake undelivered for ${args.pr}: ${outcome} The reviewer ${args.reviewerActivationId} could not be resumed, `
+            + 'so nobody is delta-reviewing the new head. Coordinator: resume or replace the reviewer.',
+        });
+      } catch {
+        // Forensics above is the only record left.
+      }
+    })();
   }
 
   /**

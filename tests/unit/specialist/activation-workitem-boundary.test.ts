@@ -882,3 +882,68 @@ describe('dispatchRecordingDispatcher: the producer gate receives the recording 
     expect(received).toBe(svc);
   });
 });
+
+describe('listEntrySummaries reads the newest entries (SPECIALISTS-4544 review F7)', () => {
+  type Entry = { id: string; kind: string; sequence: number; semantic: { summary: string } };
+  const entries = (count: number): Entry[] =>
+    Array.from({ length: count }, (_, i) => ({ id: `e${i + 1}`, kind: 'finding', sequence: i + 1, semantic: { summary: `finding ${i + 1}` } }));
+
+  /** A service that honours `before`/`limit` like the real JournalService.listEntries. */
+  function pagedService(all: Entry[], calls: Array<{ before?: number; limit?: number }>) {
+    return {
+      appendEntry: async () => ({ id: 'x', sequence: 0 }),
+      listEntries: async (_issue: string, opts?: { kind?: string; limit?: number; before?: number }) => {
+        calls.push({ before: opts?.before, limit: opts?.limit });
+        let rows = all.filter((entry) => opts?.kind === undefined || entry.kind === opts.kind);
+        if (opts?.before !== undefined) {
+          rows = rows.filter((entry) => entry.sequence < opts.before!).sort((a, b) => b.sequence - a.sequence).slice(0, opts.limit).reverse();
+        } else if (opts?.limit !== undefined) {
+          rows = rows.slice(0, opts.limit);
+        }
+        return rows;
+      },
+    };
+  }
+
+  const boundaryWith = (service: ReturnType<typeof pagedService>) =>
+    createWorkItemBoundary({ ...stubPorts(null), journalService: service as never });
+
+  it('returns every entry of a Journal longer than one page, oldest first, reading newest-first', async () => {
+    const calls: Array<{ before?: number; limit?: number }> = [];
+    const boundary = boundaryWith(pagedService(entries(450), calls));
+    const rows = await boundary.listEntrySummaries!('X', 'finding');
+    expect(rows).toHaveLength(450);
+    expect(rows[0]).toEqual({ sequence: 1, summary: 'finding 1' });
+    expect(rows.at(-1)).toEqual({ sequence: 450, summary: 'finding 450' });
+    expect(rows.map((row) => row.sequence)).toEqual([...rows.map((row) => row.sequence)].sort((a, b) => a - b));
+    // Newest page first: each call starts below the oldest sequence the previous one returned.
+    expect(calls.map((call) => call.before!).slice(1)).toEqual([251, 51]);
+    expect(calls.every((call) => call.limit === 200)).toBe(true);
+  });
+
+  it('does not lose the newest entries the way a forward LIMIT does', async () => {
+    const calls: Array<{ before?: number; limit?: number }> = [];
+    const service = pagedService(entries(600), calls);
+    const forward = await service.listEntries('iss_X', { kind: 'finding', limit: 500 });
+    expect(forward.at(-1)!.sequence).toBe(500); // the defect: entries 501-600 are invisible
+    const rows = await boundaryWith(service).listEntrySummaries!('X', 'finding');
+    expect(rows.at(-1)!.sequence).toBe(600);
+  });
+
+  it('stops when the service ignores `before`, instead of looping on one page', async () => {
+    const all = entries(300);
+    const calls: Array<{ before?: number; limit?: number }> = [];
+    const ignoring = {
+      appendEntry: async () => ({ id: 'x', sequence: 0 }),
+      listEntries: async (_i: string, opts?: { limit?: number }) => { calls.push({ limit: opts?.limit }); return all.slice(0, opts?.limit); },
+    };
+    const rows = await boundaryWith(ignoring as never).listEntrySummaries!('X', 'finding');
+    expect(calls.length).toBeLessThanOrEqual(2);
+    expect(rows.length).toBeLessThanOrEqual(200);
+  });
+
+  it('refuses rather than under-reading a Journal beyond the page budget', async () => {
+    const huge = entries(50 * 200 + 5);
+    await expect(boundaryWith(pagedService(huge, [])).listEntrySummaries!('X', 'finding')).rejects.toThrow(/cannot be proven/);
+  });
+});
