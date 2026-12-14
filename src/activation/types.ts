@@ -65,6 +65,18 @@ export type WorkspaceAccess = 'read' | 'write';
 export const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;
 export type ThinkingLevel = typeof THINKING_LEVELS[number];
 
+/** Where a fix-round executor works. See `ActivationRequest.fixRound`. */
+export interface FixRoundPlacement {
+  /** The PR's Substrate Issue. With the head it keys the fix worktree, so one PR head has one worktree. */
+  prIssueRef: string;
+  /** The PR head branch the executor pushes to. */
+  branch: string;
+  /** The reviewed head the workspace starts at. */
+  head: string;
+  /** Repo-relative files the findings name; each must already exist at `head`. */
+  files: readonly string[];
+}
+
 /**
  * A request to activate a Specialist.
  *
@@ -129,6 +141,15 @@ export interface ActivationRequest {
    * Absent means no override; an unused override is not recorded.
    */
   hostBudgetOverride?: string;
+
+  /**
+   * Fix-round placement (SPECIALISTS-4544). INTERNAL, never a public tool param: only the
+   * reviewer's `dispatch_fix_round` tool sets it, on an executor it dispatches. The writer
+   * workspace then sits on the PR branch (detached at the named head) instead of on `sp/<issue>`,
+   * and the host refuses the dispatch when a named file is not already in the tree, so the fix
+   * adds no file.
+   */
+  fixRound?: FixRoundPlacement;
 
   // No workspace field: the native runtime runs IN PLACE. See the rationale on
   // `resolveWorkspace` in native-host.ts. A per-activation worktree was rejected

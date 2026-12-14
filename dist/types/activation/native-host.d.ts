@@ -54,7 +54,7 @@ import { type SettlementStore } from './settlement-store.js';
 import { type HostBudgetGate } from './host-budget.js';
 import { type LiveAgentsReporter } from './live-agents-report.js';
 import { type AuthorityWriter } from './authority-store.js';
-import { type ActivationHandle, type ActivationRequest, type ActivationResult, type ActivationSnapshot, type LiveActivationStats, type WorkspaceIdentity } from './types.js';
+import { type ActivationHandle, type ActivationRequest, type ActivationResult, type ActivationSnapshot, type FixRoundPlacement, type LiveActivationStats, type WorkspaceIdentity } from './types.js';
 /**
  * How long a stop waits for `abort()` before disposing anyway.
  *
@@ -329,6 +329,12 @@ export declare function bindActivationSession(session: Pick<PiAgentSessionLike, 
     bound: boolean;
     error?: string;
 }>;
+/**
+ * Every tool name the host itself registers on a session. An extension may not register one, and
+ * discovery never pins one. ONE list, so adding a host tool cannot reach one use site and miss the
+ * other (review: the fix-round name was absent from a literal copy).
+ */
+export declare const HOST_TOOL_NAMES: readonly string[];
 export declare function createActivationResourceLoader(sdk: PiSdk, options: {
     cwd: string;
     skillPaths: string[];
@@ -437,6 +443,15 @@ export interface NativeActivationHostDeps {
     cwd?: string;
     /** The isolated worktree a writer runs in. Defaults to `provisionWriterWorkspace` (git). */
     provisionWriterWorkspace?: (cwd: string, issueRef: string, role: string) => ProvisionedWorkspace;
+    /** The body of a PR (`owner/repo#N`), to read its xtrm marker. Defaults to `gh pr view`; tests inject one. */
+    prBody?: (pr: string) => Promise<string>;
+    /** Fix-round wake polling: how often, and how many times, to check that the reviewer is idle. Tests shorten it. */
+    fixRoundWake?: {
+        intervalMs: number;
+        attempts: number;
+    };
+    /** The worktree a fix-round executor runs in, detached at the PR head. Defaults to `provisionFixRoundWorkspace` (git). */
+    provisionFixRoundWorkspace?: (cwd: string, issueRef: string, role: string, placement: FixRoundPlacement) => ProvisionedWorkspace;
     /** Background tasks this activation started that are still running; see `liveBackgroundTasks`. */
     backgroundTaskAlive?: (pid: number) => boolean;
     /** How often a lease held over running background tasks re-checks them. Defaults to 5s. */
@@ -567,6 +582,9 @@ export declare class NativeActivationHost {
     private readonly identityEnvRun?;
     private readonly cwd;
     private readonly provisionWriterWorkspace;
+    private readonly prBody;
+    private readonly fixRoundWake;
+    private readonly provisionFixRoundWorkspace;
     private readonly backgroundTaskAlive;
     /**
      * Per activation: background tasks its tools reported as started, by the identity the
@@ -699,6 +717,18 @@ export declare class NativeActivationHost {
      * else, and must not take or release that claim.
      */
     private startDispatch;
+    /**
+     * Resume the reviewer when the fix-round executor it dispatched settles (SPECIALISTS-4544).
+     *
+     * The reviewer ends its turn after `dispatch_fix_round`, so nothing woke it when the new head
+     * landed and the lead had to relay it: the hop the fix round exists to remove. This is the
+     * delivery path. It waits (bounded) for the reviewer to be resumable, then resumes it with the
+     * same delta-review prompt a coordinator dispatch would have produced, naming the head it last
+     * reviewed. An executor that failed still wakes the reviewer, with the failure in the prompt,
+     * because a fix that never landed must reach someone who can escalate it. Every outcome is a
+     * forensic event; a wake that cannot be delivered is written to the PR Issue's Journal.
+     */
+    private wakeReviewerAfterFixRound;
     /**
      * Decide whether this review dispatch starts a reviewer or hands its head to the live one.
      *

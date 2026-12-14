@@ -461,6 +461,18 @@ export interface SpecialistWorkItemBoundary {
    */
   journal(ref: string, kind: string, opts?: { participantId?: string; activationId?: string; summary?: string }): Promise<void>;
   /**
+   * Append one Journal entry that carries text and report where it landed (SPECIALISTS-4544).
+   * `journal` returns nothing, and a fix round must hand the executor or the author the entry's
+   * sequence number — a pointer, not a retelling. Optional for the same reason as the writers:
+   * a boundary without a journal service cannot give a sequence and the caller must refuse.
+   */
+  appendSummaryEntry?(ref: string, kind: string, summary: string, opts?: { participantId?: string; activationId?: string }): Promise<{ sequence: number }>;
+  /**
+   * The text of existing entries of one kind, oldest first, with their sequence numbers.
+   * Reads the semantic summary only; an entry without one is omitted. Optional like the writers.
+   */
+  listEntrySummaries?(ref: string, kind: string, opts?: { limit?: number }): Promise<Array<{ sequence: number; summary: string }>>;
+  /**
    * S1 settlement surface (ADR §§38–39). Optional so existing fakes keep
    * compiling; the host degrades to store-only publication when absent.
    * `appendResult` writes the bounded Journal `result` with the X1 envelope;
@@ -574,6 +586,10 @@ export interface DispatchGatePort {
   dispatch(issues: unknown, provenance: unknown, req: DispatchRequest): Promise<{ binding: ExecutionBindingView }>;
 }
 
+/** Journal read paging: newest first, this many entries per call, at most this many calls. */
+const JOURNAL_PAGE_SIZE = 200;
+const JOURNAL_PAGE_MAX_PAGES = 50;
+
 /** Structural port over the producer's journal service (S1 result publication). */
 export interface JournalServicePort {
   appendEntry(issueId: string, input: {
@@ -588,9 +604,13 @@ export interface JournalServicePort {
     sessionId?: string;
   }): Promise<{ id: string; sequence: number }>;
   /** Existing entries, for the settlement reconciliation read (SPECIALISTS-54). */
-  listEntries?(issueId: string, opts?: { kind?: string; limit?: number }): Promise<Array<{
+  listEntries?(issueId: string, opts?: { kind?: string; limit?: number; before?: number }): Promise<Array<{
     id: string;
     kind?: string;
+    /** Entry sequence on its Issue. Optional so fakes keep compiling. */
+    sequence?: number;
+    /** Semantic checkpoint; only `summary` is read here. */
+    semantic?: { summary?: string | null } | null;
     activationId?: string | null;
     /**
      * NOT a producer field. `issue_journal` has no attempt column (substrate
@@ -899,6 +919,73 @@ export function createWorkItemBoundary(ports: WorkItemPorts): SpecialistWorkItem
       const { summary: _evidence, ...storeOpts } = opts;
       await store.addJournal(ref, kind, storeOpts);
     },
+
+    ...(journalService
+      ? {
+          async appendSummaryEntry(
+            ref: string,
+            kind: string,
+            summary: string,
+            opts: { participantId?: string; activationId?: string } = {},
+          ): Promise<{ sequence: number }> {
+            const issueId = (await issues.resolveRef(ref)).id;
+            const entry = await journalService.appendEntry(issueId, {
+              kind,
+              semantic: { summary },
+              ...(opts.participantId ? { participantId: opts.participantId } : {}),
+              ...(opts.activationId ? { activationId: opts.activationId } : {}),
+            });
+            return { sequence: entry.sequence };
+          },
+        }
+      : {}),
+    ...(journalService?.listEntries
+      ? {
+          async listEntrySummaries(
+            ref: string,
+            kind: string,
+            opts: { limit?: number } = {},
+          ): Promise<Array<{ sequence: number; summary: string }>> {
+            const issueId = (await issues.resolveRef(ref)).id;
+            const pick = (entries: Awaited<ReturnType<NonNullable<JournalServicePort['listEntries']>>>) => {
+              const picked: Array<{ sequence: number; summary: string }> = [];
+              for (const entry of entries) {
+                const summary = entry.semantic?.summary;
+                if (typeof entry.sequence === 'number' && typeof summary === 'string' && summary.length > 0) {
+                  picked.push({ sequence: entry.sequence, summary });
+                }
+              }
+              return picked;
+            };
+            // An explicit limit is a caller who wants the OLDEST entries (a forward window).
+            if (opts.limit !== undefined) {
+              return pick(await journalService.listEntries!(issueId, { kind, limit: opts.limit }));
+            }
+            // Otherwise read the NEWEST entries first, page by page, back to the start. A forward
+            // LIMIT drops the newest entries on a long Journal, and the newest are the ones a round
+            // count cannot do without. `before` is exclusive, so each page ends where the last began.
+            const collected: Array<{ sequence: number; summary: string }> = [];
+            let before = Number.MAX_SAFE_INTEGER;
+            for (let page = 0; page < JOURNAL_PAGE_MAX_PAGES; page += 1) {
+              const entries = await journalService.listEntries!(issueId, { kind, limit: JOURNAL_PAGE_SIZE, before });
+              const sequences = entries.map((entry) => entry.sequence).filter((value): value is number => typeof value === 'number');
+              collected.push(...pick(entries));
+              if (entries.length < JOURNAL_PAGE_SIZE || sequences.length === 0) break;
+              const oldest = Math.min(...sequences);
+              // No progress means the service ignored `before`: stop rather than loop on one page.
+              if (oldest >= before) break;
+              before = oldest;
+              if (page === JOURNAL_PAGE_MAX_PAGES - 1) {
+                throw new Error(`journal has more than ${JOURNAL_PAGE_MAX_PAGES * JOURNAL_PAGE_SIZE} ${kind} entries: the count cannot be proven`);
+              }
+            }
+            const seen = new Set<number>();
+            return collected
+              .filter((entry) => (seen.has(entry.sequence) ? false : (seen.add(entry.sequence), true)))
+              .sort((left, right) => left.sequence - right.sequence);
+          },
+        }
+      : {}),
 
     ...((journalService || provenanceService)
       ? {

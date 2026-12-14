@@ -25,12 +25,12 @@ function mcpRefusalFor(reason: DispatchRefusalReason) {
 }
 
 describe('dispatch refusal reasons carry a corrective fix (SPECIALISTS-4341)', () => {
-  it('lists exactly the 48 wire reasons on master 2a450f5b8 plus the Claude Code route, system_prompt_not_applied, the PR-review family and the host budget', () => {
+  it('lists exactly the 52 wire reasons on master 2a450f5b8 plus the Claude Code route, system_prompt_not_applied, the PR-review family, the host budget and the fix round', () => {
     // 37 on master; SPECIALISTS-4405 adds `claude_bridge_unavailable`; SPECIALISTS-4442 adds
     // `claude_bridge_route_model_mismatch`; HIRYUEN-774 adds `system_prompt_not_applied`;
     // SPECIALISTS-4545 adds the five PR-review family reasons and `review_head_unchanged`;
-    // CORE-2920 adds `host_budget_exceeded`.
-    expect(DISPATCH_REFUSAL_REASONS).toHaveLength(48);
+    // CORE-2920 adds `host_budget_exceeded`; SPECIALISTS-4544 adds the four fix-round reasons.
+    expect(DISPATCH_REFUSAL_REASONS).toHaveLength(52);
     expect([...DISPATCH_REFUSAL_REASONS]).toContain('system_prompt_not_applied');
     // Written by reason name, not derived by counting call sites.
     expect([...DISPATCH_REFUSAL_REASONS]).toContain('unknown_specialist');

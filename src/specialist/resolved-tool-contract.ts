@@ -194,7 +194,8 @@ export function withDiscoveredExtensionTools(
   // literals with the owner file named so a rename is found: see src/activation/ask-tool.ts
   // ASK_TOOL / ESCALATE_TOOL. Even if the host's filter missed, a denied native name must
   // never be pinned either — it would defeat the tier's denial by shadowing.
-  const HOST_TOOLS = new Set(['ask_coordinator', 'escalate_to_coordinator']);
+  // `dispatch_fix_round` is src/activation/fix-round.ts FIX_ROUND_TOOL (SPECIALISTS-4544).
+  const HOST_TOOLS = new Set(['ask_coordinator', 'escalate_to_coordinator', 'dispatch_fix_round']);
   const safePinned = uniqueOrdered(pinned).filter(
     (name) => !denied.has(name) && !already.has(name) && !HOST_TOOLS.has(name),
   );

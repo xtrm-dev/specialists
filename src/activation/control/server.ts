@@ -302,6 +302,10 @@ export const DISPATCH_REASON_CODES: Readonly<Record<DispatchRefusalReason, Contr
   review_head_unchanged: 'invalid_state',
   review_pr_required: 'bad_request',
   host_budget_exceeded: 'invalid_state',
+  fix_round_requires_writer: 'bad_request',
+  fix_round_head_moved: 'invalid_state',
+  fix_round_file_missing: 'bad_request',
+  fix_round_workspace_dirty: 'invalid_state',
 };
 
 /**

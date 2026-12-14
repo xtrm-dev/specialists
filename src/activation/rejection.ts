@@ -84,6 +84,10 @@ export const DISPATCH_REFUSAL_REASONS = [
   'review_head_unchanged',
   'review_pr_required',
   'host_budget_exceeded',
+  'fix_round_requires_writer',
+  'fix_round_head_moved',
+  'fix_round_file_missing',
+  'fix_round_workspace_dirty',
 ] as const;
 
 export type DispatchRefusalReason = (typeof DISPATCH_REFUSAL_REASONS)[number];
@@ -191,6 +195,14 @@ export const FIX_BY_REASON: Record<DispatchRefusalReason, string> = {
     'This Issue holds more than one PR review family, so pr is required to say which one the dispatch means. Pass pr with owner/repo#123.',
   host_budget_exceeded:
     'The host budget refuses a new activation: memory pressure, available memory, load, the live agent cap, or the gate did not answer in time (it fails closed). The note lists each reading and its limit. Retry when the host recovers or reap an agent; the operator override is host_budget_override="<reason>" on this dispatch (recorded in the xt audit log and the Issue Journal).',
+  fix_round_requires_writer:
+    'A fix round places a writer on the PR branch. Dispatch it only through the reviewer\'s dispatch_fix_round tool, which names a write-tier executor.',
+  fix_round_head_moved:
+    'The PR branch moved past the reviewed head, so the findings describe code that is no longer the PR head. Delta-review the new head, then route its findings.',
+  fix_round_file_missing:
+    'A finding names a file that does not exist at the reviewed head. A fix round adds no file: escalate the scope change to the coordinator.',
+  fix_round_workspace_dirty:
+    'The fix-round worktree holds uncommitted changes from an earlier round. Have the earlier executor commit or discard them, then retry.',
 };
 
 /**

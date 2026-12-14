@@ -166,6 +166,86 @@ live one, emits `review_family_fresh`, and journals the replacement as a
 (`mode`, `family_key`, `pr`, `head`, `previous_head`) so a coordinator can
 see which activation served the head.
 
+## Fix rounds: findings without the lead
+
+After a PARTIAL review the findings used to travel reviewer -> coordinator ->
+worker, retold at each hop (SPECIALISTS-4544). A definition that declares
+`execution.fix_round: { executor, max_rounds }` (shipped on `pr-reviewer`,
+`max_rounds` capped at 2) receives one extra host tool, `dispatch_fix_round`.
+It is the reviewer's only dispatch path: it starts the named executor and
+nothing else, with a contract the tool renders, never one the reviewer writes.
+
+One call does the whole round:
+
+1. It validates the request and refuses before any write: a file outside the
+   findings (`fix_round_file_outside_findings`), a path outside the repository,
+   a protected or malformed branch, a malformed head.
+2. It counts the PR's rounds on ONE record every host shares: the Journal of the
+   PR's own Issue. That Issue is derived by the host, never taken from the caller:
+   the `issue=` of the PR's xtrm marker (read with `gh pr view`) and nothing else. The
+   marker is read the way merge-guard reads it: fenced code blocks and `>` quote lines
+   are skipped, the last marker speaks for the PR, two markers naming different Issues
+   name none, and a ref that is not a Substrate ref is refused. There is no fallback to
+   the reviewer's review family, which is the reviewer's own task Issue. An
+   `issue_ref` that is not the PR's Issue is refused (`fix_round_issue_mismatch`,
+   naming the right one), and a PR with no usable marker, or whose body cannot be
+   read, is refused (`fix_round_issue_unresolved`). A
+   replaced reviewer on its own task Issue, another coordinator's host in another
+   worktree, or a PR spelled with another case, leading zeros or a `.git` suffix
+   therefore reads the same count. The `review_url` must name the same PR. Calls for
+   one PR run one at a time in the host (the tool is declared
+   `executionMode: sequential`, and a per-PR lock covers the check, the append and
+   the dispatch); the wait for the coordinator on a limit happens outside the lock.
+   Across host processes the shared Journal arbitrates: after its append a call
+   re-reads the Journal and, when an entry with a lower sequence changes the
+   decision, withdraws its own round (`fix_round_raced`) and dispatches nothing.
+   The third automatic round does not run: the tool raises the escalate path to the
+   coordinator and returns its answer. A read that fails refuses and names the
+   Journal it tried (`fix_round_count_unavailable`) instead of reading as zero
+   rounds. The finding entries are read newest first in pages back to the start (a
+   forward LIMIT drops the newest rounds on a long Journal); a Journal past 10 000
+   finding entries also refuses, because the count cannot be proven.
+3. It writes the findings verbatim as ONE `finding` entry on the PR's Issue
+   (review URL, head SHA, numbered `file:line` findings) and gets its sequence.
+   The entry stays under Substrate's 20 000-character summary limit (the tool refuses a
+   longer list as `fix_round_findings_too_long`), and a Journal write that fails
+   comes back as `fix_round_entry_unavailable` with nothing dispatched.
+4. `route: "executor"` dispatches one executor on the PR branch. The writer
+   workspace is a worktree detached at the reviewed head, not `sp/<issue>`; the
+   host refuses a branch that moved past that head (`fix_round_head_moved`), a
+   named file that is not in the tree (`fix_round_file_missing`, so the fix
+   adds no file) and a dirty reused worktree (`fix_round_workspace_dirty`). The
+   contract names the Issue, the review URL, the entry sequence and the head,
+   limits SCOPE to the finding files and pushes to the PR branch only.
+   `route: "author"` records the round and returns the pointer the reviewer
+   sends to the PR author; a second call for the same head with `executor`
+   is a second round, counted toward the cap, when the author session is gone.
+5. A refused executor withdraws its round (`fix-round-withdrawn` entry), so a
+   host refusal never burns one of the two. A head is routed once: after an
+   author round the same head may go to the executor one time (a second round,
+   counted), and any further call for that head is refused.
+6. The executor's dispatcher is the reviewer, not the coordinator: its
+   settlement wakes nobody else, and the host resumes the reviewer with a delta
+   review prompt when the executor settles (`fix_round_reviewer_woken`). An
+   executor that failed wakes the reviewer too, with the failure named. When the
+   reviewer cannot be resumed, a `note` on the PR Issue says so
+   (`fix_round_wake_undelivered`), including when the reviewer was stopped, failed or
+   is still busy after the wait. A question the executor raises waits in the
+   Fleet's pending asks. The executor's Issue is created as a child of the PR Issue (`parent_ref`), so a
+   terminal PR Issue refuses the round (`parent_terminal`) and the round is
+   withdrawn. The round's executor and its Issue are also named in a
+   `fix-round-dispatched` entry on the PR Issue. The fix worktree is keyed on
+   the PR Issue and the reviewed head (never on the executor's own Issue, which is
+   new for every dispatch), so a later dispatch for the same head reuses it; a new
+   head gets its own tree. A reused tree is only inspected, never moved (the lease
+   is taken later than provisioning): it must be clean AND at the reviewed commit,
+   so uncommitted work and an unpushed commit both refuse with
+   `fix_round_workspace_dirty`, and the earlier executor keeps its work.
+
+The reviewer never approves in the pass that routed a fix; it delta-reviews the
+new head against its own finding list. The coordinator reads rounds from the
+Journal, not from messages.
+
 ## Workspaces: run in place
 
 Writers run in the coordinator's own working directory. The session `cwd`
