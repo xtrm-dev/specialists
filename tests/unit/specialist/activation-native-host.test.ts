@@ -44,8 +44,9 @@ vi.mock('node:child_process', async (importOriginal) => {
     },
   };
 });
-import { NativeActivationHost, createActivationResourceLoader, createNativeToolAdmission, resolveWorkspace, resolveDeclaredExtensionSources, resolveNpmExtensionSource, resolveGitExtensionSource, expectedRemoteExtensionLabels, formatSkippedExtensionSourceMessage, unresolvableNpmSources, type ActivationForensicSink } from '../../../src/activation/native-host.js';
+import { NativeActivationHost, discoverDynamicExtensionTools, createActivationResourceLoader, createNativeToolAdmission, resolveWorkspace, resolveDeclaredExtensionSources, resolveNpmExtensionSource, resolveGitExtensionSource, expectedRemoteExtensionLabels, formatSkippedExtensionSourceMessage, unresolvableNpmSources, type ActivationForensicSink } from '../../../src/activation/native-host.js';
 import { ASK_TOOL, ESCALATE_TOOL } from '../../../src/activation/ask-tool.js';
+import { FIX_ROUND_TOOL } from '../../../src/activation/fix-round.js';
 import { buildSystemPrompt } from '../../../src/specialist/system-prompt.js';
 import { resolveOutputContractSchema } from '../../../src/specialist/runner.js';
 import { DispatchRejectedError } from '../../../src/activation/types.js';
@@ -5135,6 +5136,55 @@ describe('NativeActivationHost — discover-then-pin (unitAI-1pqtl.2)', () => {
     expect(realRecord.createArgs).toBeUndefined();
     expect(sink.names).not.toContain('lease_acquired');
   });
+
+  // SPECIALISTS-4544: the fix-round tool is a host tool like ask_coordinator, for EVERY specialist,
+  // including one whose definition does not declare `fix_round` (it is reserved, not granted).
+  it('refuses when an extension shadows dispatch_fix_round (F1/F2, SPECIALISTS-4544)', async () => {
+    const { sdk, realRecord, disposed } = discoverySdk({
+      discoveredActive: [FIX_ROUND_TOOL],
+      provenance: {},
+      registryExtra: [{ name: FIX_ROUND_TOOL, source: 'cli' }],
+    });
+    const sink = collectingSink();
+    const host = new NativeActivationHost({
+      provisionWriterWorkspace: workspaceIdentityFor,
+      loader: loaderFor(specWithExtensions({ '/fake/ext-a': true })),
+      workItems: fakeWorkItems(),
+      forensics: sink,
+      loadSdk: async () => sdk,
+      cwd: hostWorkspace(),
+    });
+    const error = await host.start({
+      specialist: 'researcher', issueRef: 'ISSUE-1', requestedByParticipantId: 'coordinator',
+    }).then(() => null, (thrown: unknown) => thrown as Error);
+    expect(String(error)).toContain('extension_tool_shadowed');
+    expect(String(error)).toContain(FIX_ROUND_TOOL);
+    expect(disposed.discovery).toEqual([true]);
+    expect(realRecord.createArgs).toBeUndefined();
+    expect(sink.names).not.toContain('lease_acquired');
+  });
+
+  it.each([ASK_TOOL, ESCALATE_TOOL, FIX_ROUND_TOOL])(
+    'never pins the host tool %s, even where the shadow check does not apply (defence in depth)',
+    async (hostTool) => {
+      // reservedNames is EMPTY on purpose: it isolates the pin filter from the shadow check, so a
+      // host name that an extension registers with extension-class provenance is refused HERE.
+      const { sdk } = discoverySdk({
+        discoveredActive: [hostTool, 'ext_tool_a'],
+        provenance: { [hostTool]: 'cli', ext_tool_a: 'cli' },
+      });
+      const discovery = await discoverDynamicExtensionTools({
+        sdk, cwd: hostWorkspace(), agentDir: FAKE_AGENT_DIR,
+        dynamicExtensions: ['/fake/ext-a'],
+        model: { id: 'test-model', provider: 'testprov' },
+        reservedNames: [],
+        allowedRemoteSources: [],
+      });
+      expect(discovery.pinned).toEqual(['ext_tool_a']);
+      expect(discovery.refusedProvenance).toContain(hostTool);
+      expect(discovery.pinned).not.toContain(hostTool);
+    },
+  );
 
   it('refuses when a dynamic extension shadows a base-contract extension tool (R3.1/R3.3a)', async () => {
     // R3.1 gap: catalog-granted names (e.g. gitnexus_query) are held in every activation.

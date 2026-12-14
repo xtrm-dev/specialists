@@ -489,7 +489,7 @@ describe('fix-round wake paths (review item 4 and F-D)', () => {
     await tool!.execute('call-1', toolArgs());
     await vi.waitFor(() => expect(reviewer.prompts).toHaveLength(2), { timeout: 3000 });
     const wake = reviewer.prompts[1]!;
-    expect(wake).toMatch(/Fix round: executor \S+ (failed|ended with status 'failed')/);
+    expect(wake).toMatch(/Fix round: executor \S+ ended with status 'failed': its fix may not have landed\./);
     expect(wake).toMatch(/fix (did not land|may not have landed)/);
     expect(wake).not.toContain('settled (completed)');
     expect(wake).toContain('If the head did not move, the fix did not land');
