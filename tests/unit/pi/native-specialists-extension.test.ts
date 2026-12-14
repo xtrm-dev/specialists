@@ -355,6 +355,48 @@ describe('native-specialists extension (Pi coordinator surface)', () => {
     expect(calls.start[0]).toMatchObject({ issueRef: 'legacy-alias-1' });
   });
 
+  it('forwards host_budget_override (trimmed) to the host, and sends none by default (CORE-2920)', async () => {
+    const mod = await loadExtension();
+    const pi = makeFakePi();
+    const { host, calls } = makeFakeHost();
+    mod.default(pi, { createHost: () => host });
+    const dispatch = toolNamed(pi, 'specialist_dispatch');
+    await dispatch.execute('tc1', { specialist: 'explorer', issue_ref: 'XTRM-93', host_budget_override: '  operator: urgent  ' });
+    await dispatch.execute('tc2', { specialist: 'explorer', issue_ref: 'XTRM-93', host_budget_override: '   ' });
+    await dispatch.execute('tc3', { specialist: 'explorer', issue_ref: 'XTRM-93' });
+    expect(calls.start[0].hostBudgetOverride).toBe('operator: urgent');
+    expect(calls.start[1].hostBudgetOverride).toBeUndefined();
+    expect(calls.start[2].hostBudgetOverride).toBeUndefined();
+  });
+
+  it('declares host_budget_override on the dispatch schema with the shared description (CORE-2920)', async () => {
+    const mod = await loadExtension();
+    const pi = makeFakePi();
+    mod.default(pi, { createHost: () => makeFakeHost().host });
+    const properties = toolNamed(pi, 'specialist_dispatch').parameters.properties;
+    expect(properties.host_budget_override?.type).toBe('string');
+    expect(properties.host_budget_override?.description).toContain('host budget');
+  });
+
+  it('projects host_budget on the dispatch result only when the gate was not a plain pass (CORE-2920)', async () => {
+    const mod = await loadExtension();
+    const pi = makeFakePi();
+    const { host } = makeFakeHost();
+    const plain = host.start;
+    host.start = vi.fn(async (req) => {
+      const handle = await plain(req);
+      return req.hostBudgetOverride === 'unchecked-case'
+        ? { ...handle, hostBudget: { status: 'unchecked', detail: 'xt missing; this dispatch was NOT checked against the host budget' } }
+        : handle;
+    });
+    mod.default(pi, { createHost: () => host });
+    const dispatch = toolNamed(pi, 'specialist_dispatch');
+    const unchecked = resultText(await dispatch.execute('tc1', { specialist: 'explorer', issue_ref: 'XTRM-93', host_budget_override: 'unchecked-case' }));
+    expect(unchecked.host_budget).toEqual({ status: 'unchecked', detail: 'xt missing; this dispatch was NOT checked against the host budget' });
+    const ordinary = resultText(await dispatch.execute('tc2', { specialist: 'explorer', issue_ref: 'XTRM-93' }));
+    expect(ordinary.host_budget).toBeUndefined();
+  });
+
   it('honours requested_by / coordinator_session_id / model_override passthrough', async () => {
     const mod = await loadExtension();
     const pi = makeFakePi();

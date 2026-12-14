@@ -175,6 +175,9 @@ z.object({
     'parent_ref is given (a parentless auto-created Issue has no lineage); still dropped ' +
     'for parentless inline creates.',
   ),
+  host_budget_override: z.string().optional().describe(
+    'Operator override of the host budget for THIS dispatch only; the reason is written to the xt audit log and the Issue Journal.',
+  ),
   model_override: z.string().optional().describe(
     'Override the configured model for THIS activation only. An unavailable model is refused before the session is created, never silently replaced.',
   ),

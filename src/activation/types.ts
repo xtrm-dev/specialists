@@ -123,6 +123,13 @@ export interface ActivationRequest {
    */
   review?: ReviewRequest;
 
+  /**
+   * The dispatcher's reason for dispatching past a failing host budget (CORE-2920). Passed to
+   * `xt budget check --override`, which records it in its audit log and the Issue Journal.
+   * Absent means no override; an unused override is not recorded.
+   */
+  hostBudgetOverride?: string;
+
   // No workspace field: the native runtime runs IN PLACE. See the rationale on
   // `resolveWorkspace` in native-host.ts. A per-activation worktree was rejected
   // deliberately, not forgotten (SPECIALISTS-21).
@@ -399,6 +406,12 @@ export interface ActivationHandle {
    * forced a new reviewer over a live one. Lets a coordinator see the reuse in the tool result.
    */
   review?: ReviewDispatchOutcome;
+  /**
+   * Present only when the dispatch was NOT a plain pass of the host budget (CORE-2920):
+   * `unchecked` means the gate could not run and this activation was never checked;
+   * `overridden` means a failing gate was dispatched past on the dispatcher's word.
+   */
+  hostBudget?: import('./host-budget.js').HostBudgetOutcome;
 }
 
 /** Structured dispatch refusal. Every refusal is forensic evidence. */

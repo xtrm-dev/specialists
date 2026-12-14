@@ -26,6 +26,7 @@ import {
   type RuntimeOriginV1,
 } from '../specialist/runtime-origin.js';
 import { launchSpecialist } from '../specialist/launch.js';
+import { createXtHostBudgetGate, hostBudgetOutcome, type HostBudgetGate } from '../activation/host-budget.js';
 import { createPiJsonProjector } from './pi-json-output.js';
 
 // ── ANSI helpers ───────────────────────────────────────────────────────────────
@@ -71,6 +72,8 @@ export interface RunArgs {
   staleBaseReason?: string;
   baseSha?: string;
   baseRef?: string;
+  /** CORE-2920: the operator's reason for running past a failing host budget gate. */
+  hostBudgetOverride?: string;
 }
 
 /**
@@ -131,7 +134,7 @@ async function parseArgs(argv: string[]): Promise<RunArgs> {
     console.error(
       'Usage: specialists|sp run <name> [--prompt "..."] [--issue-ref <id>] ' +
       '[--worktree] [--job <id>] [--force-job] [--epic <id>] [--base-sha <sha>] [--base-ref <branch>] [--accept-stale-base --reason <text>] [--context-depth <n>] [--model <model>] ' +
-      '[--no-beads] [--no-bead-notes] [--keep-alive|--no-keep-alive] [--background] [--json|--raw] ' +
+      '[--no-beads] [--no-bead-notes] [--keep-alive|--no-keep-alive] [--background] [--json|--raw] [--host-budget-override <reason>] ' +
       '(--bead/--bead-id are permanent compatibility aliases for --issue-ref)',
     );
     process.exit(1);
@@ -159,6 +162,7 @@ async function parseArgs(argv: string[]): Promise<RunArgs> {
   let staleBaseReason: string | undefined;
   let baseSha: string | undefined;
   let baseRef: string | undefined;
+  let hostBudgetOverride: string | undefined;
 
   for (let i = 1; i < argv.length; i++) {
     const token = argv[i];
@@ -191,6 +195,7 @@ async function parseArgs(argv: string[]): Promise<RunArgs> {
     if (token === '--epic'           && argv[i + 1]) { epicId       = argv[++i]; continue; }
     if (token === '--base-sha'       && argv[i + 1]) { baseSha      = argv[++i]; continue; }
     if (token === '--base-ref'       && argv[i + 1]) { baseRef      = argv[++i]; continue; }
+    if (token === '--host-budget-override' && argv[i + 1]) { hostBudgetOverride = argv[++i]; continue; }
     if (token === '--reason'         && argv[i + 1]) { staleBaseReason = argv[++i]; continue; }
     if (token === '--accept-stale-base') { acceptStaleBase = true; continue; }
     if (token === '--force-stale-base') {
@@ -274,7 +279,7 @@ async function parseArgs(argv: string[]): Promise<RunArgs> {
   return {
     name, prompt, beadId, model, noBeads, noBeadNotes, keepAlive, noKeepAlive,
     background, contextDepth, outputMode, worktree, reuseJobId, forceJob, epicId,
-    forceStaleBase, acceptStaleBase, staleBaseReason, baseSha, baseRef,
+    forceStaleBase, acceptStaleBase, staleBaseReason, baseSha, baseRef, hostBudgetOverride,
   };
 }
 
@@ -1666,6 +1671,49 @@ export function buildInjectedObligationsDiffVariables(cwd: string, maxFiles = 20
   };
 }
 
+// ── Host budget (CORE-2920) ────────────────────────────────────────────────────
+/**
+ * Set by a `--background` parent on its detached child: the parent already ran the gate, so the
+ * child must not run it a second time (a second run would log a second override).
+ */
+export const HOST_BUDGET_CHECKED_ENV = 'SPECIALISTS_HOST_BUDGET_CHECKED';
+
+/**
+ * The same host budget gate `specialist_dispatch` and `xt claude|pi|codex` run, applied to the
+ * legacy `sp run` launcher. Returns the process exit code to stop with, or null to go on. A refusal
+ * prints every reading and limit; a gate that could not run says so on stderr and goes on.
+ */
+export async function gateRunOnHostBudget(
+  args: Pick<RunArgs, 'name' | 'beadId' | 'hostBudgetOverride'>,
+  deps: { gate?: HostBudgetGate; env?: NodeJS.ProcessEnv; stderr?: (text: string) => void } = {},
+): Promise<number | null> {
+  const env = deps.env ?? process.env;
+  const say = deps.stderr ?? ((text: string) => { process.stderr.write(text); });
+  if (env[HOST_BUDGET_CHECKED_ENV] === '1') {
+    // The marker is consumed here, once: left in the environment it would be inherited by every
+    // process under this child (an `sp run` started from a background specialist's bash tool, a new
+    // window of the tmux session) and skip their gate silently. The skip itself is said on stderr.
+    delete env[HOST_BUDGET_CHECKED_ENV];
+    say(`host budget: sp run ${args.name} was gated by its --background parent; not checked again\n`);
+    return null;
+  }
+  const gate = deps.gate ?? createXtHostBudgetGate();
+  const result = await gate({
+    subject: `sp run ${args.name}`,
+    ...(args.beadId ? { issueRef: args.beadId } : {}),
+    ...(args.hostBudgetOverride ? { override: args.hostBudgetOverride } : {}),
+    env,
+  });
+  if (result.action === 'refuse') {
+    say(`${result.message}\n`);
+    return 1;
+  }
+  const outcome = hostBudgetOutcome(result);
+  if (outcome?.status === 'unchecked') say(`Warning: host budget gate did not run: ${outcome.detail}\n`);
+  if (outcome?.status === 'overridden') say(`Host budget overridden for sp run ${args.name}: ${outcome.detail}\n`);
+  return null;
+}
+
 // ── Handler ────────────────────────────────────────────────────────────────────
 export async function run(): Promise<void> {
   const args = await parseArgs(process.argv.slice(3));
@@ -1675,6 +1723,10 @@ export async function run(): Promise<void> {
     process.stderr.write(`Error: ${err?.message ?? err}\n`);
     process.exit(1);
   });
+
+  // CORE-2920: the host budget, before any worktree, job or session exists.
+  const budgetExit = await gateRunOnHostBudget(args);
+  if (budgetExit !== null) process.exit(budgetExit);
 
   // ── Worktree policy for edit-capable specialists ───────────────────────────
   const permission = specialist.specialist.execution.permission_required;
@@ -1752,7 +1804,9 @@ export async function run(): Promise<void> {
     const cwd = process.cwd();
     const launchStartedAt = Date.now();
     const innerArgs = process.argv.slice(2).filter(a => a !== '--background');
-    const cmd = `${process.execPath} ${process.argv[1]} ${innerArgs.map(shellQuote).join(' ')}`;
+    // The marker rides on the child's command line, not on the tmux session env: a session env is
+    // inherited by every later window of that session, and would skip their gate silently.
+    const cmd = `${HOST_BUDGET_CHECKED_ENV}=1 ${process.execPath} ${process.argv[1]} ${innerArgs.map(shellQuote).join(' ')}`;
 
     let childPid: number | undefined;
     let childExitCode: number | undefined;
@@ -1787,7 +1841,8 @@ export async function run(): Promise<void> {
         detached: true,
         stdio: ['ignore', 'ignore', 'pipe'],
         cwd,
-        env: { ...process.env, ...propagatedEnv },
+        // The gate ran above; the detached child must not run it (and log an override) again.
+        env: { ...process.env, ...propagatedEnv, [HOST_BUDGET_CHECKED_ENV]: '1' },
       });
       const childStderr = child.stderr;
       if (childStderr) {

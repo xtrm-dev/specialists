@@ -51,6 +51,8 @@ import { type ProvisionedWorkspace } from './workspace-lease.js';
 import type { ControlHostMeta } from './control/protocol.js';
 import { type PiSdk, type PiAgentSessionLike, type PiAgentSessionEvent, type PiResourceLoaderLike } from './pi-sdk.js';
 import { type SettlementStore } from './settlement-store.js';
+import { type HostBudgetGate } from './host-budget.js';
+import { type LiveAgentsReporter } from './live-agents-report.js';
 import { type AuthorityWriter } from './authority-store.js';
 import { type ActivationHandle, type ActivationRequest, type ActivationResult, type ActivationSnapshot, type LiveActivationStats, type WorkspaceIdentity } from './types.js';
 /**
@@ -481,6 +483,18 @@ export interface NativeActivationHostDeps {
      */
     admission?: (specialist: unknown, tier: string, toolContract: ResolvedToolContract) => void;
     /**
+     * The host budget gate (CORE-2920). Defaults to `xt budget check`, the same gate and the same
+     * thresholds `xt claude|pi|codex` apply to a launch. Injectable so a test needs no `xt` and
+     * does not depend on the machine's load.
+     */
+    hostBudget?: HostBudgetGate;
+    /**
+     * Publishes how many in-process activations this host keeps alive, so the host budget's agent
+     * cap sees activations that have no process of their own (CORE-2920). Defaults to a file under
+     * `~/.xtrm/state/live-agents`; injectable so a test reads the count instead of the filesystem.
+     */
+    liveAgents?: LiveAgentsReporter;
+    /**
      * Stall detection thresholds, shared with the legacy supervisor path (SPECIALISTS-102).
      * Only `tool_duration_warn_ms` is read here; the running/waiting reasons stay
      * legacy-only and are never emitted by this host.
@@ -592,6 +606,8 @@ export declare class NativeActivationHost {
     private readonly settlements;
     /** Admission gate. Defaults to the real `validateBeforeRun`; see `NativeActivationHostDeps`. */
     private readonly admission;
+    private readonly hostBudget;
+    private readonly liveAgents;
     /** Guards the once-per-process settlement republish pass (SPECIALISTS-54). */
     private republished;
     private readonly env;
@@ -1007,6 +1023,8 @@ export declare class NativeActivationHost {
      * constraint), no CPU while waiting.
      */
     waitForFleetChange(timeoutMs: number, sinceEpoch?: number): Promise<'change' | 'timeout'>;
+    /** Tell the host budget how many in-process activations this host keeps alive (CORE-2920). */
+    private publishLiveAgents;
     /** Bump the epoch and wake every parked waiter. Forensic emits and answered asks. */
     private wakeFleetWaiters;
     /**

@@ -177,6 +177,7 @@ export declare const specialistDispatchSchema: z.ZodObject<{
     head_sha: z.ZodOptional<z.ZodString>;
     fresh: z.ZodOptional<z.ZodBoolean>;
     epic_context_depth: z.ZodOptional<z.ZodNumber>;
+    host_budget_override: z.ZodOptional<z.ZodString>;
     model_override: z.ZodOptional<z.ZodString>;
     thinking_override: z.ZodOptional<z.ZodEnum<["off", "minimal", "low", "medium", "high", "xhigh"]>>;
     requested_by: z.ZodOptional<z.ZodString>;
@@ -196,6 +197,7 @@ export declare const specialistDispatchSchema: z.ZodObject<{
     requested_by?: string | undefined;
     thinking_override?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | undefined;
     parent_ref?: string | undefined;
+    host_budget_override?: string | undefined;
     epic_context_depth?: number | undefined;
     coordinator_session_id?: string | undefined;
 }, {
@@ -213,6 +215,7 @@ export declare const specialistDispatchSchema: z.ZodObject<{
     requested_by?: string | undefined;
     thinking_override?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | undefined;
     parent_ref?: string | undefined;
+    host_budget_override?: string | undefined;
     epic_context_depth?: number | undefined;
     coordinator_session_id?: string | undefined;
 }>;
@@ -241,6 +244,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         head_sha: z.ZodOptional<z.ZodString>;
         fresh: z.ZodOptional<z.ZodBoolean>;
         epic_context_depth: z.ZodOptional<z.ZodNumber>;
+        host_budget_override: z.ZodOptional<z.ZodString>;
         model_override: z.ZodOptional<z.ZodString>;
         thinking_override: z.ZodOptional<z.ZodEnum<["off", "minimal", "low", "medium", "high", "xhigh"]>>;
         requested_by: z.ZodOptional<z.ZodString>;
@@ -260,6 +264,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         requested_by?: string | undefined;
         thinking_override?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | undefined;
         parent_ref?: string | undefined;
+        host_budget_override?: string | undefined;
         epic_context_depth?: number | undefined;
         coordinator_session_id?: string | undefined;
     }, {
@@ -277,6 +282,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         requested_by?: string | undefined;
         thinking_override?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | undefined;
         parent_ref?: string | undefined;
+        host_budget_override?: string | undefined;
         epic_context_depth?: number | undefined;
         coordinator_session_id?: string | undefined;
     }>;
@@ -307,6 +313,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         created_issue_note?: string | undefined;
         created_bead_id?: string | undefined;
         created_bead_note?: string | undefined;
+        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
         review?: Record<string, unknown> | undefined;
         wake_notice?: undefined;
         activation_id: string;
@@ -368,6 +375,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         created_issue_note?: string | undefined;
         created_bead_id?: string | undefined;
         created_bead_note?: string | undefined;
+        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
         review?: Record<string, unknown> | undefined;
         wake_notice: string;
         activation_id: string;
@@ -429,6 +437,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         created_issue_note?: string | undefined;
         created_bead_id?: string | undefined;
         created_bead_note?: string | undefined;
+        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
         review?: Record<string, unknown> | undefined;
         wake_notice?: undefined;
         activation_id: string;
@@ -457,6 +466,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         created_issue_note?: string | undefined;
         created_bead_id?: string | undefined;
         created_bead_note?: string | undefined;
+        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
         review?: Record<string, unknown> | undefined;
         wake_notice: string;
         activation_id: string;
@@ -485,6 +495,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         created_issue_note?: string | undefined;
         created_bead_id?: string | undefined;
         created_bead_note?: string | undefined;
+        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
         review?: Record<string, unknown> | undefined;
         wake_notice?: undefined;
         activation_id: string;
@@ -499,6 +510,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         created_issue_note?: string | undefined;
         created_bead_id?: string | undefined;
         created_bead_note?: string | undefined;
+        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
         review?: Record<string, unknown> | undefined;
         wake_notice: string;
         activation_id: string;

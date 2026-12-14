@@ -97,6 +97,12 @@ export const NATIVE_LIFECYCLE_OBSERVABILITY_GAPS = Object.freeze({
   reviewer_family_resumed: 'Family delta resume; the activation_resumed arm carries review_family (key/pr/head/previous_head) for the same attempt.',
   reviewer_family_resume_failed: 'A refused family resume rethrows the underlying refusal (lease/model), which its own emit records; this name adds only the family key.',
   review_family_note_failed: 'The family note on the Issue is best-effort (a missing store must not refuse a dispatch), so its failure has no timeline row; this event is the only surviving trace that the decision reached the caller without its durable record.',
+  // CORE-2920 host budget gate at dispatch. A refusal is already a durable `activation_rejected`
+  // row (reason host_budget_exceeded). Neither name below has a legacy timeline kind. Both are
+  // surfaced elsewhere instead: a `host_budget` field on the dispatch response (`unchecked` or
+  // `overridden`) and, for an unchecked gate, a runtime warning in the diagnostics file.
+  host_budget_overridden: 'Dispatched past a failing gate on the dispatcher\'s word: the xt audit log and the Issue Journal (written by `xt budget check --override`) hold the record, a runtime warning (tag host-budget) records it in the runtime diagnostics file, and the dispatch response carries host_budget.status=overridden.',
+  host_budget_unchecked: 'The gate could not run (xt missing, too old to know `budget`, a crash or unreadable output). Surfaced on the dispatch response as host_budget.status=unchecked and as a runtime warning (tag host-budget) in the runtime diagnostics file; a timeout is not this case, it refuses.',
 } as const);
 
 /** Pi session signals intentionally omitted from the legacy-compatible timeline. */

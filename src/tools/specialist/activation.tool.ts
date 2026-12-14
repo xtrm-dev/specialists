@@ -382,6 +382,7 @@ export const specialistDispatchSchema = z.object({
   epic_context_depth: z.number().optional().describe(
     SPECIALIST_DISPATCH_PARAMS.epic_context_depth,
   ),
+  host_budget_override: z.string().optional().describe(SPECIALIST_DISPATCH_PARAMS.host_budget_override),
   model_override: z.string().optional().describe(SPECIALIST_DISPATCH_PARAMS.model_override),
   thinking_override: z.enum(THINKING_LEVELS).optional().describe(
     SPECIALIST_DISPATCH_PARAMS.thinking_override,
@@ -622,6 +623,7 @@ export function createSpecialistDispatchTool(
           ...(epicContextDepth !== undefined && (!inline || parentRef) ? { epicContextDepth } : {}),
           ...(reviewGate.review ? { review: reviewGate.review } : {}),
           surface: 'mcp',
+          ...(input.host_budget_override?.trim() ? { hostBudgetOverride: input.host_budget_override.trim() } : {}),
           ...(input.model_override ? { modelOverride: input.model_override } : {}),
           ...(input.thinking_override ? { thinkingOverride: input.thinking_override } : {}),
           ...(dispatcher.participant ? { requestedByParticipantId: dispatcher.participant } : {}),
@@ -679,6 +681,9 @@ export function createSpecialistDispatchTool(
           // SPECIALISTS-4545: whether this dispatch started, resumed or replaced the family's
           // reviewer, and the heads involved. Absent for an ordinary dispatch.
           ...(handle.review ? { review: reviewOutcomePayload(handle.review) } : {}),
+          // CORE-2920: present only when the dispatch was not a plain pass of the host budget:
+          // `unchecked` (the gate could not run: this activation was NOT gated) or `overridden`.
+          ...(handle.hostBudget ? { host_budget: handle.hostBudget } : {}),
           // Inline dispatch creates durable Substrate work. Surface the Issue ref
           // explicitly; retain the old created_bead_* names only as compatibility aliases
           // for consumers that predate the semantic cutover.

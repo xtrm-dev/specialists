@@ -173,6 +173,8 @@ import {
 import { publishSettlement, republishPendingSettlements, type SettlementSubject } from './settlement-publication.js';
 import { createFileSettlementStore, type SettlementStore } from './settlement-store.js';
 import { join } from 'node:path';
+import { createXtHostBudgetGate, hostBudgetOutcome, type HostBudgetGate } from './host-budget.js';
+import { countInProcessActivations, createFileLiveAgentsReporter, type LiveAgentsReporter } from './live-agents-report.js';
 import { createFileDiagnosticsSink, runtimeDiagnosticsSinkPath, setRuntimeDiagnosticsSink, runtimeWarn } from '../utils/runtime-diagnostics.js';
 import { NULL_AUTHORITY_WRITER, type AuthorityWriter } from './authority-store.js';
 import {
@@ -1155,6 +1157,18 @@ export interface NativeActivationHostDeps {
    */
   admission?: (specialist: unknown, tier: string, toolContract: ResolvedToolContract) => void;
   /**
+   * The host budget gate (CORE-2920). Defaults to `xt budget check`, the same gate and the same
+   * thresholds `xt claude|pi|codex` apply to a launch. Injectable so a test needs no `xt` and
+   * does not depend on the machine's load.
+   */
+  hostBudget?: HostBudgetGate;
+  /**
+   * Publishes how many in-process activations this host keeps alive, so the host budget's agent
+   * cap sees activations that have no process of their own (CORE-2920). Defaults to a file under
+   * `~/.xtrm/state/live-agents`; injectable so a test reads the count instead of the filesystem.
+   */
+  liveAgents?: LiveAgentsReporter;
+  /**
    * Stall detection thresholds, shared with the legacy supervisor path (SPECIALISTS-102).
    * Only `tool_duration_warn_ms` is read here; the running/waiting reasons stay
    * legacy-only and are never emitted by this host.
@@ -1305,6 +1319,8 @@ export class NativeActivationHost {
   private readonly settlements: SettlementStore;
   /** Admission gate. Defaults to the real `validateBeforeRun`; see `NativeActivationHostDeps`. */
   private readonly admission: (specialist: unknown, tier: string, toolContract: ResolvedToolContract) => void;
+  private readonly hostBudget: HostBudgetGate;
+  private readonly liveAgents: LiveAgentsReporter;
   /** Guards the once-per-process settlement republish pass (SPECIALISTS-54). */
   private republished = false;
   private readonly env: Record<string, string | undefined>;
@@ -1410,6 +1426,8 @@ export class NativeActivationHost {
     this.authority = deps.authority ?? NULL_AUTHORITY_WRITER;
     this.settlements = deps.settlements ?? createFileSettlementStore(join(this.cwd, '.specialists', 'settlements'));
     this.admission = deps.admission ?? ((candidate, tier, contract) => validateBeforeRun(candidate as never, tier, contract));
+    this.hostBudget = deps.hostBudget ?? createXtHostBudgetGate();
+    this.liveAgents = deps.liveAgents ?? createFileLiveAgentsReporter();
     this.toolDurationWarnMs = normalizeToolDurationWarnMs(deps.stallDetection?.tool_duration_warn_ms) ?? STALL_DETECTION_DEFAULTS.tool_duration_warn_ms;
     this.toolDurationWarnMsByDep = normalizeToolDurationWarnMs(deps.stallDetection?.tool_duration_warn_ms);
     this.env = deps.env ?? process.env;
@@ -1665,6 +1683,32 @@ export class NativeActivationHost {
       });
     });
     if (!specialist) return reject('unknown_specialist');
+
+    // CORE-2920: the host budget (I4). A new activation is a launch: refused here, before any
+    // Issue is created or claimed, any workspace provisioned or any session built, with the
+    // readings and limits in the note. A resume of an existing reviewer (above) starts nothing
+    // and is not gated. A gate that could not run is never a silent pass: it is a runtime
+    // warning, a forensic event and a `hostBudget` field on the returned handle.
+    const budget = await this.hostBudget({
+      subject: `specialist_dispatch ${request.specialist}`,
+      issueRef: request.issueRef,
+      ...(request.hostBudgetOverride ? { override: request.hostBudgetOverride } : {}),
+      env: this.env,
+      cwd: this.cwd,
+    });
+    if (budget.action === 'refuse') {
+      return reject('host_budget_exceeded', { note: budget.message });
+    }
+    const hostBudgetResult = hostBudgetOutcome(budget);
+    if (hostBudgetResult?.status === 'unchecked') {
+      runtimeWarn('host-budget', `${request.specialist} dispatched UNCHECKED: ${hostBudgetResult.detail}`);
+      emit('host_budget_unchecked', { reason: hostBudgetResult.detail });
+    } else if (hostBudgetResult?.status === 'overridden') {
+      // `xt budget check` writes the audit log and the Journal; this line is the host's own durable
+      // record, and the only one when xt never ran (a timeout the dispatcher overrode).
+      runtimeWarn('host-budget', `${request.specialist} dispatched OVERRIDDEN ("${request.hostBudgetOverride ?? ''}"): ${hostBudgetResult.detail}`);
+      emit('host_budget_overridden', { note: hostBudgetResult.detail });
+    }
 
     // SPECIALISTS-4502: ONE holder for every Substrate-side identity of this activation. The
     // shells have always carried the activation-scoped holder (CORE-2722), while the claim,
@@ -3007,6 +3051,7 @@ export class NativeActivationHost {
 
     this.registry.register(record);
     this.save(snapshot);
+    this.publishLiveAgents();
 
     // Admission is complete: the lease now belongs to the snapshot lifecycle, so the
     // start()-scoped release must not fire again. Anything post-admission routes through
@@ -3023,6 +3068,7 @@ export class NativeActivationHost {
       stepContract,
       result,
       ...(reviewOutcome ? { review: reviewOutcome } : {}),
+      ...(hostBudgetResult ? { hostBudget: hostBudgetResult } : {}),
     };
     } catch (error) {
       // No cleanup of its own: every early end is already handled by `reject()` above, and a
@@ -4724,8 +4770,14 @@ export class NativeActivationHost {
     });
   }
 
+  /** Tell the host budget how many in-process activations this host keeps alive (CORE-2920). */
+  private publishLiveAgents(): void {
+    this.liveAgents.update(countInProcessActivations(this.registry.list()));
+  }
+
   /** Bump the epoch and wake every parked waiter. Forensic emits and answered asks. */
   private wakeFleetWaiters(): void {
+    this.publishLiveAgents();
     this.fleetEpoch += 1;
     for (const wake of this.fleetWaiters) wake();
     this.fleetWaiters.clear();
@@ -4803,6 +4855,7 @@ export class NativeActivationHost {
         payload: { reason },
       });
       this.registry.remove(activationId);
+      this.publishLiveAgents();
     }
     return { cancelledAskIds, abortTimedOut };
   }

@@ -1,0 +1,13 @@
+#!/bin/sh
+# CORE-2920 test double for `xt`, first on PATH in every unit test (tests/setup/isolate-observability.ts).
+# A dispatch runs `xt budget check --json`; a test must not depend on the machine's load or on which
+# xt is installed, so `budget check` answers an open gate. Every other xt command goes to the real xt.
+if [ "$1" = "budget" ] && [ "$2" = "check" ]; then
+  printf '%s\n' '{"schema":"xtrm.host-budget.v1","ok":true,"action":"proceed","overridden":false,"failures":[],"message":null}'
+  exit 0
+fi
+# Find the real xt: this directory is removed from PATH one entry at a time, with no IFS change.
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+rest=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$here" | paste -sd: -)
+real=$(PATH="$rest" command -v xt) || { echo "xt: not found" >&2; exit 127; }
+exec "$real" "$@"

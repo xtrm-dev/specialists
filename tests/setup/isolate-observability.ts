@@ -23,9 +23,9 @@
  * production by construction instead of duplicating its git logic in a way that drifts.
  */
 import { afterAll } from 'vitest';
-import { rmSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { resolveObservabilityDbLocation } from '../../src/specialist/observability-db.js';
 import { createObservabilitySqliteClientAtPath } from '../../src/specialist/observability-sqlite.js';
 import { tempDir } from '../utils/temp-dir.js';
@@ -37,6 +37,22 @@ const isolated = tempDir('specialists-test-db-');
 // runtime HOME change, so tests that only swap process.env.HOME still resolved
 // ~/.pi/agent/settings.json and rewrote it (2026-10-02).
 process.env.PI_CODING_AGENT_DIR = join(isolated, 'pi-agent');
+
+// CORE-2920: a dispatch runs the host budget gate (`xt budget check`) on the machine's live
+// readings. A dispatch test must not pass or fail on how busy the developer's host is, so the
+// suite points the gate's one config at limits no host reaches. Gate tests inject their own run.
+const openBudget = join(isolated, 'host-budget-open.json');
+writeFileSync(openBudget, JSON.stringify({ psiFullAvg10Max: 100, memAvailableMinGb: 0, load1Max: 1e9, agentCap: 1e9 }));
+process.env.XTRM_HOST_BUDGET_CONFIG = openBudget;
+delete process.env.XTRM_HOST_BUDGET_OVERRIDE;
+// A dispatch runs `xt budget check`. The suite puts a stub `xt` first on PATH that answers an open
+// gate (and forwards every other xt command), so no test depends on the host's load or on the
+// installed xt. Gate tests inject their own gate or run.
+// Anchored to this file, not the cwd: a vitest started from another directory must not silently fall
+// back to the installed xt.
+process.env.PATH = `${resolve(import.meta.dirname, '../fixtures/bin')}${delimiter}${process.env.PATH ?? ''}`;
+// A host built without an injected reporter writes its live-agents file here, never into ~/.xtrm.
+process.env.XTRM_LIVE_AGENTS_DIR = join(isolated, 'live-agents');
 
 // Anchor on this file's repository, not process.cwd(), so the forbid is stable
 // regardless of where vitest was invoked from. Guard env is cleared first so the

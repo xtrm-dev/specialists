@@ -649,6 +649,7 @@ async function run() {
         '                       (specialists-05q.3). Prefer over deprecated --force-stale-base.',
         '  --reason <text>      Required justification when --accept-stale-base is set.',
         '                       Surfaced in stderr audit line + refusal envelope.',
+        '  --host-budget-override <reason>\n                       Run past a failing host budget gate (memory, load, agent cap). The reason is\n                       recorded by xt in its audit log and the Issue Journal. Gate: `xt budget check`.',
         '  --force-stale-base   [deprecated] Alias for --accept-stale-base with default reason.',
         '                       Emits a deprecation warning; removal in a future release.',
         '',
