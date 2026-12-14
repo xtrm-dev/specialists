@@ -165,8 +165,11 @@ function collectingSink(): ActivationForensicSink & { names: string[] } {
   return { names, emit(e) { names.push(e.name); } };
 }
 
-function newHost(opts: { cwd?: string; wake?: { intervalMs: number; attempts: number }; placements?: Array<{ issueRef: string; role: string; placement: FixRoundPlacement }>; refuseWith?: string } = {}) {
-  const journal: Array<{ ref: string; kind: string; sequence: number; summary: string }> = [];
+type HostJournalRow = { ref: string; kind: string; sequence: number; summary: string };
+
+function newHost(opts: { journal?: HostJournalRow[]; prBody?: (pr: string) => Promise<string>; cwd?: string; wake?: { intervalMs: number; attempts: number }; placements?: Array<{ issueRef: string; role: string; placement: FixRoundPlacement }>; refuseWith?: string } = {}) {
+  // Pass one array to two hosts: they then share nothing but the Substrate Journal, as real hosts do.
+  const journal: HostJournalRow[] = opts.journal ?? [];
   const inlineContracts: Array<{ contract: string; opts?: unknown }> = [];
   const created: CreatedSession[] = [];
   const workItems = testWorkItems({ description: CONTRACT });
@@ -207,6 +210,8 @@ function newHost(opts: { cwd?: string; wake?: { intervalMs: number; attempts: nu
     forensics,
     loadSdk: async () => makeSdk(created, behaviour),
     ...(opts.wake ? { fixRoundWake: opts.wake } : {}),
+    // The PR's xtrm marker: the PR belongs to ISSUE-1, whatever Issue a reviewer is dispatched on.
+    prBody: opts.prBody ?? (async () => 'PR body\n\n<!-- xtrm issue=ISSUE-1 holder=author run=r -->'),
     cwd: workspace,
     identityEnvRun: () => ({ status: 0, stdout: JSON.stringify({ env: {} }) }),
     provisionWriterWorkspace: workspaceIdentityFor,
@@ -432,63 +437,104 @@ describe('fix round through the host', () => {
   });
 });
 
-describe('round cap through the real host and the file-backed per-PR record (review A)', () => {
+describe('round cap through the real host, bound to the PR Issue (review rounds 2 and 4)', () => {
   const heads = ['a'.repeat(40), 'b'.repeat(40), 'c'.repeat(40), 'd'.repeat(40)];
+  const executors = (h: ReturnType<typeof newHost>) => h.host.list().filter((row) => row.specialist === 'executor').length;
+
+  async function spendTwo(h: ReturnType<typeof newHost>, tool: { execute: (id: string, a: unknown) => Promise<{ content: Array<{ text: string }> }> }) {
+    expect((await tool.execute('c1', toolArgs({ head_sha: heads[0] }))).content[0]!.text).toContain('dispatched');
+    expect((await tool.execute('c2', toolArgs({ head_sha: heads[1] }))).content[0]!.text).toContain('dispatched');
+    expect(executors(h)).toBe(2);
+  }
+
+  async function thirdIsEscalated(h: ReturnType<typeof newHost>, tool: { execute: (id: string, a: unknown) => Promise<{ content: Array<{ text: string }> }> }, variation: Record<string, unknown>) {
+    const third = tool.execute('c3', toolArgs({ head_sha: heads[2], ...variation }));
+    await vi.waitFor(() => expect(h.forensics.names).toContain('escalation_raised'), { timeout: 3000 });
+    const before = executors(h);
+    await h.host.answer(h.host.pendingAsks()[0]!.message.messageId, 'coordinator takes the PR');
+    const text = (await third).content[0]!.text;
+    expect(text).toContain('fix_round_limit');
+    expect(executors(h)).toBe(before);
+  }
 
   it.each([
     ['another case', { pr: 'XTRM-dev/Specialists#610' }],
     ['a leading zero', { pr: 'xtrm-dev/specialists#0610' }],
-    ['another Issue (a replaced reviewer\'s own task)', { issue_ref: 'CORE-2976' }],
-    ['another case, a leading zero and another Issue', { pr: 'XTRM-DEV/specialists#00610', issue_ref: 'CORE-2976' }],
-  ])('a third round with %s is escalated, not dispatched', async (_label, variation) => {
+    ['a .git suffix', { pr: 'xtrm-dev/specialists.git#610' }],
+    ['case, zeros and .git together', { pr: 'XTRM-DEV/specialists.GIT#00610' }],
+  ])('a third round with %s of the PR is escalated, not dispatched', async (_label, variation) => {
     const h = newHost();
     const { tool } = await startReviewer(h);
-    expect((await tool!.execute('c1', toolArgs({ head_sha: heads[0] }))).content[0]!.text).toContain('dispatched');
-    expect((await tool!.execute('c2', toolArgs({ head_sha: heads[1] }))).content[0]!.text).toContain('dispatched');
-    const executors = () => h.host.list().filter((row) => row.specialist === 'executor').length;
-    expect(executors()).toBe(2);
-
-    const third = tool!.execute('c3', toolArgs({ head_sha: heads[2], ...variation }));
-    await vi.waitFor(() => expect(h.forensics.names).toContain('escalation_raised'), { timeout: 3000 });
-    expect(executors()).toBe(2);
-    await h.host.answer(h.host.pendingAsks()[0]!.message.messageId, 'coordinator takes the PR');
-    const text = (await third).content[0]!.text;
-    expect(text).toContain('fix_round_limit');
-    expect(executors()).toBe(2);
+    await spendTwo(h, tool!);
+    await thirdIsEscalated(h, tool!, variation);
     expect(h.inlineContracts).toHaveLength(2);
   });
-});
 
-describe('parallel calls through the real host (review B)', () => {
-  it('two parallel same-head executor calls start one executor and one worktree request', async () => {
-    const placements: Array<{ issueRef: string; role: string; placement: FixRoundPlacement }> = [];
-    const h = newHost({ placements });
-    const { tool } = await startReviewer(h);
-    const results = await Promise.all([
-      tool!.execute('p1', toolArgs()),
-      tool!.execute('p2', toolArgs()),
-    ]);
-    const texts = results.map((result) => result.content[0]!.text).sort();
-    expect(texts.filter((text) => text.includes('dispatched'))).toHaveLength(1);
-    expect(texts.filter((text) => text.includes('fix_round_head_already_routed'))).toHaveLength(1);
-    expect(h.host.list().filter((row) => row.specialist === 'executor')).toHaveLength(1);
-    expect(h.inlineContracts).toHaveLength(1);
-    expect(placements).toHaveLength(1);
-    // One round on the PR Issue, not two.
-    expect(h.journal.filter((entry) => entry.summary.startsWith('fix-round '))).toHaveLength(1);
-  });
-
-  it('two parallel author calls burn one round, and the same PR spelled two ways still serialises', async () => {
+  it.each([
+    ['another Issue (a replaced reviewer\'s own task)', { issue_ref: 'CORE-2976' }],
+    ['another Issue with another spelling of the PR', { pr: 'XTRM-DEV/specialists#00610', issue_ref: 'CORE-2976' }],
+  ])('a round naming %s is refused before anything is counted or written', async (_label, variation) => {
     const h = newHost();
     const { tool } = await startReviewer(h);
-    const author = { route: 'author', author_holder: 'w9' };
-    const results = await Promise.all([
-      tool!.execute('p1', toolArgs(author)),
-      tool!.execute('p2', toolArgs({ ...author, pr: 'XTRM-dev/specialists#0610' })),
-    ]);
-    const texts = results.map((result) => result.content[0]!.text);
-    expect(texts.filter((text) => text.includes('recorded'))).toHaveLength(1);
-    expect(h.journal.filter((entry) => entry.summary.startsWith('fix-round '))).toHaveLength(1);
+    await spendTwo(h, tool!);
+    const written = h.journal.length;
+    const text = (await tool!.execute('c3', toolArgs({ head_sha: heads[2], ...variation }))).content[0]!.text;
+    expect(text).toContain('fix_round_issue_mismatch');
+    expect(text).toContain('issue_ref: ISSUE-1');
+    expect(executors(h)).toBe(2);
+    expect(h.journal).toHaveLength(written);
+    expect(h.forensics.names).not.toContain('escalation_raised');
+  });
+
+  it('two hosts in two cwds share one count through the PR Issue\'s Journal', async () => {
+    const journal: HostJournalRow[] = [];
+    const hostA = newHost({ journal });
+    const hostB = newHost({ journal });
+    expect(hostA.host).not.toBe(hostB.host);
+    const a = await startReviewer(hostA);
+    await spendTwo(hostA, a.tool!);
+
+    // A replaced reviewer on ANOTHER host, dispatched on its own task Issue.
+    const replacement = await hostB.host.start({ specialist: 'pr-reviewer', issueRef: 'CORE-2980', requestedByParticipantId: 'coordinator' });
+    await replacement.result;
+    const toolB = hostB.created[0]!.customTools.find((candidate) => candidate.name === FIX_ROUND_TOOL)!;
+
+    // Its own task Issue is refused: it is not the PR's Issue.
+    const own = (await toolB.execute('b1', toolArgs({ head_sha: heads[2], issue_ref: 'CORE-2980' }))).content[0]!.text;
+    expect(own).toContain('fix_round_issue_mismatch');
+    // The PR's Issue: the Journal both hosts share already holds two rounds, so the cap is spent.
+    await thirdIsEscalated(hostB, toolB, {});
+    expect(executors(hostB)).toBe(0);
+    expect(executors(hostA)).toBe(2);
+    expect(journal.filter((entry) => entry.summary.startsWith('fix-round '))).toHaveLength(2);
+  });
+
+  it('falls back to the review family when the PR body carries no marker', async () => {
+    const h = newHost({ prBody: async () => 'a PR body with no marker' });
+    const handle = await h.host.start({
+      specialist: 'pr-reviewer', issueRef: 'ISSUE-1', requestedByParticipantId: 'coordinator',
+      review: { pr: PR, head: heads[0] },
+    });
+    await handle.result;
+    const tool = h.created[0]!.customTools.find((candidate) => candidate.name === FIX_ROUND_TOOL)!;
+    const ok = (await tool.execute('f1', toolArgs({ head_sha: heads[0] }))).content[0]!.text;
+    expect(ok).toContain('dispatched');
+    const other = (await tool.execute('f2', toolArgs({ head_sha: heads[1], issue_ref: 'CORE-2976' }))).content[0]!.text;
+    expect(other).toContain('fix_round_issue_mismatch');
+  });
+
+  it('refuses when neither the marker nor the family names the PR\'s Issue, or the PR cannot be read', async () => {
+    const none = newHost({ prBody: async () => 'no marker' });
+    const { tool } = await startReviewer(none);
+    expect((await tool!.execute('n1', toolArgs())).content[0]!.text).toContain('fix_round_issue_unresolved');
+    expect(executors(none)).toBe(0);
+
+    const down = newHost({ prBody: async () => { throw new Error('gh: could not resolve host'); } });
+    const unread = await startReviewer(down);
+    const text = (await unread.tool!.execute('n2', toolArgs())).content[0]!.text;
+    expect(text).toContain('fix_round_issue_unresolved');
+    expect(text).toContain('could not resolve host');
+    expect(executors(down)).toBe(0);
   });
 });
 
@@ -554,6 +600,29 @@ describe('fix-round wake paths (review item 4 and F-D)', () => {
     expect(reviewer.prompts).toHaveLength(2);
     expect(h.forensics.names).not.toContain('fix_round_wake_failed');
     expect(h.forensics.names).not.toContain('fix_round_reviewer_woken');
+  });
+
+  it('a refused resume writes the failed event, the undelivered event AND the PR Issue note (M26)', async () => {
+    const h = newHost({ wake: FAST });
+    const { tool } = await startReviewer(h);
+    const refusal = new DispatchRejectedError('lease_denied', { note: 'the reviewer workspace is held' });
+    vi.spyOn(h.host, 'resume').mockRejectedValue(refusal);
+    await tool!.execute('call-1', toolArgs());
+    await vi.waitFor(() => expect(noteText(h)).toContain('fix-round wake undelivered'), { timeout: 3000 });
+    expect(noteText(h)).toContain('the resume was refused (lease_denied)');
+    expect(noteText(h)).toContain(PR);
+    expect(h.forensics.names).toContain('fix_round_wake_failed');
+    expect(h.forensics.names).toContain('fix_round_wake_undelivered');
+    expect(h.forensics.names).not.toContain('fix_round_reviewer_woken');
+  });
+
+  it('a refusal that is not a DispatchRejectedError is still reported, as unexpected_error', async () => {
+    const h = newHost({ wake: FAST });
+    const { tool } = await startReviewer(h);
+    vi.spyOn(h.host, 'resume').mockRejectedValue(new Error('boom'));
+    await tool!.execute('call-1', toolArgs());
+    await vi.waitFor(() => expect(noteText(h)).toContain('fix-round wake undelivered'), { timeout: 3000 });
+    expect(noteText(h)).toContain('the resume was refused (unexpected_error)');
   });
 
   it('reads the finding entries without a limit, so the newest rounds are never hidden', async () => {

@@ -39,7 +39,9 @@
  * Specialist *waiting and resumable*, never disposed. Disposal is an explicit act.
  */
 
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { promisify } from 'node:util';
 import { contractToMarkdown } from './contract-markdown.js';
 import { existsSync } from 'node:fs';
 import {
@@ -145,7 +147,7 @@ import {
 } from './workspace-lease.js';
 import { createGuardedTools } from './guarded-tools.js';
 import { createAskFn, createAskTools, ASK_TOOL, ESCALATE_TOOL, type AskToolContext } from './ask-tool.js';
-import { createFileRoundStore, createFixRoundTools, FIX_ROUND_HARD_MAX, FIX_ROUND_TOOL } from './fix-round.js';
+import { canonicalPr, createFixRoundTools, FIX_ROUND_HARD_MAX, FIX_ROUND_TOOL, parsePrMarkerIssue } from './fix-round.js';
 import { startControlServer, type ControlServerHandle } from './control/server.js';
 import type { ControlHostMeta } from './control/protocol.js';
 import { loadPiSdk, type PiSdk, type PiAgentSessionLike, type PiAgentSessionEvent, type PiModelRuntimeLike, type PiResourceLoaderLike } from './pi-sdk.js';
@@ -896,6 +898,16 @@ export async function bindActivationSession(
   }
 }
 
+/** The body of a PR through `gh pr view`, read-only. Fails loudly: a PR that cannot be read has no known Issue. */
+async function defaultPrBody(pr: string): Promise<string> {
+  const [slug, number] = pr.split('#') as [string, string];
+  const { stdout } = await promisify(execFile)('gh', ['pr', 'view', number, '--repo', slug, '--json', 'body', '--jq', '.body'], {
+    timeout: 20_000,
+    maxBuffer: 4_000_000,
+  });
+  return stdout;
+}
+
 /**
  * Every tool name the host itself registers on a session. An extension may not register one, and
  * discovery never pins one. ONE list, so adding a host tool cannot reach one use site and miss the
@@ -1125,6 +1137,8 @@ export interface NativeActivationHostDeps {
   cwd?: string;
   /** The isolated worktree a writer runs in. Defaults to `provisionWriterWorkspace` (git). */
   provisionWriterWorkspace?: (cwd: string, issueRef: string, role: string) => ProvisionedWorkspace;
+  /** The body of a PR (`owner/repo#N`), to read its xtrm marker. Defaults to `gh pr view`; tests inject one. */
+  prBody?: (pr: string) => Promise<string>;
   /** Fix-round wake polling: how often, and how many times, to check that the reviewer is idle. Tests shorten it. */
   fixRoundWake?: { intervalMs: number; attempts: number };
   /** The worktree a fix-round executor runs in, detached at the PR head. Defaults to `provisionFixRoundWorkspace` (git). */
@@ -1298,6 +1312,7 @@ export class NativeActivationHost {
   private readonly identityEnvRun?: IdentityEnvRun;
   private readonly cwd: string;
   private readonly provisionWriterWorkspace: (cwd: string, issueRef: string, role: string) => ProvisionedWorkspace;
+  private readonly prBody: (pr: string) => Promise<string>;
   private readonly fixRoundWake: { intervalMs: number; attempts: number };
   private readonly provisionFixRoundWorkspace: (cwd: string, issueRef: string, role: string, placement: FixRoundPlacement) => ProvisionedWorkspace;
   private readonly backgroundTaskAlive: (pid: number) => boolean;
@@ -1426,6 +1441,7 @@ export class NativeActivationHost {
     // runtime diagnostics to a file before any activation can emit one.
     setRuntimeDiagnosticsSink(createFileDiagnosticsSink(runtimeDiagnosticsSinkPath(this.cwd)));
     this.provisionWriterWorkspace = deps.provisionWriterWorkspace ?? provisionWriterWorkspace;
+    this.prBody = deps.prBody ?? defaultPrBody;
     this.fixRoundWake = deps.fixRoundWake ?? { intervalMs: FIX_ROUND_WAKE_INTERVAL_MS, attempts: FIX_ROUND_WAKE_ATTEMPTS };
     this.provisionFixRoundWorkspace = deps.provisionFixRoundWorkspace ?? provisionFixRoundWorkspace;
     this.backgroundTaskAlive = deps.backgroundTaskAlive ?? processAlive;
@@ -2533,8 +2549,20 @@ export class NativeActivationHost {
           maxRounds: Math.min(fixRoundConfig.max_rounds ?? FIX_ROUND_HARD_MAX, FIX_ROUND_HARD_MAX),
           self: participantId,
           activationId,
-          // Keyed on the canonical PR, outside any Issue the caller names (review F-A).
-          rounds: createFileRoundStore(join(this.cwd, '.specialists', 'fix-rounds')),
+          // The PR's Issue is derived from the PR, never taken from the caller (review round 4): the
+          // marker's `issue=`, else the review family this reviewer belongs to.
+          resolvePrIssue: async (pr) => {
+            const fromMarker = parsePrMarkerIssue(await this.prBody(pr));
+            if (fromMarker) return fromMarker;
+            const snapshot = this.registry.get(activationId)?.snapshot;
+            const key = snapshot?.reviewFamilyKey;
+            if (key?.startsWith('issue:') && snapshot?.reviewPr && canonicalPr(snapshot.reviewPr) === pr) return key.slice('issue:'.length);
+            return undefined;
+          },
+          sameIssue: async (left, right) => {
+            const [a, b] = await Promise.all([workItems.view(left), workItems.view(right)]);
+            return a.issueId === b.issueId;
+          },
           listFindings: async (ref) => {
             if (!workItems.listEntrySummaries) throw new Error('this work boundary cannot list Journal entries');
             // No limit: a forward LIMIT would drop the NEWEST rounds on a long Journal and under-read the count.

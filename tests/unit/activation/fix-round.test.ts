@@ -1,14 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
-import { readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { tempDir } from '../../utils/temp-dir.js';
 import {
   FIX_ROUND_HARD_MAX,
   FIX_ROUND_TOOL,
   canonicalPr,
-  createFileRoundStore,
+  parsePrMarkerIssue,
   createFixRoundTools,
-  type RecordedRound,
   buildFixRoundContract,
   countFixRounds,
   isRepoRelativePath,
@@ -47,9 +43,15 @@ function args(overrides: Record<string, unknown> = {}): Record<string, unknown> 
   };
 }
 
-function harness(opts: { maxRounds?: number; failDispatch?: Error; store?: boolean; delay?: boolean } = {}) {
-  const journal: Array<{ sequence: number; summary: string; ref?: string }> = [];
-  const stored = new Map<string, RecordedRound[]>();
+type JournalRow = { sequence: number; summary: string; ref?: string };
+
+/**
+ * One host. Pass the same `journal` to two harnesses to model two hosts in two cwds: they share
+ * nothing but the Substrate Journal, which is exactly what the real hosts share.
+ */
+function harness(opts: { maxRounds?: number; failDispatch?: Error; delay?: boolean; journal?: JournalRow[]; prIssue?: string | null } = {}) {
+  const journal: JournalRow[] = opts.journal ?? [];
+  const prIssue = opts.prIssue === undefined ? 'SPECIALISTS-9' : opts.prIssue;
   const dispatched: Array<Parameters<FixRoundToolContext['dispatchExecutor']>[0]> = [];
   const escalations: string[] = [];
   const events: string[] = [];
@@ -58,12 +60,8 @@ function harness(opts: { maxRounds?: number; failDispatch?: Error; store?: boole
     maxRounds: opts.maxRounds ?? 2,
     self: 'specialist::pr-reviewer',
     activationId: 'act:review',
-    ...(opts.store === false ? {} : {
-      rounds: {
-        load: async (pr: string) => (stored.get(pr) ?? []).map((row) => ({ ...row })),
-        save: async (pr: string, rounds: readonly RecordedRound[]) => { stored.set(pr, rounds.map((row) => ({ ...row }))); },
-      },
-    }),
+    resolvePrIssue: async () => prIssue ?? undefined,
+    sameIssue: async (left, right) => left === right,
     // Per Issue, like the real Journal: a caller that names another Issue reads an empty list.
     listFindings: async (ref: string) => journal.filter((entry) => entry.ref === ref),
     appendFinding: async (ref, summary) => {
@@ -84,7 +82,7 @@ function harness(opts: { maxRounds?: number; failDispatch?: Error; store?: boole
     },
     emit: (name) => { events.push(name); },
   };
-  return { ctx, journal, dispatched, escalations, events, stored };
+  return { ctx, journal, dispatched, escalations, events };
 }
 
 describe('validateFixRoundArgs', () => {
@@ -345,26 +343,41 @@ describe('runFixRound — the Journal write (review F7)', () => {
 });
 
 describe('runFixRound — the round count cannot be varied by the caller (review F-A)', () => {
+  const NEW_HEAD = 'c'.repeat(40);
   const spend = async (h: ReturnType<typeof harness>) => {
     await runFixRound(h.ctx, args({ head_sha: HEAD }));
     await runFixRound(h.ctx, args({ head_sha: HEAD_2 }));
     expect(h.dispatched).toHaveLength(2);
   };
 
-  it('canonicalises the PR: case and leading zeros are one PR', () => {
+  it('canonicalises the PR: case, leading zeros, a .git suffix and a trailing dot', () => {
     expect(canonicalPr('XTRM-dev/Specialists#0610')).toBe('xtrm-dev/specialists#610');
+    expect(canonicalPr('xtrm-dev/specialists.git#607')).toBe('xtrm-dev/specialists#607');
+    expect(canonicalPr('XTRM-dev/Specialists.GIT#0607')).toBe('xtrm-dev/specialists#607');
+    expect(canonicalPr(' xtrm-dev/specialists#607 ')).toBe('xtrm-dev/specialists#607');
+    // Not repository names: refused, never normalised into one.
+    expect(canonicalPr('xtrm-dev/specialists.#607')).toBeUndefined();
+    expect(canonicalPr('xtrm-dev./specialists#607')).toBeUndefined();
+    expect(canonicalPr('xtrm-dev/..#607')).toBeUndefined();
+    expect(canonicalPr('xtrm-dev/.git#607')).toBeUndefined();
     expect(canonicalPr('a/b#0')).toBeUndefined();
     expect(canonicalPr('a/b#x')).toBeUndefined();
     const result = validateFixRoundArgs(args({ pr: 'XTRM-dev/Specialists#0610' }));
     expect(result.ok && result.value.pr).toBe('xtrm-dev/specialists#610');
   });
 
-  it.each(['XTRM-dev/specialists#610', 'xtrm-dev/specialists#0610', 'xtrm-DEV/Specialists#00610'])(
-    'spells of the same PR (%s) do not start the count again',
+  it('refuses a PR whose repository name ends in a dot', () => {
+    const result = validateFixRoundArgs(args({ pr: 'xtrm-dev/specialists.#610' }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.refusal.reason).toBe('fix_round_pr_invalid');
+  });
+
+  it.each(['XTRM-dev/specialists#610', 'xtrm-dev/specialists#0610', 'xtrm-DEV/Specialists#00610', 'xtrm-dev/specialists.git#610'])(
+    'spellings of the same PR (%s) do not start the count again',
     async (spelling) => {
       const h = harness();
       await spend(h);
-      const third = await runFixRound(h.ctx, args({ pr: spelling, head_sha: 'c'.repeat(40) }));
+      const third = await runFixRound(h.ctx, args({ pr: spelling, head_sha: NEW_HEAD }));
       expect(third.ok).toBe(false);
       expect(third.text).toContain('fix_round_limit');
       expect(h.dispatched).toHaveLength(2);
@@ -372,47 +385,96 @@ describe('runFixRound — the round count cannot be varied by the caller (review
     },
   );
 
-  it('a replaced reviewer that names its own task Issue reads the same per-PR count', async () => {
+  it('refuses an issue_ref that is not the PR\'s Issue, writes nothing and names the right one', async () => {
+    const h = harness();
+    const outcome = await runFixRound(h.ctx, args({ issue_ref: 'CORE-2976' }));
+    expect(outcome.ok).toBe(false);
+    expect(outcome.text).toContain('fix_round_issue_mismatch');
+    expect(outcome.text).toContain('issue_ref: SPECIALISTS-9');
+    expect(outcome.details).toMatchObject({ refused: 'fix_round_issue_mismatch', prIssue: 'SPECIALISTS-9' });
+    expect(h.journal).toHaveLength(0);
+    expect(h.dispatched).toHaveLength(0);
+  });
+
+  it('a replaced reviewer that names its own task Issue cannot restart the count', async () => {
     const h = harness();
     await spend(h);
-    // The Journal of the OTHER Issue is empty; only the per-PR record can know about the two rounds.
-    const third = await runFixRound(h.ctx, args({ issue_ref: 'CORE-2976', head_sha: 'c'.repeat(40) }));
+    for (const issue_ref of ['CORE-2976', 'CORE-2977', 'CORE-2980']) {
+      const again = await runFixRound(h.ctx, args({ issue_ref, head_sha: NEW_HEAD }));
+      expect(again.text).toContain('fix_round_issue_mismatch');
+    }
+    expect(h.dispatched).toHaveLength(2);
+    expect(h.journal.filter((entry) => entry.ref !== 'SPECIALISTS-9')).toHaveLength(0);
+  });
+
+  it('two hosts in two cwds share ONE count, because the count is the PR Issue\'s Journal', async () => {
+    const journal: JournalRow[] = [];
+    const hostA = harness({ journal });
+    const hostB = harness({ journal }); // another cwd, another process: nothing shared but the Journal
+    await spend(hostA);
+
+    // Host B, the right Issue: the cap is already spent.
+    const third = await runFixRound(hostB.ctx, args({ head_sha: NEW_HEAD }));
     expect(third.ok).toBe(false);
     expect(third.text).toContain('fix_round_limit');
-    expect(h.dispatched).toHaveLength(2);
-    expect(h.journal.filter((entry) => entry.ref === 'CORE-2976')).toHaveLength(0);
+    // Host B, another Issue, with another spelling of the PR: refused before any count is read.
+    const other = await runFixRound(hostB.ctx, args({ issue_ref: 'CORE-2976', pr: 'XTRM-dev/specialists#0610', head_sha: NEW_HEAD }));
+    expect(other.text).toContain('fix_round_issue_mismatch');
+    // Host B, a head host A already routed: refused as routed.
+    const same = await runFixRound(hostB.ctx, args({ head_sha: HEAD_2 }));
+    expect(same.ok).toBe(false);
+    expect(hostB.dispatched).toHaveLength(0);
+    expect(hostA.dispatched).toHaveLength(2);
+    expect(journal.filter((entry) => entry.summary.startsWith('fix-round '))).toHaveLength(2);
   });
 
-  it('a head routed under one Issue is not routed again under another', async () => {
-    const h = harness();
-    await runFixRound(h.ctx, args());
-    const again = await runFixRound(h.ctx, args({ issue_ref: 'CORE-2976' }));
-    expect(again.ok).toBe(false);
-    expect(again.text).toContain('fix_round_head_already_routed');
-    expect(h.dispatched).toHaveLength(1);
-  });
+  it('refuses when the PR names no Issue, or its Issue cannot be determined', async () => {
+    const none = harness({ prIssue: null });
+    const unnamed = await runFixRound(none.ctx, args());
+    expect(unnamed.text).toContain('fix_round_issue_unresolved');
+    expect(unnamed.text).toContain('no `issue=`');
+    expect(none.journal).toHaveLength(0);
 
-  it('keeps the per-PR record in step with a withdrawn round', async () => {
-    const failure = Object.assign(new Error('refused'), { reason: 'fix_round_head_moved' });
-    const h = harness({ failDispatch: failure });
-    await runFixRound(h.ctx, args());
-    expect(h.stored.get('xtrm-dev/specialists#610') ?? []).toHaveLength(0);
-  });
-
-  it('fails closed when the per-PR record cannot be read or written', async () => {
     const broken = harness();
-    broken.ctx.rounds = { load: async () => { throw new Error('disk full'); }, save: async () => {} };
-    const unread = await runFixRound(broken.ctx, args());
-    expect(unread.text).toContain('fix_round_count_unavailable');
+    broken.ctx.resolvePrIssue = async () => { throw new Error('gh: HTTP 502'); };
+    const failed = await runFixRound(broken.ctx, args());
+    expect(failed.text).toContain('fix_round_issue_unresolved');
+    expect(failed.text).toContain('gh: HTTP 502');
     expect(broken.dispatched).toHaveLength(0);
 
-    const unwritable = harness();
-    unwritable.ctx.rounds = { load: async () => [], save: async () => { throw new Error('read-only'); } };
-    const unsaved = await runFixRound(unwritable.ctx, args());
-    expect(unsaved.ok).toBe(false);
-    expect(unsaved.text).toContain('fix_round_count_unavailable');
-    expect(unwritable.dispatched).toHaveLength(0);
-    expect(unwritable.journal.at(-1)!.summary).toMatch(/^fix-round-withdrawn 1 pr=/);
+    const unresolvable = harness();
+    unresolvable.ctx.sameIssue = async () => { throw new Error('no such Issue'); };
+    expect((await runFixRound(unresolvable.ctx, args())).text).toContain('fix_round_issue_unresolved');
+  });
+
+  it('reads the Issue from the PR marker', () => {
+    expect(parsePrMarkerIssue('body\n\n<!-- xtrm issue=SPECIALISTS-4544 holder=s4544 run=abc -->')).toBe('SPECIALISTS-4544');
+    expect(parsePrMarkerIssue('<!--xtrm holder=x issue=CORE-2905 run=y-->')).toBe('CORE-2905');
+    expect(parsePrMarkerIssue('<!-- agent=x issue=CORE-1 -->')).toBeUndefined();
+    expect(parsePrMarkerIssue('no marker here')).toBeUndefined();
+    expect(parsePrMarkerIssue('<!-- xtrm holder=x -->')).toBeUndefined();
+  });
+
+  it('names the record that failed when the count cannot be read', async () => {
+    const h = harness();
+    h.ctx.listFindings = async () => { throw new Error('EACCES: state.db'); };
+    const outcome = await runFixRound(h.ctx, args());
+    expect(outcome.text).toContain('fix_round_count_unavailable');
+    expect(outcome.text).toContain('Journal of SPECIALISTS-9');
+    expect(outcome.text).toContain('the Issue of xtrm-dev/specialists#610');
+    expect(outcome.text).toContain('EACCES: state.db');
+    expect(h.dispatched).toHaveLength(0);
+  });
+
+  it('a head routed by one host is not routed again by another', async () => {
+    const journal: JournalRow[] = [];
+    const hostA = harness({ journal });
+    const hostB = harness({ journal });
+    await runFixRound(hostA.ctx, args());
+    const again = await runFixRound(hostB.ctx, args());
+    expect(again.ok).toBe(false);
+    expect(again.text).toContain('fix_round_head_already_routed');
+    expect(hostB.dispatched).toHaveLength(0);
   });
 
   it('counts entries written under another spelling of the PR, and withdraws them the same way', () => {
@@ -436,6 +498,73 @@ describe('runFixRound — the round count cannot be varied by the caller (review
       if (!result.ok) expect(result.refusal.reason).toBe('fix_round_review_url_mismatch');
     }
     expect(validateFixRoundArgs(args({ review_url: 'https://github.com/XTRM-dev/Specialists/pull/610#pullrequestreview-77' })).ok).toBe(true);
+  });
+});
+
+describe('runFixRound — another host appends first (cross-process, review round 4)', () => {
+  /** A competing host writes its round between this host's read and its append. */
+  const competing = (h: ReturnType<typeof harness>, summaries: string[]) => {
+    const append = h.ctx.appendFinding;
+    let fired = false;
+    h.ctx.appendFinding = async (ref, summary) => {
+      if (!fired && summary.startsWith('fix-round ')) {
+        fired = true;
+        for (const text of summaries) await append(ref, text);
+      }
+      return append(ref, summary);
+    };
+  };
+  const round = (n: number, route: string, head: string) =>
+    `fix-round ${n}/2 pr=${PR} route=${route}\nhead: ${head}`;
+
+  it('the later append loses a race for the same head: withdrawn, nothing dispatched', async () => {
+    const h = harness();
+    competing(h, [round(1, 'executor', HEAD)]);
+    const outcome = await runFixRound(h.ctx, args());
+    expect(outcome.ok).toBe(false);
+    expect(outcome.text).toContain('fix_round_raced');
+    expect(h.dispatched).toHaveLength(0);
+    expect(h.journal.at(-1)!.summary).toMatch(/^fix-round-withdrawn 1 pr=/);
+    // The competing host's round is the one that stands.
+    expect(countFixRounds(h.journal.filter((entry) => entry.ref === 'SPECIALISTS-9'), PR)).toBe(1);
+  });
+
+  it('the later append loses a race for the last round of the cap', async () => {
+    const h = harness();
+    competing(h, [round(1, 'executor', HEAD), round(2, 'executor', HEAD_2)]);
+    const outcome = await runFixRound(h.ctx, args({ head_sha: 'c'.repeat(40) }));
+    expect(outcome.text).toContain('fix_round_raced');
+    expect(h.dispatched).toHaveLength(0);
+  });
+
+  it('wins when the competing entry came AFTER its own (lower sequence decides)', async () => {
+    const h = harness();
+    const append = h.ctx.appendFinding;
+    h.ctx.appendFinding = async (ref, summary) => {
+      const result = await append(ref, summary);
+      if (summary.startsWith('fix-round ')) await append(ref, round(1, 'executor', HEAD));
+      return result;
+    };
+    const outcome = await runFixRound(h.ctx, args());
+    expect(outcome.ok).toBe(true);
+    expect(h.dispatched).toHaveLength(1);
+  });
+
+  it('withdraws and refuses when the Journal cannot be re-read after the append', async () => {
+    const h = harness();
+    let reads = 0;
+    const list = h.ctx.listFindings;
+    h.ctx.listFindings = async (ref) => {
+      reads += 1;
+      if (reads > 1) throw new Error('database is locked');
+      return list(ref);
+    };
+    const outcome = await runFixRound(h.ctx, args());
+    expect(outcome.ok).toBe(false);
+    expect(outcome.text).toContain('fix_round_count_unavailable');
+    expect(outcome.text).toContain('re-read after the append');
+    expect(h.dispatched).toHaveLength(0);
+    expect(h.journal.at(-1)!.summary).toMatch(/^fix-round-withdrawn 1 pr=/);
   });
 });
 
@@ -489,29 +618,6 @@ describe('runFixRound — one decision at a time per PR (review F-B)', () => {
     const h = harness();
     const tools = createFixRoundTools({ defineTool: (definition: unknown) => definition } as never, h.ctx) as Array<{ name: string; executionMode?: string }>;
     expect(tools[0]).toMatchObject({ name: FIX_ROUND_TOOL, executionMode: 'sequential' });
-  });
-});
-
-describe('createFileRoundStore', () => {
-  const dir = () => tempDir('fix-rounds-');
-
-  it('round-trips rounds keyed on the canonical PR and reads an absent PR as none', async () => {
-    const root = dir();
-    const store = createFileRoundStore(join(root, 'nested'));
-    expect(await store.load(PR)).toEqual([]);
-    await store.save(PR, [{ round: 1, route: 'author', head: HEAD }]);
-    expect(await store.load(PR)).toEqual([{ round: 1, route: 'author', head: HEAD }]);
-    expect(await store.load('xtrm-dev/specialists#611')).toEqual([]);
-    expect(readdirSync(join(root, 'nested'))).toEqual(['xtrm-dev__specialists__610.json']);
-  });
-
-  it('refuses a malformed record instead of reading it as zero rounds', async () => {
-    const root = dir();
-    const store = createFileRoundStore(root);
-    writeFileSync(join(root, 'xtrm-dev__specialists__610.json'), '{"rounds":"nope"}');
-    await expect(store.load(PR)).rejects.toThrow(/malformed/);
-    writeFileSync(join(root, 'xtrm-dev__specialists__610.json'), 'not json');
-    await expect(store.load(PR)).rejects.toThrow();
   });
 });
 

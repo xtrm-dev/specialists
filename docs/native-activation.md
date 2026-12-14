@@ -180,21 +180,27 @@ One call does the whole round:
 1. It validates the request and refuses before any write: a file outside the
    findings (`fix_round_file_outside_findings`), a path outside the repository,
    a protected or malformed branch, a malformed head.
-2. It counts the PR's rounds from two records the caller cannot vary: the Issue's own
-   `finding` entries, and a per-PR record under `.specialists/fix-rounds/` keyed on
-   the canonical PR (owner/repo lower-cased, number without leading zeros), so a
-   replaced reviewer that names its own task Issue, or spells the PR another way,
-   reads the same count (the longer record wins). The `review_url` must name the
-   same PR. Calls for one PR run one at a time (the tool is declared
-   `executionMode: sequential`, and a per-PR lock covers the check, the append, the
-   record and the dispatch); the wait for the coordinator on a limit happens
-   outside the lock. The third
-   automatic round does not run: the tool raises the escalate path to the
-   coordinator and returns its answer. A Journal that cannot be read refuses
-   (`fix_round_count_unavailable`) instead of reading as zero rounds. The finding entries are read newest
-   first in pages back to the start (a forward LIMIT drops the newest rounds on a long
-   Journal); a Journal past 10 000 finding entries also refuses, because the count
-   cannot be proven.
+2. It counts the PR's rounds on ONE record every host shares: the Journal of the
+   PR's own Issue. That Issue is derived by the host, never taken from the caller:
+   the `issue=` of the PR's xtrm marker (read with `gh pr view`), else the review
+   family the reviewer belongs to. An `issue_ref` that is not that Issue is refused
+   (`fix_round_issue_mismatch`, naming the right one), and a PR that names none, or
+   whose Issue cannot be determined, is refused (`fix_round_issue_unresolved`). A
+   replaced reviewer on its own task Issue, another coordinator's host in another
+   worktree, or a PR spelled with another case, leading zeros or a `.git` suffix
+   therefore reads the same count. The `review_url` must name the same PR. Calls for
+   one PR run one at a time in the host (the tool is declared
+   `executionMode: sequential`, and a per-PR lock covers the check, the append and
+   the dispatch); the wait for the coordinator on a limit happens outside the lock.
+   Across host processes the shared Journal arbitrates: after its append a call
+   re-reads the Journal and, when an entry with a lower sequence changes the
+   decision, withdraws its own round (`fix_round_raced`) and dispatches nothing.
+   The third automatic round does not run: the tool raises the escalate path to the
+   coordinator and returns its answer. A read that fails refuses and names the
+   Journal it tried (`fix_round_count_unavailable`) instead of reading as zero
+   rounds. The finding entries are read newest first in pages back to the start (a
+   forward LIMIT drops the newest rounds on a long Journal); a Journal past 10 000
+   finding entries also refuses, because the count cannot be proven.
 3. It writes the findings verbatim as ONE `finding` entry on the PR's Issue
    (review URL, head SHA, numbered `file:line` findings) and gets its sequence.
    The entry stays under Substrate's 20 000-character summary limit (the tool refuses a

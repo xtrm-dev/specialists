@@ -14,16 +14,19 @@
  * request outside those limits is refused with a reason before anything is written, so a
  * prompt that drifts cannot widen what the reviewer can reach.
  *
- * Rounds are counted from durable state, never from process memory, and from state the CALLER
- * cannot vary: the Journal's finding entries on the named Issue, and a host-side record keyed on
- * the canonical PR itself (owner/repo lower-cased, number as an integer). A replaced reviewer, a
- * reviewer that names its own task Issue, or a PR spelled with another case or leading zeros all
- * read the same count (review F-A). Calls for one PR are serialised, because the check, the
- * append and the dispatch are one decision (review F-B).
+ * Rounds are counted on ONE record that every host shares and the caller cannot vary: the Journal
+ * of the PR's own Issue. That Issue is not taken from the caller. The host derives it from the PR
+ * (the `issue=` of the PR's xtrm marker, else the review family key) and this module refuses any
+ * `issue_ref` that is not that Issue, so a replaced reviewer, a reviewer dispatched by another
+ * coordinator in another worktree, or a PR spelled another way (case, leading zeros, `.git`) all
+ * read the same count (review rounds 2 and 4). A per-host file was tried and removed: it lived under
+ * one host's cwd, so another host saw an empty record.
+ *
+ * Calls for one PR run one at a time in this process, because the check, the append and the
+ * dispatch are one decision. Across processes the shared Journal arbitrates: after its append a
+ * call re-reads the Journal and withdraws itself when an earlier entry changes the decision.
  */
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { PiSdk } from './pi-sdk.js';
 import type { ParticipantId } from './types.js';
 import { validateContractText } from './contract-sections.js';
@@ -93,7 +96,23 @@ export function canonicalPr(pr: string): string | undefined {
   if (!match) return undefined;
   const number = Number(match[3]);
   if (!Number.isSafeInteger(number) || number < 1) return undefined;
-  return `${match[1]!.toLowerCase()}/${match[2]!.toLowerCase()}#${number}`;
+  const owner = match[1]!.toLowerCase();
+  // `owner/repo.git` and `owner/repo` are one repository. A name that ends in `.` (which includes `.`
+  // and `..`) is no repository name: refused rather than normalised into one.
+  const repo = match[2]!.toLowerCase().replace(/\.git$/, '');
+  for (const name of [owner, repo]) {
+    if (name === '' || name.endsWith('.')) return undefined;
+  }
+  return `${owner}/${repo}#${number}`;
+}
+
+/**
+ * The Issue a PR body names in its xtrm marker, `<!-- xtrm issue=<ref> holder=... run=... -->`.
+ * Undefined when the body carries no marker or the marker names no Issue.
+ */
+export function parsePrMarkerIssue(body: string): string | undefined {
+  const match = body.match(/<!--\s*xtrm\b[^>]*?\bissue=([A-Za-z0-9][A-Za-z0-9._:-]*)/);
+  return match?.[1];
 }
 
 export function isRepoRelativePath(path: string): boolean {
@@ -211,6 +230,8 @@ export function validateFixRoundArgs(raw: unknown): FixRoundValidation {
 }
 
 export interface RecordedRound {
+  /** Journal sequence of the entry that opened the round, when the entry list carried one. */
+  sequence?: number;
   round: number;
   route: string;
   head: string;
@@ -225,16 +246,16 @@ export interface RecordedRound {
  * the parser ignored is how one author round could fan out into any number of executors
  * (review F1); one that it merely tracked would still leave the executor outside the cap.
  */
-export function parseFixRounds(entries: ReadonlyArray<{ summary: string }>, pr: string): RecordedRound[] {
+export function parseFixRounds(entries: ReadonlyArray<{ summary: string; sequence?: number }>, pr: string): RecordedRound[] {
   const rounds: RecordedRound[] = [];
-  for (const { summary } of entries) {
+  for (const { summary, sequence } of entries) {
     const lines = summary.split('\n');
     const first = lines[0] ?? '';
     const started = first.match(/^fix-round (\d+)\/\d+ pr=(\S+) route=(\S+)/);
     if (started) {
       if (canonicalPr(started[2] ?? '') === pr) {
         const head = lines.find((line) => line.startsWith('head: '))?.slice(6).trim() ?? '';
-        rounds.push({ round: Number(started[1]), route: started[3] ?? '', head });
+        rounds.push({ round: Number(started[1]), route: started[3] ?? '', head, ...(sequence !== undefined ? { sequence } : {}) });
       }
       continue;
     }
@@ -252,7 +273,7 @@ export function parseFixRounds(entries: ReadonlyArray<{ summary: string }>, pr: 
 }
 
 /** Rounds recorded for a PR. A withdrawn round does not count; a reroute does. */
-export function countFixRounds(entries: ReadonlyArray<{ summary: string }>, pr: string): number {
+export function countFixRounds(entries: ReadonlyArray<{ summary: string; sequence?: number }>, pr: string): number {
   return parseFixRounds(entries, pr).length;
 }
 
@@ -350,10 +371,13 @@ export interface FixRoundToolContext {
   self: ParticipantId;
   activationId: string;
   /**
-   * Host-side record of the PR's rounds, keyed on the canonical PR and independent of the Issue the
-   * caller names. Optional so a context without one counts from the Journal alone.
+   * The Issue the PR belongs to, derived by the host from the PR itself (the `issue=` of its xtrm
+   * marker, else the review family key). Never taken from the caller. Resolves to undefined when
+   * the PR names none, which refuses the round.
    */
-  rounds?: FixRoundStore;
+  resolvePrIssue(pr: string): Promise<string | undefined>;
+  /** Whether two Issue refs name one Issue (a ref, an id and an alias all count). */
+  sameIssue(left: string, right: string): Promise<boolean>;
   /** Existing finding entries of the Issue, oldest first. */
   listFindings(issueRef: string): Promise<Array<{ sequence: number; summary: string }>>;
   /** Append the round's finding entry; returns its sequence. */
@@ -385,49 +409,11 @@ export interface FixRoundOutcome {
   details: Record<string, unknown>;
 }
 
-/** Durable per-PR round record. The key is the canonical PR, never anything the caller chooses. */
-export interface FixRoundStore {
-  load(pr: string): Promise<RecordedRound[]>;
-  save(pr: string, rounds: readonly RecordedRound[]): Promise<void>;
-}
-
-/** File-backed store under `<dir>/<owner>__<repo>__<number>.json`; writes are atomic (temp + rename). */
-export function createFileRoundStore(dir: string): FixRoundStore {
-  const fileFor = (pr: string): string => join(dir, `${pr.replace('#', '__').replace('/', '__')}.json`);
-  return {
-    async load(pr) {
-      let raw: string;
-      try {
-        raw = readFileSync(fileFor(pr), 'utf-8');
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-        throw error;
-      }
-      const parsed = JSON.parse(raw) as { rounds?: unknown };
-      if (!Array.isArray(parsed.rounds)) throw new Error(`round record for ${pr} is malformed`);
-      return parsed.rounds.map((entry) => {
-        const row = entry as Partial<RecordedRound>;
-        if (typeof row.round !== 'number' || typeof row.route !== 'string' || typeof row.head !== 'string') {
-          throw new Error(`round record for ${pr} is malformed`);
-        }
-        return { round: row.round, route: row.route, head: row.head };
-      });
-    },
-    async save(pr, rounds) {
-      mkdirSync(dir, { recursive: true });
-      const file = fileFor(pr);
-      const temp = `${file}.${process.pid}.tmp`;
-      writeFileSync(temp, JSON.stringify({ pr, rounds }, null, 2) + '\n');
-      renameSync(temp, file);
-    },
-  };
-}
-
 /**
- * One call at a time per PR. The round check, the finding append, the round record and the
- * dispatch are a single decision: two parallel calls that both read "no round yet" would both
- * write round 1 and both dispatch (review F-B). The lock is in-process, which is where a
- * reviewer's tool calls run; the per-PR record above is what a second process would see.
+ * One call at a time per PR. The round check, the finding append and the dispatch are a single
+ * decision: two parallel calls that both read "no round yet" would both write round 1 and both
+ * dispatch (review F-B). The lock is in-process, which is where one host's tool calls run. A second
+ * host process is arbitrated by the shared Journal instead: see the re-read after the append.
  */
 const prLocks = new Map<string, Promise<unknown>>();
 async function withPrLock<T>(pr: string, work: () => Promise<T>): Promise<T> {
@@ -467,54 +453,93 @@ export async function runFixRound(ctx: FixRoundToolContext, raw: unknown): Promi
   };
 }
 
+/** The decision itself, a pure function of the rounds already recorded. Null means: go ahead. */
+type RoundVerdict =
+  | { kind: 'head_already_routed'; round: number; route: string }
+  | { kind: 'limit'; rounds: number };
+
+function judgeRound(recorded: readonly RecordedRound[], args: FixRoundArgs, maxRounds: number): RoundVerdict | null {
+  // A head is routed once. The only second call allowed for a head is the move from a dead author
+  // session to the executor, and it is a round of its own: it counts toward the cap.
+  const latest = recorded.at(-1);
+  const sameHead = latest !== undefined && sameCommit(latest.head, args.head_sha);
+  if (latest && sameHead && !(latest.route === 'author' && args.route === 'executor')) {
+    return { kind: 'head_already_routed', round: latest.round, route: latest.route };
+  }
+  if (recorded.length >= maxRounds) return { kind: 'limit', rounds: recorded.length };
+  return null;
+}
+
 async function runFixRoundLocked(
   ctx: FixRoundToolContext,
   args: FixRoundArgs & { files: string[] },
 ): Promise<FixRoundOutcome | { escalation: { body: string; rounds: number; maxRounds: number } }> {
   const maxRounds = Math.min(ctx.maxRounds, FIX_ROUND_HARD_MAX);
+  const refuseRound = (reason: string, text: string, extra: Record<string, unknown> = {}): FixRoundOutcome => {
+    ctx.emit?.('fix_round_refused', { reason });
+    return { ok: false, text: `Refused (${reason}): ${text}`, details: { refused: reason, ...extra } };
+  };
 
+  // 1. The count lives on the PR's own Issue, and that Issue is derived, not supplied. A caller that
+  //    names any other Issue would read a different Journal, which is the bypass this closes.
+  let prIssue: string | undefined;
+  let named = false;
+  try {
+    prIssue = await ctx.resolvePrIssue(args.pr);
+    named = prIssue !== undefined && await ctx.sameIssue(prIssue, args.issue_ref);
+  } catch (error) {
+    const note = error instanceof Error ? error.message : String(error);
+    return refuseRound(
+      'fix_round_issue_unresolved',
+      `the Issue of ${args.pr} could not be determined (its xtrm marker or the Issue ${args.issue_ref}): ${note}. `
+        + 'Without it the round count cannot be bound to one Journal. Escalate this blocker to the coordinator.',
+    );
+  }
+  if (prIssue === undefined) {
+    return refuseRound(
+      'fix_round_issue_unresolved',
+      `${args.pr} names no Issue (no \`issue=\` in its xtrm marker, and no review family), so its rounds cannot be counted on one Journal. `
+        + 'Escalate this blocker to the coordinator.',
+    );
+  }
+  if (!named) {
+    return refuseRound(
+      'fix_round_issue_mismatch',
+      `issue_ref ${args.issue_ref} is not the Issue of ${args.pr}, which is ${prIssue}. The round count and the finding entries live on that `
+        + `Issue's Journal, which every host shares. Call again with issue_ref: ${prIssue}.`,
+      { prIssue },
+    );
+  }
+
+  // 2. Read the shared Journal. A count that cannot be read must not be read as zero rounds.
   let recorded: RecordedRound[];
   try {
-    const fromJournal = parseFixRounds(await ctx.listFindings(args.issue_ref), args.pr);
-    const fromStore = ctx.rounds ? await ctx.rounds.load(args.pr) : [];
-    // Two records of one fact. The longer one wins: a caller that named another Issue sees an
-    // empty Journal list but the same per-PR record, and the other way round.
-    recorded = fromStore.length > fromJournal.length ? fromStore : fromJournal;
+    recorded = parseFixRounds(await ctx.listFindings(prIssue), args.pr);
   } catch (error) {
-    // Fail closed: a count that cannot be read must not be read as zero rounds, because that
-    // would let a third and fourth round through exactly when the Journal is unreachable.
     const note = error instanceof Error ? error.message : String(error);
-    ctx.emit?.('fix_round_refused', { reason: 'fix_round_count_unavailable' });
-    return {
-      ok: false,
-      text: `Refused (fix_round_count_unavailable): the Issue's finding entries could not be read, so the round count is unknown: ${note}. `
+    return refuseRound(
+      'fix_round_count_unavailable',
+      `the finding entries on the Journal of ${prIssue} (the Issue of ${args.pr}) could not be read, so the round count is unknown: ${note}. `
         + 'Escalate this blocker to the coordinator.',
-      details: { refused: 'fix_round_count_unavailable' },
-    };
+    );
   }
 
-  // A head is routed once. The only second call allowed for a head is the move from a dead author
-  // session to the executor, and it is a round of its own: it counts toward the cap.
-  const latest = recorded.at(-1);
-  const sameHead = latest !== undefined && sameCommit(latest.head, args.head_sha);
-  if (sameHead && !(latest.route === 'author' && args.route === 'executor')) {
-    ctx.emit?.('fix_round_refused', { reason: 'fix_round_head_already_routed' });
-    return {
-      ok: false,
-      text: `Refused (fix_round_head_already_routed): round ${latest.round} already routed head ${args.head_sha} to ${latest.route}. `
-        + 'Wait for a new head and delta-review it; a head is routed once.',
-      details: { refused: 'fix_round_head_already_routed', round: latest.round },
-    };
+  const verdict = judgeRound(recorded, args, maxRounds);
+  if (verdict?.kind === 'head_already_routed') {
+    return refuseRound(
+      'fix_round_head_already_routed',
+      `round ${verdict.round} already routed head ${args.head_sha} to ${verdict.route}. Wait for a new head and delta-review it; a head is routed once.`,
+      { round: verdict.round },
+    );
   }
   const prior = recorded.length;
-
-  if (prior >= maxRounds) {
+  if (verdict?.kind === 'limit') {
     ctx.emit?.('fix_round_limit', { pr: args.pr, rounds: prior });
     return {
       escalation: {
         rounds: prior,
         maxRounds,
-        body: `Fix round limit reached for ${args.pr} (Issue ${args.issue_ref}): ${prior} automatic round(s) already ran and the head `
+        body: `Fix round limit reached for ${args.pr} (Issue ${prIssue}): ${prior} automatic round(s) already ran and the head `
           + `${args.head_sha} is still PARTIAL (review ${args.review_url}). A third automatic round is not allowed. `
           + 'Decide who fixes the remaining findings, or whether the PR is re-scoped.',
       },
@@ -537,7 +562,7 @@ async function runFixRoundLocked(
   }
   let sequence: number;
   try {
-    ({ sequence } = await ctx.appendFinding(args.issue_ref, entry));
+    ({ sequence } = await ctx.appendFinding(prIssue, entry));
   } catch (error) {
     const note = error instanceof Error ? error.message : String(error);
     ctx.emit?.('fix_round_refused', { reason: 'fix_round_entry_unavailable' });
@@ -548,34 +573,40 @@ async function runFixRoundLocked(
     };
   }
   ctx.emit?.('fix_round_recorded', { pr: args.pr, round, route: args.route, finding_seq: sequence });
-  // The per-PR record is written BEFORE the dispatch, so a second process or a replaced reviewer
-  // that names another Issue already sees this round. A record that cannot be written withdraws
-  // the round and dispatches nothing: an uncounted executor is exactly the bypass this closes.
-  const counted: RecordedRound[] = [...recorded, { round, route: args.route, head: args.head_sha }];
-  if (ctx.rounds) {
-    try {
-      await ctx.rounds.save(args.pr, counted);
-    } catch (error) {
-      const note = error instanceof Error ? error.message : String(error);
-      await withdraw(ctx, args, round, counted, `round record unavailable: ${note}`);
-      ctx.emit?.('fix_round_refused', { reason: 'fix_round_count_unavailable' });
-      return {
-        ok: false,
-        text: `Refused (fix_round_count_unavailable): the round could not be recorded for ${args.pr}, so nothing was dispatched: ${note}. Escalate this blocker to the coordinator.`,
-        details: { refused: 'fix_round_count_unavailable' },
-      };
+  // 3. Another host process may have appended between our read and our append: the in-process lock
+  //    cannot see it, the shared Journal can. Re-read, and judge the round again against the
+  //    entries that were there BEFORE ours (lower sequence). If they change the answer, ours loses:
+  //    it is withdrawn and nothing is dispatched. The later append always loses, so exactly one wins.
+  try {
+    const predecessors = parseFixRounds(await ctx.listFindings(prIssue), args.pr)
+      .filter((entry) => entry.sequence !== undefined && entry.sequence < sequence);
+    const lost = judgeRound(predecessors, args, maxRounds);
+    if (lost) {
+      await withdraw(ctx, args, prIssue, round, `raced: ${lost.kind === 'limit' ? `${lost.rounds} earlier rounds already spent the cap` : `round ${lost.round} already routed this head`}`);
+      return refuseRound(
+        'fix_round_raced',
+        `another call for ${args.pr} recorded a round first (${lost.kind === 'limit' ? 'the cap is spent' : 'this head is routed'}), so this round is withdrawn and nothing was dispatched.`,
+        { withdrawnRound: round },
+      );
     }
+  } catch (error) {
+    const note = error instanceof Error ? error.message : String(error);
+    await withdraw(ctx, args, prIssue, round, `re-read failed: ${note}`);
+    return refuseRound(
+      'fix_round_count_unavailable',
+      `the finding entries on the Journal of ${prIssue} could not be re-read after the append, so the round cannot be confirmed: ${note}. Nothing was dispatched. Escalate this blocker to the coordinator.`,
+    );
   }
 
   if (args.route === 'author') {
     return {
       ok: true,
       text: [
-        `Round ${round}/${maxRounds} recorded: finding entry seq ${sequence} on ${args.issue_ref}.`,
+        `Round ${round}/${maxRounds} recorded: finding entry seq ${sequence} on ${prIssue}.`,
         `Resume the PR author (holder ${args.author_holder}) with a pointer, not a retelling: `
-          + `"${args.pr} head ${args.head_sha} is PARTIAL. Findings: Issue ${args.issue_ref} journal entry seq ${sequence} `
-          + `(sb journal show ${args.issue_ref} --kind finding). Review: ${args.review_url}. Fix on ${args.branch} and push. Then hand me the new head yourself: `
-          + `specialist_dispatch(specialist: pr-reviewer, issue_ref: ${args.issue_ref}, pr: ${args.pr}, head_sha: <new head>), which resumes me for the delta review."`,
+          + `"${args.pr} head ${args.head_sha} is PARTIAL. Findings: Issue ${prIssue} journal entry seq ${sequence} `
+          + `(sb journal show ${prIssue} --kind finding). Review: ${args.review_url}. Fix on ${args.branch} and push. Then hand me the new head yourself: `
+          + `specialist_dispatch(specialist: pr-reviewer, issue_ref: ${prIssue}, pr: ${args.pr}, head_sha: <new head>), which resumes me for the delta review."`,
         'If the author session is not alive, call this tool again for the same head with route "executor": that is a second round and counts toward the cap of 2.',
         'Do not approve in this pass. Wait for the new head, then delta-review it against this finding list only.',
       ].join('\n'),
@@ -584,13 +615,13 @@ async function runFixRoundLocked(
   }
 
   const contract = buildFixRoundContract({
-    issueRef: args.issue_ref, pr: args.pr, round, maxRounds, reviewUrl: args.review_url,
+    issueRef: prIssue, pr: args.pr, round, maxRounds, reviewUrl: args.review_url,
     findingSeq: sequence, head: args.head_sha, branch: args.branch, files: args.files,
   });
   const check = validateContractText(contract);
   if (!check.ok) {
     // A defect in this module, not in the request: withdraw so the round is not burned.
-    await withdraw(ctx, args, round, counted, `rendered contract invalid: ${JSON.stringify(check)}`);
+    await withdraw(ctx, args, prIssue, round, `rendered contract invalid: ${JSON.stringify(check)}`);
     return { ok: false, text: 'Refused (fix_round_contract_invalid): the host could not render a valid executor contract. Escalate to the coordinator.', details: { refused: 'fix_round_contract_invalid' } };
   }
   try {
@@ -598,7 +629,7 @@ async function runFixRoundLocked(
       executor: ctx.executor,
       contract,
       title: `fix round ${round}/${maxRounds} for ${args.pr}`,
-      issueRef: args.issue_ref,
+      issueRef: prIssue,
       pr: args.pr,
       branch: args.branch,
       head: args.head_sha,
@@ -609,7 +640,7 @@ async function runFixRoundLocked(
     // fix can be found from the round (review F3). A failed write leaves the forensic event only.
     try {
       await ctx.appendFinding(
-        args.issue_ref,
+        prIssue,
         `${DISPATCHED_MARKER} ${round} pr=${args.pr}\nexecutor: ${ctx.executor} ${started.activationId}`
           + `${started.issueRef ? `\nexecutor issue: ${started.issueRef}` : ''}\nfinding entry: seq ${sequence}`,
       );
@@ -620,7 +651,7 @@ async function runFixRoundLocked(
       ok: true,
       text: [
         `Round ${round}/${maxRounds} dispatched: ${ctx.executor} ${started.activationId}${started.issueRef ? ` on ${started.issueRef}` : ''}, `
-          + `finding entry seq ${sequence} on ${args.issue_ref}, files: ${args.files.join(', ')}.`,
+          + `finding entry seq ${sequence} on ${prIssue}, files: ${args.files.join(', ')}.`,
         'Do not approve in this pass. End your turn: when the executor settles, the host resumes you for the delta review of the new head against this finding list only. Nobody else needs to relay it.',
       ].join('\n'),
       details: { round, findingSeq: sequence, route: 'executor', executorActivation: started.activationId },
@@ -629,7 +660,7 @@ async function runFixRoundLocked(
     const note = error instanceof Error ? error.message : String(error);
     const reason = (error as { reason?: string }).reason ?? 'fix_round_dispatch_failed';
     // The round was recorded before the dispatch; withdraw it so a host refusal does not burn one.
-    await withdraw(ctx, args, round, counted, `${reason}: ${note}`);
+    await withdraw(ctx, args, prIssue, round, `${reason}: ${note}`);
     ctx.emit?.('fix_round_refused', { reason });
     return {
       ok: false,
@@ -642,19 +673,14 @@ async function runFixRoundLocked(
 async function withdraw(
   ctx: FixRoundToolContext,
   args: FixRoundArgs,
+  prIssue: string,
   round: number,
-  counted: readonly RecordedRound[],
   why: string,
 ): Promise<void> {
   try {
-    await ctx.appendFinding(args.issue_ref, `${WITHDRAWN_MARKER} ${round} pr=${args.pr}\n${why.slice(0, MAX_NOTE_CHARS)}`);
+    await ctx.appendFinding(prIssue, `${WITHDRAWN_MARKER} ${round} pr=${args.pr}\n${why.slice(0, MAX_NOTE_CHARS)}`);
   } catch {
     // The failure to withdraw leaves the round counted and the head routed: the safe direction, never an extra executor.
-  }
-  try {
-    await ctx.rounds?.save(args.pr, counted.filter((entry) => entry.round !== round));
-  } catch {
-    // Same direction: a record that keeps the round only ever blocks, never admits.
   }
 }
 
