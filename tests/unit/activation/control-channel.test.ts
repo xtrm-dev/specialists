@@ -247,29 +247,29 @@ describe('control channel — verbs', () => {
   // sites, then `reject()` in native-host.ts). Remaining blind spots, kept where the next
   // reader reads: the scan knows three wrapper names, so a fourth wrapper or an alias is
   // invisible; dynamic rethrows (constructor call with a variable at
-  // src/activation/native-host.ts:1592 and :2262, `reject(error.reason, …)` at :1928) are
+  // src/activation/native-host.ts:1649 and :2326, `reject(error.reason, …)` at :1992) are
   // invisible but carry reasons the union already holds; a reason built outside
   // src/activation/ is invisible. The union and the Record are the defence; the scan is the
   // drift alarm.
 
   const DISPATCH_REFUSALS: Array<[reason: string, code: string, sites: string[]]> = [
-    ['unknown_activation', 'not_found', ['native-host.ts:4565', 'native-host.ts:5152', 'native-host.ts:5215']],
-    ['not_resumable', 'invalid_state', ['native-host.ts:4572', 'native-host.ts:5218']],
-    ['not_steerable', 'invalid_state', ['native-host.ts:5161']],
+    ['unknown_activation', 'not_found', ['native-host.ts:4617', 'native-host.ts:5204', 'native-host.ts:5267']],
+    ['not_resumable', 'invalid_state', ['native-host.ts:4624', 'native-host.ts:5270']],
+    ['not_steerable', 'invalid_state', ['native-host.ts:5213']],
     ['workspace_held_by_another_writer', 'invalid_state', ['workspace-lease.ts:647', 'workspace-lease.ts:678']],
     ['workspace_lease_uncertain', 'invalid_state', ['workspace-lease.ts:653', 'workspace-lease.ts:715']],
     ['workspace_lease_not_held_by_caller', 'invalid_state', ['workspace-lease.ts:723']],
     ['model_unavailable', 'bad_request', [
-      'native-host.ts:2903',
-      'native-host.ts:2926',
-      'native-host.ts:2945',
-      'native-host.ts:2979',
-      'native-host.ts:4607',
+      'native-host.ts:2955',
+      'native-host.ts:2978',
+      'native-host.ts:2997',
+      'native-host.ts:3031',
+      'native-host.ts:4659',
     ]],
-    ['claude_bridge_route_model_mismatch', 'bad_request', ['native-host.ts:4592']],
+    ['claude_bridge_route_model_mismatch', 'bad_request', ['native-host.ts:4644']],
     ['workspace_isolation_unavailable', 'internal', ['workspace-lease.ts:212']],
-    ['tool_contract_unsatisfied', 'internal', ['native-host.ts:2859']],
-    ['system_prompt_not_applied', 'internal', ['native-host.ts:3005']],
+    ['tool_contract_unsatisfied', 'internal', ['native-host.ts:2911']],
+    ['system_prompt_not_applied', 'internal', ['native-host.ts:3057']],
   ];
 
   it('classifies the host’s structured dispatch refusals by what the request can fix', async () => {
