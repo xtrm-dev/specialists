@@ -1,4 +1,3 @@
-// ISSUE: SPECIALISTS-121 — quarantined from the default test baseline.
 // tests/unit/specialist/worktree.test.ts
 // Contract tests for bd worktree helper module
 

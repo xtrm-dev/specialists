@@ -51,7 +51,7 @@ const quarantined = [
   'tests/unit/specialist/skill-paths.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/specialist/supervisor-sigterm-append.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/specialist/supervisor-waiting-auto-close.test.ts', // ISSUE: SPECIALISTS-121
-  'tests/unit/specialist/supervisor.test.ts', // ISSUE: SPECIALISTS-479 — FIFO hang in worktree context, run in isolation via `bun run test:supervisor`
+  'tests/unit/specialist/supervisor.test.ts', // ISSUE: SPECIALISTS-121 — FIFO hang in worktree context (fix SPECIALISTS-479, done; re-enablement owned by SPECIALISTS-121), run in isolation via `bun run test:supervisor`
 ];
 
 const runQuarantined = process.env.SPECIALISTS_TEST_QUARANTINED === '1';
@@ -102,7 +102,7 @@ export default defineConfig({
       'tests/unit/specialist/observability-db.test.ts',
       'tests/unit/cli/db.test.ts',
       // FIFO hang in worktree context — run in isolation (reachable via `bun run test:supervisor`).
-      // ISSUE: SPECIALISTS-479. See tests/unit/specialist/supervisor.test.ts header warning.
+      // ISSUE: SPECIALISTS-121 (FIFO fix SPECIALISTS-479, done). See tests/unit/specialist/supervisor.test.ts header warning.
       ...(runQuarantined ? [] : ['tests/unit/specialist/supervisor.test.ts']),
       ...(runQuarantined ? [] : quarantined),
     ],

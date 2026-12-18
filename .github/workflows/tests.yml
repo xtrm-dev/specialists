@@ -47,10 +47,9 @@ jobs:
           # quarantine list would fail the job instead of reporting 0.
           COUNT=$(grep -cE "^\s+'tests/.*', // ISSUE:" vitest.config.ts || true)
           COUNT121=$(grep -cE "^\s+'tests/.*', // ISSUE: SPECIALISTS-121" vitest.config.ts || true)
-          COUNT479=$(grep -cE "^\s+'tests/.*', // ISSUE: SPECIALISTS-479" vitest.config.ts || true)
-          echo "Quarantined suites NOT executed by this job: $COUNT ($COUNT121 owned by SPECIALISTS-121, $COUNT479 owned by SPECIALISTS-479)."
+          echo "Quarantined suites NOT executed by this job: $COUNT (all owned by SPECIALISTS-121; supervisor.test.ts FIFO fix SPECIALISTS-479 done, re-enablement SPECIALISTS-121)."
           echo "This includes the quarantined tests/unit/specialist/supervisor.test.ts. The canonical N3 event-inventory oracle ALSO runs here as part of the default suite (defence in depth: an oracle failure reds this job too) and is enforced by the dedicated canonical-oracle job."
-          echo "Quarantined suites excluded from this job: **$COUNT** ($COUNT121 SPECIALISTS-121, $COUNT479 SPECIALISTS-479)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Quarantined suites excluded from this job: **$COUNT** (SPECIALISTS-121)" >> "$GITHUB_STEP_SUMMARY"
 
   # SPECIALISTS-4538: the Claude Code plugin's own suite (band, pane, desktop and
   # VS Code surfaces) runs only under `claude plugin test`, which vitest never

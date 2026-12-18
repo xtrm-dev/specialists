@@ -1,4 +1,3 @@
-// ISSUE: SPECIALISTS-121 — quarantined from the default test baseline.
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
