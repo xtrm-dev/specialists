@@ -6975,8 +6975,18 @@ var STDERR_SINK = (line) => {
 `);
 };
 var sink = STDERR_SINK;
-function setRuntimeDiagnosticsSink(next) {
-  sink = next ?? (() => {});
+function resetRuntimeDiagnosticsSink() {
+  fileSinkPath = null;
+  sink = STDERR_SINK;
+}
+var fileSinkPath = null;
+function installRuntimeDiagnosticsFileSink(root) {
+  const path = runtimeDiagnosticsSinkPath(root);
+  if (fileSinkPath === path)
+    return path;
+  fileSinkPath = path;
+  sink = createFileDiagnosticsSink(path);
+  return path;
 }
 function runtimeDiagnosticsSinkPath(root) {
   return join(root, ".specialists", "logs", "runtime-diagnostics.log");
@@ -21177,6 +21187,7 @@ function repoDefaultCandidate(skillName, canonicalConsumer, canonicalSkillsRoot)
 }
 
 // src/specialist/loader.ts
+var warnedClaudeBridgeShadows = new Set;
 var STALL_DETECTION_DEFAULTS = {
   running_silence_warn_ms: 60000,
   running_silence_error_ms: 300000,
@@ -21522,6 +21533,10 @@ class SpecialistLoader {
       }
     }
     for (const shadow of claudeBridgeDecision.shadowed) {
+      const shadowKey = [claudeBridgeDecision.blockPath, name, shadow.field, JSON.stringify(shadow.layerValue), JSON.stringify(shadow.blockValue)].join("\x00");
+      if (warnedClaudeBridgeShadows.has(shadowKey))
+        continue;
+      warnedClaudeBridgeShadows.add(shadowKey);
       runtimeWarn("loader", `[specialists] claude_bridge allow list in ${claudeBridgeDecision.blockPath} overrides '${name}' ${shadow.field}: layer value ${JSON.stringify(shadow.layerValue)} ignored, using ${JSON.stringify(shadow.blockValue)}`);
     }
     const top = hits[hits.length - 1];
@@ -26952,7 +26967,7 @@ class NativeActivationHost {
   interactions;
   constructor(deps = {}) {
     this.cwd = deps.cwd ?? process.cwd();
-    setRuntimeDiagnosticsSink(createFileDiagnosticsSink(runtimeDiagnosticsSinkPath(this.cwd)));
+    installRuntimeDiagnosticsFileSink(this.cwd);
     this.provisionWriterWorkspace = deps.provisionWriterWorkspace ?? provisionWriterWorkspace;
     this.prBody = deps.prBody ?? defaultPrBody;
     this.fixRoundWake = deps.fixRoundWake ?? { intervalMs: FIX_ROUND_WAKE_INTERVAL_MS, attempts: FIX_ROUND_WAKE_ATTEMPTS };
@@ -31661,6 +31676,7 @@ export {
   formatDisplayTurns,
   hashFileBytes,
   inspect as inspectWorkspaceLease,
+  installRuntimeDiagnosticsFileSink,
   isBuildStale,
   isDroppedLink,
   isForensicAgentInternal,
@@ -31686,6 +31702,7 @@ export {
   recoverDeadHolder,
   releaseHolderLease,
   renderRejection,
+  resetRuntimeDiagnosticsSink,
   resolveExecutionExtensionSelection,
   resolveModelChain,
   resolveObservabilityDbLocation,

@@ -209,8 +209,13 @@ var init_canonical_asset_resolver = () => {};
 // src/utils/runtime-diagnostics.ts
 import { appendFileSync, mkdirSync } from "fs";
 import { dirname as dirname2, join as join2 } from "path";
-function setRuntimeDiagnosticsSink(next) {
-  sink = next ?? (() => {});
+function installRuntimeDiagnosticsFileSink(root) {
+  const path = runtimeDiagnosticsSinkPath(root);
+  if (fileSinkPath === path)
+    return path;
+  fileSinkPath = path;
+  sink = createFileDiagnosticsSink(path);
+  return path;
 }
 function runtimeDiagnosticsSinkPath(root) {
   return join2(root, ".specialists", "logs", "runtime-diagnostics.log");
@@ -253,7 +258,7 @@ function runtimeDebug(tag, message, detail) {
 var STDERR_SINK = (line) => {
   process.stderr.write(`${line}
 `);
-}, sink;
+}, sink, fileSinkPath = null;
 var init_runtime_diagnostics = __esm(() => {
   sink = STDERR_SINK;
 });
@@ -12674,6 +12679,10 @@ class SpecialistLoader {
       }
     }
     for (const shadow of claudeBridgeDecision.shadowed) {
+      const shadowKey = [claudeBridgeDecision.blockPath, name, shadow.field, JSON.stringify(shadow.layerValue), JSON.stringify(shadow.blockValue)].join("\x00");
+      if (warnedClaudeBridgeShadows.has(shadowKey))
+        continue;
+      warnedClaudeBridgeShadows.add(shadowKey);
       runtimeWarn("loader", `[specialists] claude_bridge allow list in ${claudeBridgeDecision.blockPath} overrides '${name}' ${shadow.field}: layer value ${JSON.stringify(shadow.layerValue)} ignored, using ${JSON.stringify(shadow.blockValue)}`);
     }
     const top = hits[hits.length - 1];
@@ -12924,7 +12933,7 @@ function resolveSkillsPaths(spec, fileDir, consumerRoot) {
   const resolved = rawPaths.map((p) => resolveSkillPath(p, { consumerRoot, fileDir }));
   spec.specialist.skills.paths = resolved;
 }
-var STALL_DETECTION_DEFAULTS, SpecialistMissingModelError, ClaudeBridgeRouteModelMismatchError, SpecialistExtensionSourceCollisionError, PROTOTYPE_POLLUTION_KEYS, NPM_NAME_RE, NPM_SCOPED_NAME_RE;
+var warnedClaudeBridgeShadows, STALL_DETECTION_DEFAULTS, SpecialistMissingModelError, ClaudeBridgeRouteModelMismatchError, SpecialistExtensionSourceCollisionError, PROTOTYPE_POLLUTION_KEYS, NPM_NAME_RE, NPM_SCOPED_NAME_RE;
 var init_loader = __esm(() => {
   init_runtime_diagnostics();
   init_dist();
@@ -12933,6 +12942,7 @@ var init_loader = __esm(() => {
   init_global_config();
   init_preset_resolver();
   init_project_pack_skill_resolver();
+  warnedClaudeBridgeShadows = new Set;
   STALL_DETECTION_DEFAULTS = {
     running_silence_warn_ms: 60000,
     running_silence_error_ms: 300000,
@@ -99049,7 +99059,7 @@ class NativeActivationHost {
   interactions;
   constructor(deps = {}) {
     this.cwd = deps.cwd ?? process.cwd();
-    setRuntimeDiagnosticsSink(createFileDiagnosticsSink(runtimeDiagnosticsSinkPath(this.cwd)));
+    installRuntimeDiagnosticsFileSink(this.cwd);
     this.provisionWriterWorkspace = deps.provisionWriterWorkspace ?? provisionWriterWorkspace;
     this.prBody = deps.prBody ?? defaultPrBody;
     this.fixRoundWake = deps.fixRoundWake ?? { intervalMs: FIX_ROUND_WAKE_INTERVAL_MS, attempts: FIX_ROUND_WAKE_ATTEMPTS };
@@ -101932,6 +101942,7 @@ var init_citation_evidence = () => {};
 // src/lib.ts
 var init_lib = __esm(() => {
   init_script_runner();
+  init_runtime_diagnostics();
   init_loader();
   init_model_chain();
   init_session();

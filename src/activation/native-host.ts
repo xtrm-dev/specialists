@@ -179,7 +179,7 @@ import { createFileSettlementStore, type SettlementStore } from './settlement-st
 import { join } from 'node:path';
 import { createXtHostBudgetGate, hostBudgetOutcome, type HostBudgetGate } from './host-budget.js';
 import { countInProcessActivations, createFileLiveAgentsReporter, type LiveAgentsReporter } from './live-agents-report.js';
-import { createFileDiagnosticsSink, runtimeDiagnosticsSinkPath, setRuntimeDiagnosticsSink, runtimeWarn } from '../utils/runtime-diagnostics.js';
+import { installRuntimeDiagnosticsFileSink, runtimeWarn } from '../utils/runtime-diagnostics.js';
 import { NULL_AUTHORITY_WRITER, type AuthorityWriter } from './authority-store.js';
 import {
   DispatchRejectedError,
@@ -1439,7 +1439,7 @@ export class NativeActivationHost {
     // to that process's stdio paints over its TUI (measured: one console.debug in the model
     // chain drew across the statusline), so the host — the in-process boundary — redirects
     // runtime diagnostics to a file before any activation can emit one.
-    setRuntimeDiagnosticsSink(createFileDiagnosticsSink(runtimeDiagnosticsSinkPath(this.cwd)));
+    installRuntimeDiagnosticsFileSink(this.cwd);
     this.provisionWriterWorkspace = deps.provisionWriterWorkspace ?? provisionWriterWorkspace;
     this.prBody = deps.prBody ?? defaultPrBody;
     this.fixRoundWake = deps.fixRoundWake ?? { intervalMs: FIX_ROUND_WAKE_INTERVAL_MS, attempts: FIX_ROUND_WAKE_ATTEMPTS };

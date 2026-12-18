@@ -10,7 +10,8 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 // Import from the BUNDLE, exactly as the extension does: `instanceof` must match
 // the class identity the extension's dist/lib.js import resolved.
-import { DispatchRejectedError } from '../../../dist/lib.js';
+import { DispatchRejectedError, resetRuntimeDiagnosticsSink } from '../../../dist/lib.js';
+import { tempDir } from '../../utils/temp-dir.js';
 
 // The extension imports Type from 'typebox' (resolved from pi's own install at
 // runtime). Under vitest the worktree has no typebox, so stub the members the
@@ -34,6 +35,11 @@ vi.mock('typebox', () => ({
 }));
 
 const EXTENSION_PATH = resolve('config/pi-extensions/native-specialists/index.mjs');
+
+// A production factory load (no createHost seam) installs the file diagnostics
+// sink in the dist/lib instance — process-wide, like production. Restore the
+// stderr default between tests so sink-spying tests observe CLI behaviour.
+afterEach(() => { resetRuntimeDiagnosticsSink(); });
 
 async function loadExtension() {
   expect(existsSync(EXTENSION_PATH)).toBe(true);
@@ -682,6 +688,47 @@ describe('native-specialists extension (Pi coordinator surface)', () => {
     }
     const explorer = out.specialists.find((r) => r.name === 'explorer');
     expect(explorer).toBeDefined();
+  });
+
+  it('factory load installs the file diagnostics sink, so a host-less specialist_list never paints a loader warning onto stderr', async () => {
+    // Regression: specialist_list builds its own SpecialistLoader without
+    // constructing the host, and the host constructor was the only place the
+    // stderr default sink was redirected. In a fresh coordinator session the
+    // loader's claude_bridge shadow warnings therefore wrote raw lines over
+    // the Pi TUI. The factory must install the file sink at load instead.
+    const { mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const root = tempDir('ext-factory-sink-');
+    const prevXdg = process.env.XDG_CONFIG_HOME;
+    const prevHome = process.env.HOME;
+    process.env.XDG_CONFIG_HOME = join(root, 'xdg');
+    process.env.HOME = join(root, 'home');
+    mkdirSync(join(root, 'xdg', 'specialists'), { recursive: true });
+    // Listed with a bridged model the shipped 'explorer' spec does not carry:
+    // the merge shadows execution.model and (pre-fix) warned to stderr.
+    writeFileSync(join(root, 'xdg', 'specialists', 'user.json'), JSON.stringify({
+      claude_bridge: {
+        enabled: true,
+        default_model: 'claude-bridge/claude-sonnet-5-5',
+        specialists: ['explorer'],
+      },
+    }));
+    const lines: string[] = [];
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(((chunk: unknown) => { lines.push(String(chunk)); return true; }) as never);
+    try {
+      const mod = await loadExtension();
+      const pi = makeFakePi();
+      // No createHost seam: the production factory path.
+      mod.default(pi);
+      const out = resultText(await toolNamed(pi, 'specialist_list').execute('tc1', {}));
+      expect(out.specialists.length).toBeGreaterThan(0);
+      expect(lines.filter((l) => l.includes('claude_bridge allow list'))).toEqual([]);
+    } finally {
+      stderr.mockRestore();
+      if (prevXdg === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = prevXdg;
+      if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('status projects the Fleet with the shared ActivationView and attaches a settled result', async () => {

@@ -159,6 +159,27 @@ describe('claude_bridge allow list (SPECIALISTS-4442)', () => {
     expect(written).toContain('execution.model');
   });
 
+  it('warns once per distinct shadow per process, not on every rebuild', async () => {
+    writePackageSpec('explorer');
+    writeUserJson({
+      claude_bridge: {
+        enabled: true,
+        default_model: 'claude-bridge/claude-sonnet-5-5',
+        specialists: ['explorer'],
+      },
+    });
+    writeRepoSpec('explorer', { model: 'anthropic/claude-sonnet-4-6' });
+
+    // list() and get() each rebuild the merged spec, and a coordinator may list
+    // repeatedly in one process: the identical provenance line must not repeat.
+    await loader().list();
+    await loader().get('explorer');
+
+    const written = stderr.mock.calls.map(call => String(call[0])).join('');
+    const occurrences = written.split("overrides 'explorer' execution.model").length - 1;
+    expect(occurrences).toBe(1);
+  });
+
   it('turns the route OFF for an unlisted Specialist even when a repo layer sets the flag', async () => {
     writePackageSpec('explorer');
     writeRepoSpec('explorer', { model: 'claude-bridge/claude-opus-5-5', claude_bridge: true });

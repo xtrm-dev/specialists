@@ -23,6 +23,10 @@ export type {
   ScriptRunnerOptions,
 } from './specialist/script-runner.js';
 
+// In-process diagnostics boundary: a frontend running inside another
+// process's TUI (the Pi coordinator extension) installs the file sink at load,
+// before any loader use can warn to that process's stderr.
+export { installRuntimeDiagnosticsFileSink, resetRuntimeDiagnosticsSink } from './utils/runtime-diagnostics.js';
 export { SpecialistLoader } from './specialist/loader.js';
 export type { Specialist } from './specialist/schema.js';
 

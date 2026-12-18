@@ -30,6 +30,17 @@ import {
 import { loadPresets, resolvePresetReference } from './preset-resolver.js';
 import { resolveSkillPath } from './project-pack-skill-resolver.js';
 
+/**
+ * Clamps the claude_bridge shadow warning to once per process per distinct
+ * shadow (block path, Specialist, field, layer value, block value). The same
+ * merged spec is rebuilt by list() and again by get(), and on every repeat
+ * listing besides, so an unclamped warning repeats the identical line for the
+ * life of the process — in a TUI host process that is pure paint-over noise.
+ * The full line still lands in the diagnostics log on the first occurrence;
+ * doctor surfaces persistent claude_bridge state through getClaudeBridgeDecision.
+ */
+const warnedClaudeBridgeShadows = new Set<string>();
+
 export interface StallDetectionConfig {
   running_silence_warn_ms?: number;
   running_silence_error_ms?: number;
@@ -669,6 +680,9 @@ export class SpecialistLoader {
       }
     }
     for (const shadow of claudeBridgeDecision.shadowed) {
+      const shadowKey = [claudeBridgeDecision.blockPath, name, shadow.field, JSON.stringify(shadow.layerValue), JSON.stringify(shadow.blockValue)].join('\u0000');
+      if (warnedClaudeBridgeShadows.has(shadowKey)) continue;
+      warnedClaudeBridgeShadows.add(shadowKey);
       runtimeWarn('loader', `[specialists] claude_bridge allow list in ${claudeBridgeDecision.blockPath} overrides '${name}' ${shadow.field}: layer value ${JSON.stringify(shadow.layerValue)} ignored, using ${JSON.stringify(shadow.blockValue)}`);
     }
 
