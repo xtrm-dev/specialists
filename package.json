@@ -129,7 +129,7 @@
     "ip-address": "^10.7.4",
     "path-to-regexp": "^8.4.0",
     "proxy-addr": "2.0.8",
-    "qs": "6.17.1"
+    "qs": "6.17.2"
   },
   "packageManager": "bun@1.4.2"
 }
