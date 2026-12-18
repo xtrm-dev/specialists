@@ -39,6 +39,13 @@ updates:
       day: monday
     open-pull-requests-limit: 3
     labels: [dependencies, docker]
+    cooldown:
+      default-days: 7
+    # The Dockerfile bun pin is the toolchain contract (SPECIALISTS-4450): a
+    # version bump is a deliberate, reviewed change driven by package.json,
+    # never a Dependabot proposal against the Dockerfile alone.
+    ignore:
+      - dependency-name: "oven/bun"
 
   - package-ecosystem: github-actions
     directory: /
