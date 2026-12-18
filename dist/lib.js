@@ -7133,7 +7133,7 @@ function resolvePermissionGuardForSpawn(tier) {
 // src/pi/python-kernel-extension.ts
 import { existsSync as existsSync4 } from "node:fs";
 import { dirname as dirname5, join as join5, resolve as resolve4 } from "node:path";
-import { fileURLToPath as fileURLToPath4 } from "node:url";
+import { fileURLToPath as fileURLToPath4, pathToFileURL } from "node:url";
 var HERE4 = dirname5(fileURLToPath4(import.meta.url));
 var PACKAGE_DIR = join5("@jaggerxtrm", "pi-extensions");
 var EXT_REL = join5("extensions", "python-kernel", "index.ts");
@@ -7150,6 +7150,14 @@ function getPiExtensionsPythonKernelPath() {
 }
 function resolvePiExtensionsPythonKernelPath() {
   return getPiExtensionsPythonKernelPath();
+}
+async function loadPythonKernelFactory(path) {
+  try {
+    const mod = await import(pathToFileURL(path).href);
+    return typeof mod.default === "function" ? mod.default : undefined;
+  } catch {
+    return;
+  }
 }
 var SK_PACKAGE_DIR = join5("@jaggerxtrm", "pi-service-knowledge");
 
@@ -21867,6 +21875,17 @@ function bashSpawnHookWith(overlay, options = {}) {
     return { ...context, env };
   };
 }
+function pythonKernelEnvOverlay(activationEnv, options = {}) {
+  const { shimDir, unset = [], inheritedPath, pathDelimiter = platformPathDelimiter } = options;
+  const overlay = { ...activationEnv };
+  delete overlay.PATH;
+  if (shimDir) {
+    overlay.PATH = composeActivationPath(shimDir, inheritedPath, pathDelimiter);
+  }
+  for (const key of unset)
+    overlay[key] = undefined;
+  return overlay;
+}
 function hasActivationEnv(overlay, shimDir, unset = []) {
   return Object.keys(overlay).length > 0 || unset.length > 0 || Boolean(shimDir);
 }
@@ -21944,7 +21963,7 @@ import { existsSync as existsSync16 } from "node:fs";
 import { createRequire as createRequire3 } from "node:module";
 import { homedir as homedir8 } from "node:os";
 import { dirname as dirname11, join as join15 } from "node:path";
-import { pathToFileURL } from "node:url";
+import { pathToFileURL as pathToFileURL2 } from "node:url";
 
 // src/activation/authority-store.ts
 import { createRequire as createRequire2 } from "node:module";
@@ -22550,7 +22569,7 @@ async function loadOptionalSubstrateModule(substrateDir, rel) {
   if (!modulePath)
     return null;
   try {
-    return await import(pathToFileURL(modulePath).href);
+    return await import(pathToFileURL2(modulePath).href);
   } catch {
     return null;
   }
@@ -22581,7 +22600,7 @@ async function loadServiceClientModule(substrateDir) {
     return null;
   let mod;
   try {
-    mod = await import(pathToFileURL(modulePath).href);
+    mod = await import(pathToFileURL2(modulePath).href);
   } catch (error) {
     throw new Error(`work_item_store_unavailable: cannot load the Substrate service client at ${modulePath}: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -22652,7 +22671,7 @@ async function openWorkItemBoundary(opts = {}) {
   }
   let pkgName;
   try {
-    const pkgRaw = await import(pathToFileURL(join15(substrateDir, "package.json")).href, { with: { type: "json" } });
+    const pkgRaw = await import(pathToFileURL2(join15(substrateDir, "package.json")).href, { with: { type: "json" } });
     pkgName = pkgRaw.default?.name;
   } catch (error) {
     throw new Error(`work_item_store_unavailable: cannot read Substrate package identity at ${substrateDir}: ${error instanceof Error ? error.message : String(error)}`);
@@ -22666,7 +22685,7 @@ async function openWorkItemBoundary(opts = {}) {
       throw new Error(`work_item_store_unavailable: cannot load Substrate module ${rel}: neither ${rel} nor dist/${rel.replace(/\.ts$/, ".js")} exists under ${substrateDir}`);
     }
     try {
-      return await import(pathToFileURL(modulePath).href);
+      return await import(pathToFileURL2(modulePath).href);
     } catch (error) {
       throw new Error(`work_item_store_unavailable: cannot load Substrate module ${rel}: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -25086,7 +25105,7 @@ async function startControlServer(options) {
 // src/activation/pi-sdk.ts
 import { existsSync as existsSync20 } from "node:fs";
 import { join as join20 } from "node:path";
-import { pathToFileURL as pathToFileURL2 } from "node:url";
+import { pathToFileURL as pathToFileURL3 } from "node:url";
 var PI_SDK_PACKAGE = "@earendil-works/pi-coding-agent";
 var REQUIRED_EXPORTS = [
   "createAgentSession",
@@ -25118,7 +25137,7 @@ function piSdkCandidates(deps = {}) {
   for (const root of resolveGlobalNodeModulesDirs(deps)) {
     const entry = join20(root, PI_SDK_PACKAGE, "dist", "index.js");
     if (exists(entry))
-      candidates.push(pathToFileURL2(entry).href);
+      candidates.push(pathToFileURL3(entry).href);
   }
   return candidates;
 }
@@ -26617,6 +26636,7 @@ function createFileLiveAgentsReporter(input = {}) {
 
 // src/activation/native-host.ts
 var HOST_ENV_SPAWNING_TOOLS = ["python"];
+var PYTHON_KERNEL_FACTORY_NAME = "python-kernel";
 function uncoveredHostEnvSpawns(toolsList) {
   return HOST_ENV_SPAWNING_TOOLS.filter((tool) => toolsList.includes(tool));
 }
@@ -26894,6 +26914,10 @@ function createActivationResourceLoader(sdk, options) {
   const wantsCodemode = (options.extensionPaths ?? []).includes(BUILTIN_CODEMODE_EXTENSION);
   const codemodeFactory = wantsCodemode && typeof sdk.createCodemodeExtension === "function" ? sdk.createCodemodeExtension() : undefined;
   const codemodeName = BUILTIN_CODEMODE_EXTENSION.replace("builtin:", "");
+  const extensionFactories = [...options.extensionFactories ?? []];
+  if (codemodeFactory !== undefined) {
+    extensionFactories.push({ name: codemodeName, factory: codemodeFactory, replaceable: true, builtin: true });
+  }
   return new sdk.DefaultResourceLoader({
     cwd: options.cwd,
     agentDir: sdk.getAgentDir(),
@@ -26901,7 +26925,7 @@ function createActivationResourceLoader(sdk, options) {
     additionalSkillPaths: options.skillPaths,
     noExtensions: true,
     additionalExtensionPaths: options.extensionPaths ?? [],
-    ...codemodeFactory !== undefined ? { extensionFactories: [{ name: codemodeName, factory: codemodeFactory, replaceable: true, builtin: true }] } : {},
+    ...extensionFactories.length > 0 ? { extensionFactories } : {},
     noContextFiles: true,
     noPromptTemplates: true,
     noThemes: true,
@@ -26946,6 +26970,7 @@ class NativeActivationHost {
   forensics;
   loadSdk;
   identityEnvRun;
+  loadPythonKernelFactory;
   cwd;
   provisionWriterWorkspace;
   prBody;
@@ -26996,6 +27021,7 @@ class NativeActivationHost {
     this.forensics = withFleetWake(deps.forensics ?? NULL_FORENSIC_SINK, () => this.wakeFleetWaiters());
     this.loadSdk = deps.loadSdk ?? loadPiSdk;
     this.identityEnvRun = deps.identityEnvRun;
+    this.loadPythonKernelFactory = deps.loadPythonKernelFactory ?? loadPythonKernelFactory;
     this.now = deps.now ?? (() => Date.now());
     this.wakeSettlement = deps.onWakeSettlement;
     this.sessionStatsTimeoutMs = deps.sessionStatsTimeoutMs;
@@ -27720,8 +27746,10 @@ class NativeActivationHost {
     const { PATH: _launchPath, ...activationEnv } = activationLaunchEnv;
     Object.assign(activationEnv, dispatcherEnv.env);
     const activationShimDir = shimBinDir(process.env);
+    const pythonKernelPath = resolvePiExtensionsPythonKernelPath();
+    const pythonKernelFactory = effectiveToolContract.toolsList.includes("python") && pythonKernelPath !== null && hasActivationEnv(activationEnv, activationShimDir, dispatcherEnv.unset) ? await this.loadPythonKernelFactory(pythonKernelPath) : undefined;
     const uncoveredSpawns = uncoveredHostEnvSpawns(effectiveToolContract.toolsList);
-    if (uncoveredSpawns.length > 0 && hasActivationEnv(activationEnv, activationShimDir, dispatcherEnv.unset)) {
+    if (uncoveredSpawns.length > 0 && pythonKernelFactory === undefined && hasActivationEnv(activationEnv, activationShimDir, dispatcherEnv.unset)) {
       warnIdentityEnv(`activation ${activationId} grants ${uncoveredSpawns.join(", ")}, whose child processes ` + `inherit the dispatching session's identity rather than the activation's ` + `(SPECIALISTS-4487); its bash and powershell calls carry the activation's`);
     }
     if (claudeBridge && !scopeBridgedChildEnv(modelRuntime, { ...activationEnv, ...bridgedDispatcherEnv(dispatcherEnv) }) && Object.keys(activationEnv).length > 0) {
@@ -27757,10 +27785,25 @@ class NativeActivationHost {
       });
     }
     try {
+      const extensionPaths = [...curatedExtensions.all, ...dynamicExtensions];
       const resourceLoader = createActivationResourceLoader(sdk, {
         cwd: workspace.worktreePath,
         skillPaths: specialist.specialist.skills?.paths ?? [],
-        extensionPaths: [...curatedExtensions.all, ...dynamicExtensions],
+        extensionPaths: pythonKernelFactory !== undefined ? extensionPaths.filter((path) => path !== pythonKernelPath) : extensionPaths,
+        ...pythonKernelFactory !== undefined ? {
+          extensionFactories: [{
+            name: PYTHON_KERNEL_FACTORY_NAME,
+            factory: (pi) => pythonKernelFactory(pi, {
+              envOverlay: pythonKernelEnvOverlay(activationEnv, {
+                shimDir: activationShimDir,
+                unset: dispatcherEnv.unset,
+                inheritedPath: process.env.PATH
+              })
+            }),
+            replaceable: true,
+            builtin: true
+          }]
+        } : {},
         rolePrompt: { text: systemPrompt.text, mode: specialist.specialist.prompt.system_prompt_mode }
       });
       await resourceLoader.reload();

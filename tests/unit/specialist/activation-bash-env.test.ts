@@ -5,6 +5,7 @@ import {
   bashSpawnHookWith,
   composeActivationPath,
   hasActivationEnv,
+  pythonKernelEnvOverlay,
 } from '../../../src/activation/activation-bash-env.js';
 
 const SHIM = '/home/agent/.local/bin';
@@ -173,5 +174,28 @@ describe('the READ_ONLY sandbox drops the activation identity (documented limit)
     }) as string;
     expect(wrapped).toContain('gh pr view 1');
     expect(wrapped).toContain('--clearenv');
+  });
+});
+
+describe('pythonKernelEnvOverlay (SPECIALISTS-4487)', () => {
+  it('carries the activation identity, composes PATH shim-first, and deletes unset keys', () => {
+    const overlay = pythonKernelEnvOverlay(
+      { XTRM_ROLE: 'reviewer', SUBSTRATE_HOLDER: 'sp-pr-reviewer-abc', PATH: '/must-not-pass-through' },
+      { shimDir: SHIM, unset: ['XTRM_DISPATCHER_ACTOR', 'XTRM_DISPATCHER_HOLDER'], inheritedPath: '/usr/bin', pathDelimiter: ':' },
+    );
+    expect(overlay.XTRM_ROLE).toBe('reviewer');
+    expect(overlay.SUBSTRATE_HOLDER).toBe('sp-pr-reviewer-abc');
+    // PATH is composed from the inherited host PATH, never from the identity record.
+    expect(overlay.PATH).toBe(`${SHIM}:/usr/bin`);
+    // Dispatcher keys the activation cannot supply are deletions, not inheritances.
+    expect(overlay.XTRM_DISPATCHER_ACTOR).toBeUndefined();
+    expect('XTRM_DISPATCHER_ACTOR' in overlay).toBe(true);
+    expect(overlay.XTRM_DISPATCHER_HOLDER).toBeUndefined();
+  });
+
+  it('omits PATH entirely without a shim dir (kernel inherits the host PATH)', () => {
+    const overlay = pythonKernelEnvOverlay({ XTRM_ROLE: 'reviewer' }, { inheritedPath: '/usr/bin' });
+    expect(overlay).toEqual({ XTRM_ROLE: 'reviewer' });
+    expect('PATH' in overlay).toBe(false);
   });
 });

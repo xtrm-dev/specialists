@@ -23,10 +23,11 @@
  *
  * 1. **Tools that spawn a child from the host env.** The python tool is the real case: the
  *    python-kernel extension spawns its interpreter with `{ ...process.env }`, so a
- *    subprocess it starts carries the DISPATCHER's identity, not the activation's. Before
- *    this change it carried the activation's only because the host had overwritten
- *    `process.env`. Tracked as SPECIALISTS-4487 (fix belongs in the extension or in the
- *    tool-contract path); the host warns at dispatch when a contract grants such a tool.
+ *    subprocess it starts carries the DISPATCHER's identity, not the activation's. Since
+ *    SPECIALISTS-4487 the native host loads the kernel as an inline factory with this
+ *    activation's env overlay (`pythonKernelEnvOverlay` below), so its subprocesses carry
+ *    the activation's identity; only the path-loaded fallback (factory import unavailable
+ *    on this host) keeps the inheritance, and the host warns at dispatch for that case.
  * 2. **The READ_ONLY sandbox.** The permission guard rewrites a bash call to
  *    `bwrap --clearenv … -- bash -c`, and builds its `--setenv` passthrough from
  *    `process.env` with an allowlist that never included the identity keys. Inside the
@@ -104,6 +105,29 @@ export function bashSpawnHookWith(
     }
     return { ...context, env };
   };
+}
+
+/**
+ * The env overlay handed to the python-kernel extension factory for one
+ * activation (SPECIALISTS-4487): the same identity record the bash spawn hook
+ * applies, in the extension's overlay shape — `undefined` values DELETE the key
+ * from the kernel's spawn env (the dispatcher's `XTRM_DISPATCHER_*` keys, which
+ * the activation cannot supply). `PATH` is composed shim-first from the host's
+ * inherited PATH, mirroring {@link composeActivationPath}; without a shim dir
+ * the overlay carries no PATH and the kernel inherits the host's unchanged.
+ */
+export function pythonKernelEnvOverlay(
+  activationEnv: Record<string, string>,
+  options: { shimDir?: string; unset?: readonly string[]; inheritedPath?: string; pathDelimiter?: string } = {},
+): Record<string, string | undefined> {
+  const { shimDir, unset = [], inheritedPath, pathDelimiter = platformPathDelimiter } = options;
+  const overlay: Record<string, string | undefined> = { ...activationEnv };
+  delete overlay.PATH;
+  if (shimDir) {
+    overlay.PATH = composeActivationPath(shimDir, inheritedPath, pathDelimiter);
+  }
+  for (const key of unset) overlay[key] = undefined;
+  return overlay;
 }
 
 /**

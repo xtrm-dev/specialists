@@ -18,6 +18,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 const PY_KERNEL = '/fake/pi-extensions/python-kernel';
 vi.mock('../../../src/pi/python-kernel-extension.js', () => ({
   resolvePiExtensionsPythonKernelPath: () => PY_KERNEL,
+  loadPythonKernelFactory: async () => undefined,
 }));
 
 import { NativeActivationHost, resolveWorkspace, contractToMarkdown, resolveDeclaredExtensionSources, type ActivationForensicSink } from '../../../src/activation/native-host.js';
