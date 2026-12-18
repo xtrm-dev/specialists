@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const pythonKernelPath = vi.hoisted(() => ({ value: '/fake/pi-extensions/python-kernel' }));
 vi.mock('../../../src/pi/python-kernel-extension.js', () => ({
   resolvePiExtensionsPythonKernelPath: () => pythonKernelPath.value,
+  loadPythonKernelFactory: async () => undefined,
 }));
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();

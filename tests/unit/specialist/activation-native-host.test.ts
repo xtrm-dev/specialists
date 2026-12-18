@@ -34,6 +34,7 @@ vi.mock('../../../src/specialist/mandatory-rules.js', async (importOriginal) => 
 
 vi.mock('../../../src/pi/python-kernel-extension.js', () => ({
   resolvePiExtensionsPythonKernelPath: () => '/fake/pi-extensions/python-kernel',
+  loadPythonKernelFactory: async () => undefined,
 }));
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -3528,6 +3529,127 @@ describe('pre-scripts and curated extensions (SPECIALISTS-6)', () => {
     // package directory or is reported and skipped (unitAI-rx1bu). What must never appear
     // is the bare spec, on any machine. 
     expect(paths.some((p) => p.startsWith('npm:'))).toBe(false);
+  });
+
+  it('loads python-kernel as an inline factory with the activation env overlay (SPECIALISTS-4487)', async () => {
+    const record: { createArgs?: Record<string, unknown> } = {};
+    const session = fakeSession({ record });
+    // Hermetic contract health: python is granted only when the resolved
+    // @jaggerxtrm/pi-extensions package is catalog-compatible. Point the
+    // resolver's first root at a fixture package at the catalog version
+    // instead of depending on whatever this machine has installed.
+    const fixtureRoot = join(hostWorkspace(), 'node_modules');
+    const fixturePkg = join(fixtureRoot, '@jaggerxtrm', 'pi-extensions');
+    mkdirSync(join(fixturePkg, 'extensions', 'python-kernel'), { recursive: true });
+    writeFileSync(join(fixturePkg, 'package.json'), JSON.stringify({ name: '@jaggerxtrm/pi-extensions', version: '0.15.3' }));
+    writeFileSync(join(fixturePkg, 'extensions', 'python-kernel', 'index.ts'), 'export default () => {};');
+    const prevGlobalDir = process.env.PI_NPM_GLOBAL_DIR;
+    process.env.PI_NPM_GLOBAL_DIR = fixtureRoot;
+    const factoryCalls: Array<{ opts?: { envOverlay?: Record<string, string | undefined> } }> = [];
+    const host = new NativeActivationHost({
+      provisionWriterWorkspace: workspaceIdentityFor,
+      loader: loaderFor(specWithScripts([], {
+        permission_required: 'HIGH',
+        extensions: { '@jaggerxtrm/pi-extensions': true },
+      })),
+      workItems: fakeWorkItems(),
+      forensics: collectingSink(),
+      loadSdk: async () => makeSdk(record, session),
+      cwd: hostWorkspace(),
+      identityEnvRun: () => ({
+        status: 0,
+        stdout: JSON.stringify({
+          env: {
+            XTRM_ROLE: 'reviewer',
+            SUBSTRATE_HOLDER: 'sp-pr-reviewer-4487',
+            GIT_AUTHOR_NAME: 'xtrm-reviewer',
+          },
+        }),
+      }),
+      loadPythonKernelFactory: async (path) => {
+        expect(path).toBe(PY_KERNEL);
+        return {
+          supportsEnvOverlay: true,
+          factory: ((_pi: unknown, opts?: { envOverlay?: Record<string, string | undefined> }) => {
+            factoryCalls.push({ opts });
+          }) as never,
+        };
+      },
+    });
+    try {
+      await (await host.start({
+        specialist: 'researcher', issueRef: 'ISSUE-1', requestedByParticipantId: 'coordinator',
+      })).result;
+    } finally {
+      if (prevGlobalDir === undefined) delete process.env.PI_NPM_GLOBAL_DIR;
+      else process.env.PI_NPM_GLOBAL_DIR = prevGlobalDir;
+    }
+
+    const loader = record.createArgs!.resourceLoader as FakeResourceLoader;
+    const paths = loader.options.additionalExtensionPaths as string[];
+    // The path-loaded copy is replaced by the factory for this activation...
+    expect(paths).not.toContain(PY_KERNEL);
+    const factories = (loader.options.extensionFactories ?? []) as Array<{
+      name: string;
+      factory: (pi: unknown) => void;
+    }>;
+    const entry = factories.find((f) => f.name === 'python-kernel');
+    expect(entry).toBeDefined();
+    entry!.factory({});
+    expect(factoryCalls).toHaveLength(1);
+    // ...so the kernel spawns with THIS activation's identity, not the dispatcher's.
+    // The host substitutes the activation's own holder for the xt answer's.
+    expect(factoryCalls[0]!.opts!.envOverlay).toMatchObject({
+      XTRM_ROLE: 'reviewer',
+      SUBSTRATE_HOLDER: expect.stringMatching(/^sp-researcher-act/),
+      GIT_AUTHOR_NAME: 'xtrm-reviewer',
+    });
+  });
+
+  it('keeps the path load and the warning when the installed kernel lacks envOverlay support (SPECIALISTS-4487)', async () => {
+    const record: { createArgs?: Record<string, unknown> } = {};
+    const session = fakeSession({ record });
+    const fixtureRoot = join(hostWorkspace(), 'node_modules');
+    const fixturePkg = join(fixtureRoot, '@jaggerxtrm', 'pi-extensions');
+    mkdirSync(join(fixturePkg, 'extensions', 'python-kernel'), { recursive: true });
+    writeFileSync(join(fixturePkg, 'package.json'), JSON.stringify({ name: '@jaggerxtrm/pi-extensions', version: '0.15.3' }));
+    writeFileSync(join(fixturePkg, 'extensions', 'python-kernel', 'index.ts'), 'export default () => {};');
+    const prevGlobalDir = process.env.PI_NPM_GLOBAL_DIR;
+    process.env.PI_NPM_GLOBAL_DIR = fixtureRoot;
+    let factoryInvocations = 0;
+    const host = new NativeActivationHost({
+      provisionWriterWorkspace: workspaceIdentityFor,
+      loader: loaderFor(specWithScripts([], {
+        permission_required: 'HIGH',
+        extensions: { '@jaggerxtrm/pi-extensions': true },
+      })),
+      workItems: fakeWorkItems(),
+      forensics: collectingSink(),
+      loadSdk: async () => makeSdk(record, session),
+      cwd: hostWorkspace(),
+      identityEnvRun: () => ({
+        status: 0,
+        stdout: JSON.stringify({ env: { XTRM_ROLE: 'reviewer', SUBSTRATE_HOLDER: 'sp-pr-reviewer-4487' } }),
+      }),
+      loadPythonKernelFactory: async () => ({
+        supportsEnvOverlay: false,
+        factory: (() => { factoryInvocations += 1; }) as never,
+      }),
+    });
+    try {
+      await (await host.start({
+        specialist: 'researcher', issueRef: 'ISSUE-1', requestedByParticipantId: 'coordinator',
+      })).result;
+    } finally {
+      if (prevGlobalDir === undefined) delete process.env.PI_NPM_GLOBAL_DIR;
+      else process.env.PI_NPM_GLOBAL_DIR = prevGlobalDir;
+    }
+    const loader = record.createArgs!.resourceLoader as FakeResourceLoader;
+    const paths = loader.options.additionalExtensionPaths as string[];
+    // Incapable install: the proven path load stays, the inline factory is never used.
+    expect(paths).toContain(PY_KERNEL);
+    expect(factoryInvocations).toBe(0);
+    expect(loader.options.extensionFactories ?? []).toEqual([]);
   });
 
   it('injects an installed npm source as its resolved path (unitAI-rx1bu)', async () => {

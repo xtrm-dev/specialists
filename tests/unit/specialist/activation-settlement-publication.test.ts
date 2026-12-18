@@ -16,6 +16,7 @@ import { rmSync } from 'node:fs';
 
 vi.mock('../../../src/pi/python-kernel-extension.js', () => ({
   resolvePiExtensionsPythonKernelPath: () => '/fake/pi-extensions/python-kernel',
+  loadPythonKernelFactory: async () => undefined,
 }));
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();

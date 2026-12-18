@@ -92,7 +92,12 @@ import {
   warnIdentityEnv,
   type IdentityEnvRun,
 } from '../pi/identity-env.js';
-import { hasActivationEnv } from './activation-bash-env.js';
+import { hasActivationEnv, pythonKernelEnvOverlay } from './activation-bash-env.js';
+import {
+  loadPythonKernelFactory,
+  resolvePiExtensionsPythonKernelPath,
+  type LoadedPythonKernel,
+} from '../pi/python-kernel-extension.js';
 import { bridgeGitBlockOmitted, scopeBridgedChildEnv } from './bridge-child-env.js';
 import {
   bridgedDispatcherEnv,
@@ -109,6 +114,9 @@ import { formatResolvedToolContract, withDiscoveredExtensionTools, type Resolved
  * lets the activation act as whoever dispatched it, from a tool the identity hook cannot see.
  */
 const HOST_ENV_SPAWNING_TOOLS = ['python'] as const;
+
+/** Extension-factory registration name for the inline python-kernel (SPECIALISTS-4487). */
+const PYTHON_KERNEL_FACTORY_NAME = 'python-kernel';
 
 /** The granted tools whose child processes the activation's identity cannot reach. */
 export function uncoveredHostEnvSpawns(toolsList: readonly string[]): string[] {
@@ -935,6 +943,7 @@ export function createActivationResourceLoader(
     cwd: string;
     skillPaths: string[];
     extensionPaths?: string[];
+    extensionFactories?: Array<{ name: string; factory: unknown; replaceable?: boolean; builtin?: boolean }>;
     rolePrompt?: { text: string; mode?: 'append' | 'replace' };
   },
 ): PiResourceLoaderLike {
@@ -983,6 +992,10 @@ export function createActivationResourceLoader(
   // disposition. This entry is an extension registration, not an emit; adding a false inventory
   // entry would corrupt that ledger, so the name is derived from the single source of truth.
   const codemodeName = BUILTIN_CODEMODE_EXTENSION.replace('builtin:', '');
+  const extensionFactories = [...(options.extensionFactories ?? [])];
+  if (codemodeFactory !== undefined) {
+    extensionFactories.push({ name: codemodeName, factory: codemodeFactory, replaceable: true, builtin: true });
+  }
   return new sdk.DefaultResourceLoader({
     cwd: options.cwd,
     agentDir: sdk.getAgentDir(),
@@ -990,9 +1003,7 @@ export function createActivationResourceLoader(
     additionalSkillPaths: options.skillPaths,
     noExtensions: true,
     additionalExtensionPaths: options.extensionPaths ?? [],
-    ...(codemodeFactory !== undefined
-      ? { extensionFactories: [{ name: codemodeName, factory: codemodeFactory, replaceable: true, builtin: true }] }
-      : {}),
+    ...(extensionFactories.length > 0 ? { extensionFactories } : {}),
     // Auto-discovered AGENTS.md and project context files must not silently enter the
     // child's prompt; the loader CAN be told to skip them, so it is told.
     noContextFiles: true,
@@ -1133,6 +1144,12 @@ export interface NativeActivationHostDeps {
    * the HOST machine happens to have (SPECIALISTS-4423 F3).
    */
   identityEnvRun?: IdentityEnvRun;
+  /**
+   * Injected for tests: loads the python-kernel factory for inline registration
+   * with a per-activation env overlay (SPECIALISTS-4487). Defaults to importing
+   * the resolved python-kernel entrypoint; undefined means path-load fallback.
+   */
+  loadPythonKernelFactory?: (path: string) => Promise<LoadedPythonKernel | undefined>;
   /** Defaults to `process.cwd()`. */
   cwd?: string;
   /** The isolated worktree a writer runs in. Defaults to `provisionWriterWorkspace` (git). */
@@ -1310,6 +1327,7 @@ export class NativeActivationHost {
   private readonly loadSdk: () => Promise<PiSdk>;
   /** See `NativeActivationHostDeps.identityEnvRun`; undefined means the real `xt`. */
   private readonly identityEnvRun?: IdentityEnvRun;
+  private readonly loadPythonKernelFactory: (path: string) => Promise<LoadedPythonKernel | undefined>;
   private readonly cwd: string;
   private readonly provisionWriterWorkspace: (cwd: string, issueRef: string, role: string) => ProvisionedWorkspace;
   private readonly prBody: (pr: string) => Promise<string>;
@@ -1456,6 +1474,7 @@ export class NativeActivationHost {
     this.forensics = withFleetWake(deps.forensics ?? NULL_FORENSIC_SINK, () => this.wakeFleetWaiters());
     this.loadSdk = deps.loadSdk ?? loadPiSdk;
     this.identityEnvRun = deps.identityEnvRun;
+    this.loadPythonKernelFactory = deps.loadPythonKernelFactory ?? loadPythonKernelFactory;
     this.now = deps.now ?? (() => Date.now());
     this.wakeSettlement = deps.onWakeSettlement;
     this.sessionStatsTimeoutMs = deps.sessionStatsTimeoutMs;
@@ -2643,10 +2662,27 @@ export class NativeActivationHost {
     // dispatcher — the grandparent.
     Object.assign(activationEnv, dispatcherEnv.env);
     const activationShimDir = shimBinDir(process.env);
+    // SPECIALISTS-4487: when the contract grants python and this activation
+    // carries an identity, the kernel must NOT spawn from the host env. Load
+    // its factory inline with this activation's env overlay (below, at the
+    // resource loader) instead of the path-loaded copy; any load failure
+    // keeps the path load and the warning that follows.
+    const pythonKernelPath = resolvePiExtensionsPythonKernelPath();
+    const loadedPythonKernel =
+      effectiveToolContract.toolsList.includes('python') &&
+      pythonKernelPath !== null &&
+      hasActivationEnv(activationEnv, activationShimDir, dispatcherEnv.unset)
+        ? await this.loadPythonKernelFactory(pythonKernelPath)
+        : undefined;
+    // Capability gate: an install predating envOverlay ignores the option, so
+    // applying it there would only silence the warning while the leak stays.
+    // Only a build exporting PYTHON_KERNEL_ENV_OVERLAY_SUPPORT replaces the
+    // path load; anything else keeps the path load and the warning below.
+    const pythonKernelFactory = loadedPythonKernel?.supportsEnvOverlay ? loadedPythonKernel.factory : undefined;
     // Visibility for the one limit the hook cannot cover: a tool whose child inherits the
     // host env runs as the dispatcher, not as this activation (SPECIALISTS-4487).
     const uncoveredSpawns = uncoveredHostEnvSpawns(effectiveToolContract.toolsList);
-    if (uncoveredSpawns.length > 0 && hasActivationEnv(activationEnv, activationShimDir, dispatcherEnv.unset)) {
+    if (uncoveredSpawns.length > 0 && pythonKernelFactory === undefined && hasActivationEnv(activationEnv, activationShimDir, dispatcherEnv.unset)) {
       warnIdentityEnv(
         `activation ${activationId} grants ${uncoveredSpawns.join(', ')}, whose child processes ` +
         `inherit the dispatching session's identity rather than the activation's ` +
@@ -2738,10 +2774,31 @@ export class NativeActivationHost {
       });
     }
     try {
+    const extensionPaths = [...curatedExtensions.all, ...dynamicExtensions];
     const resourceLoader = createActivationResourceLoader(sdk, {
       cwd: workspace.worktreePath,
       skillPaths: specialist.specialist.skills?.paths ?? [],
-      extensionPaths: [...curatedExtensions.all, ...dynamicExtensions],
+      // Inline python-kernel factory (SPECIALISTS-4487) replaces the path load
+      // for this activation, so the tool registers once — with the overlay.
+      extensionPaths: pythonKernelFactory !== undefined
+        ? extensionPaths.filter((path) => path !== pythonKernelPath)
+        : extensionPaths,
+      ...(pythonKernelFactory !== undefined
+        ? {
+            extensionFactories: [{
+              name: PYTHON_KERNEL_FACTORY_NAME,
+              factory: (pi: unknown) => pythonKernelFactory(pi, {
+                envOverlay: pythonKernelEnvOverlay(activationEnv, {
+                  shimDir: activationShimDir,
+                  unset: dispatcherEnv.unset,
+                  inheritedPath: process.env.PATH,
+                }),
+              }),
+              replaceable: true,
+              builtin: true,
+            }],
+          }
+        : {}),
       rolePrompt: { text: systemPrompt.text, mode: specialist.specialist.prompt.system_prompt_mode },
     });
     await resourceLoader.reload();

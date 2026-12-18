@@ -41,6 +41,7 @@
 import { contractToMarkdown } from './contract-markdown.js';
 import { SpecialistLoader, type StallDetectionConfig } from '../specialist/loader.js';
 import { type IdentityEnvRun } from '../pi/identity-env.js';
+import { type LoadedPythonKernel } from '../pi/python-kernel-extension.js';
 import { type ResolvedToolContract } from '../specialist/resolved-tool-contract.js';
 /** The granted tools whose child processes the activation's identity cannot reach. */
 export declare function uncoveredHostEnvSpawns(toolsList: readonly string[]): string[];
@@ -339,6 +340,12 @@ export declare function createActivationResourceLoader(sdk: PiSdk, options: {
     cwd: string;
     skillPaths: string[];
     extensionPaths?: string[];
+    extensionFactories?: Array<{
+        name: string;
+        factory: unknown;
+        replaceable?: boolean;
+        builtin?: boolean;
+    }>;
     rolePrompt?: {
         text: string;
         mode?: 'append' | 'replace';
@@ -439,6 +446,12 @@ export interface NativeActivationHostDeps {
      * the HOST machine happens to have (SPECIALISTS-4423 F3).
      */
     identityEnvRun?: IdentityEnvRun;
+    /**
+     * Injected for tests: loads the python-kernel factory for inline registration
+     * with a per-activation env overlay (SPECIALISTS-4487). Defaults to importing
+     * the resolved python-kernel entrypoint; undefined means path-load fallback.
+     */
+    loadPythonKernelFactory?: (path: string) => Promise<LoadedPythonKernel | undefined>;
     /** Defaults to `process.cwd()`. */
     cwd?: string;
     /** The isolated worktree a writer runs in. Defaults to `provisionWriterWorkspace` (git). */
@@ -580,6 +593,7 @@ export declare class NativeActivationHost {
     private readonly loadSdk;
     /** See `NativeActivationHostDeps.identityEnvRun`; undefined means the real `xt`. */
     private readonly identityEnvRun?;
+    private readonly loadPythonKernelFactory;
     private readonly cwd;
     private readonly provisionWriterWorkspace;
     private readonly prBody;
