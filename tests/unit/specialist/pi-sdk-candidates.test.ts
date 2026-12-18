@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { PI_SDK_PACKAGE, piSdkCandidates } from '../../../src/activation/pi-sdk.js';
+import { resolveGlobalNodeModulesDirs } from '../../../src/pi/session.js';
 
 const FIRST_ROOT = '/fake/bun/lib/node_modules';
 const NVM_ROOT = '/fake/nvm/lib/node_modules';
@@ -29,19 +30,27 @@ describe('piSdkCandidates', () => {
   // its root must outrank the package-manager globals once PI_NPM_GLOBAL_DIR is absent.
   const MANAGED_INSTALL = '/fake/home/.pi/agent/install';
   const MANAGED_ROOT = join(MANAGED_INSTALL, 'releases', '1.10.0', 'node_modules');
-  const MANAGED_OLDER_ROOT = join(MANAGED_INSTALL, 'releases', '1.9.0', 'node_modules');
+  // Where a '../../evil' current-version would escape to if validation were removed.
+  const ESCAPED_ROOT = join(MANAGED_INSTALL, 'releases', '../../evil', 'node_modules');
 
-  const managedDeps = (installedAt: string[], extra: { currentVersion?: string; releases?: string[]; env?: Record<string, string> } = {}) => ({
-    env: { NPM_CONFIG_PREFIX: '/fake/nvm', ...(extra.env ?? {}) },
-    home: '/fake/home',
-    execPath: '/fake/bun/bin/bun',
-    readFile: (path: string) => {
-      if (path === join(MANAGED_INSTALL, 'current-version')) return `${extra.currentVersion ?? '1.10.0'}\n`;
-      throw new Error(`unexpected readFile ${path}`);
-    },
-    readDir: (path: string) => (path === join(MANAGED_INSTALL, 'releases') ? (extra.releases ?? ['1.9.0', '1.10.0']) : []),
-    exists: (path: string) => [FIRST_ROOT, MANAGED_ROOT, MANAGED_OLDER_ROOT, NVM_ROOT, ...installedAt].includes(path),
-  });
+  const managedDeps = (installedAt: string[], extra: { currentVersion?: string; currentVersionUnreadable?: boolean; installRoot?: string; env?: Record<string, string> } = {}) => {
+    const installRoot = extra.installRoot ?? MANAGED_INSTALL;
+    const managedRoot = join(installRoot, 'releases', '1.10.0', 'node_modules');
+    return {
+      env: { NPM_CONFIG_PREFIX: '/fake/nvm', ...(extra.env ?? {}) },
+      home: '/fake/home',
+      execPath: '/fake/bun/bin/bun',
+      readFile: (path: string) => {
+        if (path === join(installRoot, 'current-version')) {
+          if (extra.currentVersionUnreadable) throw new Error(`ENOENT ${path}`);
+          return `${extra.currentVersion ?? '1.10.0'}\n`;
+        }
+        throw new Error(`unexpected readFile ${path}`);
+      },
+      readDir: () => [],
+      exists: (path: string) => [FIRST_ROOT, MANAGED_ROOT, managedRoot, ESCAPED_ROOT, NVM_ROOT, ...installedAt].includes(path),
+    };
+  };
 
   it('finds the SDK in the managed current release when no global root holds it (SPECIALISTS-4548)', () => {
     expect(piSdkCandidates(managedDeps([entryIn(MANAGED_ROOT)]))).toEqual([
@@ -50,14 +59,33 @@ describe('piSdkCandidates', () => {
     ]);
   });
 
-  it('falls back to older managed releases, newest first (SPECIALISTS-4548)', () => {
-    const candidates = piSdkCandidates(managedDeps([entryIn(MANAGED_OLDER_ROOT)]));
-    expect(candidates).toEqual([PI_SDK_PACKAGE, pathToFileURL(entryIn(MANAGED_OLDER_ROOT)).href]);
+  it('skips the managed root entirely for a malformed current-version (SPECIALISTS-4548)', () => {
+    const deps = managedDeps([entryIn(ESCAPED_ROOT), entryIn(MANAGED_ROOT)], { currentVersion: '../../evil' });
+    expect(piSdkCandidates(deps)).toEqual([PI_SDK_PACKAGE]);
+    const roots = resolveGlobalNodeModulesDirs({ ...deps, exists: () => true });
+    expect(roots).not.toContain(ESCAPED_ROOT);
+    expect(roots).not.toContain(MANAGED_ROOT);
   });
 
-  it('skips a malformed current-version and keeps scanning valid releases (SPECIALISTS-4548)', () => {
-    const candidates = piSdkCandidates(managedDeps([entryIn(MANAGED_ROOT)], { currentVersion: '../../evil', releases: ['..', '1.10.0'] }));
-    expect(candidates).toEqual([PI_SDK_PACKAGE, pathToFileURL(entryIn(MANAGED_ROOT)).href]);
+  it('honours PI_MANAGED_INSTALL_ROOT over the default home install root (SPECIALISTS-4548)', () => {
+    const customInstall = '/custom/managed-install';
+    const customRoot = join(customInstall, 'releases', '1.10.0', 'node_modules');
+    const candidates = piSdkCandidates(managedDeps([entryIn(customRoot)], { installRoot: customInstall, env: { PI_MANAGED_INSTALL_ROOT: customInstall } }));
+    expect(candidates).toEqual([PI_SDK_PACKAGE, pathToFileURL(entryIn(customRoot)).href]);
+  });
+
+  it('skips the managed root when current-version is unreadable, leaving existing roots unchanged (SPECIALISTS-4548)', () => {
+    const candidates = piSdkCandidates(managedDeps([entryIn(MANAGED_ROOT), entryIn(NVM_ROOT)], { currentVersionUnreadable: true }));
+    expect(candidates).toEqual([PI_SDK_PACKAGE, pathToFileURL(entryIn(NVM_ROOT)).href]);
+  });
+
+  it('puts the managed root ahead of NPM_CONFIG_PREFIX when both hold the SDK (SPECIALISTS-4548)', () => {
+    const candidates = piSdkCandidates(managedDeps([entryIn(MANAGED_ROOT), entryIn(NVM_ROOT)]));
+    expect(candidates).toEqual([
+      PI_SDK_PACKAGE,
+      pathToFileURL(entryIn(MANAGED_ROOT)).href,
+      pathToFileURL(entryIn(NVM_ROOT)).href,
+    ]);
   });
 
   it('keeps PI_NPM_GLOBAL_DIR ahead of the managed root (SPECIALISTS-4548)', () => {
