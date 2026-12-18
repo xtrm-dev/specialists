@@ -133,8 +133,13 @@ export interface AuthorityWriter {
    * the row must go with it — otherwise SessionStart would surface dead work as
    * live (its filter covers settled/disposed, and a stopped row is neither).
    * Settled rows stay: settled means waiting and resumable, never disposed.
+   *
+   * `specialist` is REQUIRED and must match the row's owning specialist
+   * (SPECIALISTS-4399; substrate XTRM-700 option A): removal by activationId
+   * alone let any caller holding the store delete another specialist's live
+   * row. There is no id-only fallback.
    */
-  remove(activationId: string): void;
+  remove(activationId: string, specialist: string): void;
 }
 
 /** Used where authority persistence is genuinely not wanted (unit tests). */
@@ -174,13 +179,17 @@ export function createFileAuthorityWriter(
         // The authority must never fail an activation.
       }
     },
-    remove(activationId): void {
+    remove(activationId, specialist): void {
+      // Missing owner is an error, never a silent id-only delete (SPECIALISTS-4399).
+      if (!specialist) {
+        throw new Error('authority.remove requires the owning specialist (SPECIALISTS-4399)');
+      }
       try {
         const db = openAuthorityDb(dbPath);
         if (!db) return;
         try {
           db.exec(ACTIVATIONS_DDL);
-          db.prepare('DELETE FROM activations WHERE activation_id = ?').run(activationId);
+          db.prepare('DELETE FROM activations WHERE activation_id = ? AND specialist = ?').run(activationId, specialist);
         } finally {
           db.close();
         }

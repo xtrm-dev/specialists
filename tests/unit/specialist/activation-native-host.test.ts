@@ -51,6 +51,7 @@ import { FIX_ROUND_TOOL } from '../../../src/activation/fix-round.js';
 import { buildSystemPrompt } from '../../../src/specialist/system-prompt.js';
 import { resolveOutputContractSchema } from '../../../src/specialist/runner.js';
 import { DispatchRejectedError } from '../../../src/activation/types.js';
+import { createFileAuthorityWriter } from '../../../src/activation/authority-store.js';
 // Writers here run in their non-git temp dir; worktree isolation has its own test (SPECIALISTS-4310).
 import { acquire as acquireLease, leasePath, release as releaseLease, workspaceIdentityFor } from '../../../src/activation/workspace-lease.js';
 import type { PiSdk, PiAgentSessionLike, PiAgentSessionEvent } from '../../../src/activation/pi-sdk.js';
@@ -503,6 +504,34 @@ describe('NativeActivationHost — Phase 1 read-only', () => {
     await host.stop(handle.activationId);
     expect((session as unknown as { disposed: boolean }).disposed).toBe(true);
     expect(host.inspect(handle.activationId)).toBeUndefined();
+  });
+
+  it('stop() removes the authority row when the store requires the owning specialist (SPECIALISTS-4399)', async () => {
+    const record: { createArgs?: Record<string, unknown> } = {};
+    const session = fakeSession({ record });
+    const dbPath = join(hostWorkspace(), 'authority.db');
+    const host = new NativeActivationHost({
+      provisionWriterWorkspace: workspaceIdentityFor,
+      loader: loaderFor(readOnlySpec()),
+      workItems: fakeWorkItems(),
+      loadSdk: async () => makeSdk(record, session),
+      cwd: hostWorkspace(),
+      authority: createFileAuthorityWriter(dbPath),
+    });
+    const handle = await host.start({
+      specialist: 'researcher', issueRef: 'ISSUE-1', requestedByParticipantId: 'coordinator',
+    });
+    await handle.result;
+    // Settled rows persist (resumable) — the row exists while the activation is kept.
+    const { Database } = await import('bun:sqlite');
+    const readRows = () => {
+      const db = new Database(dbPath, { readonly: true }) as unknown as { prepare(sql: string): { all(): unknown[] }; close(): void };
+      try { return db.prepare('SELECT activation_id, specialist FROM activations').all(); } finally { db.close(); }
+    };
+    expect(readRows()).toHaveLength(1);
+    await host.stop(handle.activationId);
+    // forget() supplied the owning specialist, so the owner-scoped delete lands.
+    expect(readRows()).toHaveLength(0);
   });
 
   it('emits admission and lifecycle forensics, including a settled event', async () => {

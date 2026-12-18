@@ -24407,14 +24407,17 @@ function createFileAuthorityWriter(dbPath = resolveAuthorityDbPath()) {
         }
       } catch {}
     },
-    remove(activationId) {
+    remove(activationId, specialist) {
+      if (!specialist) {
+        throw new Error("authority.remove requires the owning specialist (SPECIALISTS-4399)");
+      }
       try {
         const db = openAuthorityDb(dbPath);
         if (!db)
           return;
         try {
           db.exec(ACTIVATIONS_DDL);
-          db.prepare("DELETE FROM activations WHERE activation_id = ?").run(activationId);
+          db.prepare("DELETE FROM activations WHERE activation_id = ? AND specialist = ?").run(activationId, specialist);
         } finally {
           db.close();
         }
@@ -101456,9 +101459,9 @@ class NativeActivationHost {
       this.authority.record(snapshot);
     } catch {}
   }
-  forget(activationId) {
+  forget(activationId, specialist) {
     try {
-      this.authority.remove(activationId);
+      this.authority.remove(activationId, specialist);
     } catch {}
   }
   releaseIfWriter(snapshot, reason) {
@@ -101623,7 +101626,7 @@ class NativeActivationHost {
       record.unsubscribe();
       record.session.dispose();
       record.snapshot.state = "stopped";
-      this.forget(record.snapshot.activationId);
+      this.forget(record.snapshot.activationId, record.snapshot.specialist);
       if (abortTimedOut && (record.snapshot.access === "write" || record.snapshot.leaseWaiver)) {
         this.forensics.emit({
           activationId,

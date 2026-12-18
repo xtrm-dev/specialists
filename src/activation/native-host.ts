@@ -4819,9 +4819,9 @@ export class NativeActivationHost {
    * Mirror disposal to the authority: the row goes with the activation, so
    * SessionStart never surfaces stopped work as live. Guarded like `save`.
    */
-  private forget(activationId: string): void {
+  private forget(activationId: string, specialist: string): void {
     try {
-      this.authority.remove(activationId);
+      this.authority.remove(activationId, specialist);
     } catch {
       // Authority writes never fail an activation.
     }
@@ -5100,7 +5100,7 @@ export class NativeActivationHost {
       record.unsubscribe();
       record.session.dispose();
       record.snapshot.state = 'stopped';
-      this.forget(record.snapshot.activationId);
+      this.forget(record.snapshot.activationId, record.snapshot.specialist);
       if (abortTimedOut && (record.snapshot.access === 'write' || record.snapshot.leaseWaiver)) {
         this.forensics.emit({
           activationId,
