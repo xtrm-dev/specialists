@@ -823,6 +823,34 @@ export interface GlobalNodeModulesDeps {
   execPath?: string;
   exists?: (path: string) => boolean;
   readDir?: (path: string) => string[];
+  readFile?: (path: string) => string;
+}
+
+/**
+ * The xt-managed pi install's node_modules root (SPECIALISTS-4548): an
+ * xt-launched pi session runs from `$PI_MANAGED_INSTALL_ROOT/releases/<version>/node_modules`
+ * (default `~/.pi/agent/install`), which none of the npm/nvm/bun-global roots
+ * below name — so native dispatch refused every Pi SDK load from such
+ * sessions with PiSdkUnavailableError. The version comes from the launcher's
+ * own `<root>/current-version` pointer. Fail-safe: a missing/unreadable file
+ * or a value that is not a plain dotted version (empty, dot segments, path
+ * separators) skips the managed root entirely — never throws, never escapes
+ * `releases/`.
+ */
+function managedPiNodeModulesRoot(
+  env: NodeJS.ProcessEnv,
+  home: string,
+  readFile: (path: string) => string,
+): string | undefined {
+  const root = env.PI_MANAGED_INSTALL_ROOT || join(home, '.pi', 'agent', 'install');
+  let version: string;
+  try {
+    version = readFile(join(root, 'current-version')).trim();
+  } catch {
+    return undefined;
+  }
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) return undefined;
+  return join(root, 'releases', version, 'node_modules');
 }
 
 /**
@@ -834,9 +862,11 @@ export interface GlobalNodeModulesDeps {
  * Claude plugin spawns its MCP server with `bun` — failed to find `@jaggerxtrm/substrate` that was
  * installed under Node, while the identical code found it when run under `node`.
  *
- * Order is precedence: explicit environment overrides first, then the running interpreter's own
- * prefix, then package-manager globals (npm/bun), then every nvm Node version on the box, newest
- * first. The nvm scan is the durable fallback — it does not depend on which interpreter is asking.
+ * Order is precedence: explicit environment overrides first, then the xt-managed pi install
+ * (the install the running pi itself came from, SPECIALISTS-4548), then the running
+ * interpreter's own prefix, then package-manager globals (npm/bun), then every nvm Node
+ * version on the box, newest first. The nvm scan is the durable fallback — it does not
+ * depend on which interpreter is asking.
  */
 export function resolveGlobalNodeModulesDirs(deps: GlobalNodeModulesDeps = {}): string[] {
   const env = deps.env ?? process.env;
@@ -844,11 +874,13 @@ export function resolveGlobalNodeModulesDirs(deps: GlobalNodeModulesDeps = {}): 
   const execPath = deps.execPath ?? process.execPath;
   const exists = deps.exists ?? existsSync;
   const readDir = deps.readDir ?? ((path: string) => readdirSync(path));
+  const readFile = deps.readFile ?? ((path: string) => readFileSync(path, 'utf8'));
 
   const candidates = [
     env.PI_NPM_GLOBAL_DIR,
     env.NPM_CONFIG_PREFIX ? join(env.NPM_CONFIG_PREFIX, 'lib', 'node_modules') : undefined,
     env.npm_config_prefix ? join(env.npm_config_prefix, 'lib', 'node_modules') : undefined,
+    managedPiNodeModulesRoot(env, home, readFile),
     env.NVM_BIN ? join(dirname(env.NVM_BIN), 'lib', 'node_modules') : undefined,
     // The running interpreter's own install root: Node resolves this to its version's prefix;
     // bun's `<bun>/lib` exists but holds bun's own globals.

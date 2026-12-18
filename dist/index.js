@@ -22866,16 +22866,30 @@ function resolvePiVersion() {
   } catch {}
   return;
 }
+function managedPiNodeModulesRoot(env, home, readFile) {
+  const root = env.PI_MANAGED_INSTALL_ROOT || join19(home, ".pi", "agent", "install");
+  let version;
+  try {
+    version = readFile(join19(root, "current-version")).trim();
+  } catch {
+    return;
+  }
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version))
+    return;
+  return join19(root, "releases", version, "node_modules");
+}
 function resolveGlobalNodeModulesDirs(deps = {}) {
   const env = deps.env ?? process.env;
   const home = deps.home ?? homedir4();
   const execPath = deps.execPath ?? process.execPath;
   const exists = deps.exists ?? existsSync17;
   const readDir = deps.readDir ?? ((path) => readdirSync5(path));
+  const readFile = deps.readFile ?? ((path) => readFileSync12(path, "utf8"));
   const candidates = [
     env.PI_NPM_GLOBAL_DIR,
     env.NPM_CONFIG_PREFIX ? join19(env.NPM_CONFIG_PREFIX, "lib", "node_modules") : undefined,
     env.npm_config_prefix ? join19(env.npm_config_prefix, "lib", "node_modules") : undefined,
+    managedPiNodeModulesRoot(env, home, readFile),
     env.NVM_BIN ? join19(dirname12(env.NVM_BIN), "lib", "node_modules") : undefined,
     join19(dirname12(dirname12(execPath)), "lib", "node_modules"),
     env.BUN_INSTALL ? join19(env.BUN_INSTALL, "install", "global", "node_modules") : undefined,
