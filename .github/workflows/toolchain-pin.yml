@@ -52,6 +52,19 @@ jobs:
           done
           exit "$status"
 
+      - name: Assert the Dockerfile uses the pinned bun version
+        run: |
+          pinned="${{ steps.pin.outputs.bun }}"
+          echo "package.json pins bun ${pinned}"
+          status=0
+          while read -r version; do
+            if [ -n "$version" ] && [ "$version" != "$pinned" ]; then
+              echo "::error file=Dockerfile::builds with bun ${version}, but package.json pins ${pinned}"
+              status=1
+            fi
+          done < <(grep -oE 'oven/bun:[0-9]+\.[0-9]+\.[0-9]+' Dockerfile | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | sort -u)
+          exit "$status"
+
       - name: Report the local builder requirement
         run: |
           echo "Build dist with the pinned version so 'git diff --exit-code -- dist/' stays clean:"
