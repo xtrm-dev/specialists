@@ -1,8 +1,7 @@
-// ISSUE: SPECIALISTS-121 — quarantined from the default test baseline.
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve, isAbsolute } from 'node:path';
+import { join, resolve, isAbsolute, sep } from 'node:path';
 import { validateBeforeRun } from '../../../src/specialist/runner.js';
 import { SpecialistLoader } from '../../../src/specialist/loader.js';
 import { isBareLogicalSkillName, resolveBareLogicalSkill } from '../../../src/specialist/project-pack-skill-resolver.js';
@@ -101,11 +100,16 @@ describe('interactive startup: skills are reachable from Pi and Claude session r
   for (const [surface, root] of Object.entries(STARTUP_ROOTS)) {
     it(`global skills resolve under the ${surface} startup root`, () => {
       if (!existsSync(GLOBAL_SKILLS_ROOT) || !existsSync(root)) return;
-      const globalSkills = declaredPaths().filter((entry) => entry.path.startsWith('~/.xtrm/skills/default/'));
+      // SPECIALISTS-4566: specs now declare bare logical names (resolved via
+      // resolveBareLogicalSkill) instead of ~/... paths, so classify by the
+      // RESOLVED location under the global root, not the textual prefix.
+      const globalSkills = declaredPaths()
+        .map((entry) => ({ ...entry, resolved: resolveLikeLoader(entry.path) }))
+        .filter((entry) => entry.resolved.startsWith(GLOBAL_SKILLS_ROOT + sep));
       expect(globalSkills.length).toBeGreaterThan(0);
 
       const unreachable = globalSkills.filter((entry) => {
-        const relative = entry.path.replace('~/.xtrm/skills/default/', '');
+        const relative = entry.resolved.slice(GLOBAL_SKILLS_ROOT.length + 1);
         return !existsSync(join(root, relative));
       });
       expect(unreachable).toEqual([]);

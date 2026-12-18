@@ -48,7 +48,6 @@ const quarantined = [
   'tests/unit/specialist/node-contract.consistency.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/specialist/node-coordinator-contract.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/specialist/node-supervisor-recovery.test.ts', // ISSUE: SPECIALISTS-121
-  'tests/unit/specialist/skill-paths.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/specialist/supervisor-sigterm-append.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/specialist/supervisor-waiting-auto-close.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/specialist/supervisor.test.ts', // ISSUE: SPECIALISTS-121 — FIFO hang in worktree context (fix SPECIALISTS-479, done; re-enablement owned by SPECIALISTS-121), run in isolation via `bun run test:supervisor`
