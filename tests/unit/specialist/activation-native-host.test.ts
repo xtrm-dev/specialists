@@ -3568,9 +3568,12 @@ describe('pre-scripts and curated extensions (SPECIALISTS-6)', () => {
       }),
       loadPythonKernelFactory: async (path) => {
         expect(path).toBe(PY_KERNEL);
-        return ((_pi: unknown, opts?: { envOverlay?: Record<string, string | undefined> }) => {
-          factoryCalls.push({ opts });
-        }) as never;
+        return {
+          supportsEnvOverlay: true,
+          factory: ((_pi: unknown, opts?: { envOverlay?: Record<string, string | undefined> }) => {
+            factoryCalls.push({ opts });
+          }) as never,
+        };
       },
     });
     try {
@@ -3601,6 +3604,52 @@ describe('pre-scripts and curated extensions (SPECIALISTS-6)', () => {
       SUBSTRATE_HOLDER: expect.stringMatching(/^sp-researcher-act/),
       GIT_AUTHOR_NAME: 'xtrm-reviewer',
     });
+  });
+
+  it('keeps the path load and the warning when the installed kernel lacks envOverlay support (SPECIALISTS-4487)', async () => {
+    const record: { createArgs?: Record<string, unknown> } = {};
+    const session = fakeSession({ record });
+    const fixtureRoot = join(hostWorkspace(), 'node_modules');
+    const fixturePkg = join(fixtureRoot, '@jaggerxtrm', 'pi-extensions');
+    mkdirSync(join(fixturePkg, 'extensions', 'python-kernel'), { recursive: true });
+    writeFileSync(join(fixturePkg, 'package.json'), JSON.stringify({ name: '@jaggerxtrm/pi-extensions', version: '0.15.3' }));
+    writeFileSync(join(fixturePkg, 'extensions', 'python-kernel', 'index.ts'), 'export default () => {};');
+    const prevGlobalDir = process.env.PI_NPM_GLOBAL_DIR;
+    process.env.PI_NPM_GLOBAL_DIR = fixtureRoot;
+    let factoryInvocations = 0;
+    const host = new NativeActivationHost({
+      provisionWriterWorkspace: workspaceIdentityFor,
+      loader: loaderFor(specWithScripts([], {
+        permission_required: 'HIGH',
+        extensions: { '@jaggerxtrm/pi-extensions': true },
+      })),
+      workItems: fakeWorkItems(),
+      forensics: collectingSink(),
+      loadSdk: async () => makeSdk(record, session),
+      cwd: hostWorkspace(),
+      identityEnvRun: () => ({
+        status: 0,
+        stdout: JSON.stringify({ env: { XTRM_ROLE: 'reviewer', SUBSTRATE_HOLDER: 'sp-pr-reviewer-4487' } }),
+      }),
+      loadPythonKernelFactory: async () => ({
+        supportsEnvOverlay: false,
+        factory: (() => { factoryInvocations += 1; }) as never,
+      }),
+    });
+    try {
+      await (await host.start({
+        specialist: 'researcher', issueRef: 'ISSUE-1', requestedByParticipantId: 'coordinator',
+      })).result;
+    } finally {
+      if (prevGlobalDir === undefined) delete process.env.PI_NPM_GLOBAL_DIR;
+      else process.env.PI_NPM_GLOBAL_DIR = prevGlobalDir;
+    }
+    const loader = record.createArgs!.resourceLoader as FakeResourceLoader;
+    const paths = loader.options.additionalExtensionPaths as string[];
+    // Incapable install: the proven path load stays, the inline factory is never used.
+    expect(paths).toContain(PY_KERNEL);
+    expect(factoryInvocations).toBe(0);
+    expect(loader.options.extensionFactories ?? []).toEqual([]);
   });
 
   it('injects an installed npm source as its resolved path (unitAI-rx1bu)', async () => {

@@ -96,7 +96,7 @@ import { hasActivationEnv, pythonKernelEnvOverlay } from './activation-bash-env.
 import {
   loadPythonKernelFactory,
   resolvePiExtensionsPythonKernelPath,
-  type PythonKernelExtensionFactory,
+  type LoadedPythonKernel,
 } from '../pi/python-kernel-extension.js';
 import { bridgeGitBlockOmitted, scopeBridgedChildEnv } from './bridge-child-env.js';
 import {
@@ -1149,7 +1149,7 @@ export interface NativeActivationHostDeps {
    * with a per-activation env overlay (SPECIALISTS-4487). Defaults to importing
    * the resolved python-kernel entrypoint; undefined means path-load fallback.
    */
-  loadPythonKernelFactory?: (path: string) => Promise<PythonKernelExtensionFactory | undefined>;
+  loadPythonKernelFactory?: (path: string) => Promise<LoadedPythonKernel | undefined>;
   /** Defaults to `process.cwd()`. */
   cwd?: string;
   /** The isolated worktree a writer runs in. Defaults to `provisionWriterWorkspace` (git). */
@@ -1327,7 +1327,7 @@ export class NativeActivationHost {
   private readonly loadSdk: () => Promise<PiSdk>;
   /** See `NativeActivationHostDeps.identityEnvRun`; undefined means the real `xt`. */
   private readonly identityEnvRun?: IdentityEnvRun;
-  private readonly loadPythonKernelFactory: (path: string) => Promise<PythonKernelExtensionFactory | undefined>;
+  private readonly loadPythonKernelFactory: (path: string) => Promise<LoadedPythonKernel | undefined>;
   private readonly cwd: string;
   private readonly provisionWriterWorkspace: (cwd: string, issueRef: string, role: string) => ProvisionedWorkspace;
   private readonly prBody: (pr: string) => Promise<string>;
@@ -2668,12 +2668,17 @@ export class NativeActivationHost {
     // resource loader) instead of the path-loaded copy; any load failure
     // keeps the path load and the warning that follows.
     const pythonKernelPath = resolvePiExtensionsPythonKernelPath();
-    const pythonKernelFactory =
+    const loadedPythonKernel =
       effectiveToolContract.toolsList.includes('python') &&
       pythonKernelPath !== null &&
       hasActivationEnv(activationEnv, activationShimDir, dispatcherEnv.unset)
         ? await this.loadPythonKernelFactory(pythonKernelPath)
         : undefined;
+    // Capability gate: an install predating envOverlay ignores the option, so
+    // applying it there would only silence the warning while the leak stays.
+    // Only a build exporting PYTHON_KERNEL_ENV_OVERLAY_SUPPORT replaces the
+    // path load; anything else keeps the path load and the warning below.
+    const pythonKernelFactory = loadedPythonKernel?.supportsEnvOverlay ? loadedPythonKernel.factory : undefined;
     // Visibility for the one limit the hook cannot cover: a tool whose child inherits the
     // host env runs as the dispatcher, not as this activation (SPECIALISTS-4487).
     const uncoveredSpawns = uncoveredHostEnvSpawns(effectiveToolContract.toolsList);

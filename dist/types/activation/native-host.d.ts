@@ -41,7 +41,7 @@
 import { contractToMarkdown } from './contract-markdown.js';
 import { SpecialistLoader, type StallDetectionConfig } from '../specialist/loader.js';
 import { type IdentityEnvRun } from '../pi/identity-env.js';
-import { type PythonKernelExtensionFactory } from '../pi/python-kernel-extension.js';
+import { type LoadedPythonKernel } from '../pi/python-kernel-extension.js';
 import { type ResolvedToolContract } from '../specialist/resolved-tool-contract.js';
 /** The granted tools whose child processes the activation's identity cannot reach. */
 export declare function uncoveredHostEnvSpawns(toolsList: readonly string[]): string[];
@@ -451,7 +451,7 @@ export interface NativeActivationHostDeps {
      * with a per-activation env overlay (SPECIALISTS-4487). Defaults to importing
      * the resolved python-kernel entrypoint; undefined means path-load fallback.
      */
-    loadPythonKernelFactory?: (path: string) => Promise<PythonKernelExtensionFactory | undefined>;
+    loadPythonKernelFactory?: (path: string) => Promise<LoadedPythonKernel | undefined>;
     /** Defaults to `process.cwd()`. */
     cwd?: string;
     /** The isolated worktree a writer runs in. Defaults to `provisionWriterWorkspace` (git). */

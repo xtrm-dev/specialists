@@ -21795,7 +21795,12 @@ function resolvePiExtensionsPythonKernelPath() {
 async function loadPythonKernelFactory(path) {
   try {
     const mod = await import(pathToFileURL(path).href);
-    return typeof mod.default === "function" ? mod.default : undefined;
+    if (typeof mod.default !== "function")
+      return;
+    return {
+      factory: mod.default,
+      supportsEnvOverlay: mod.PYTHON_KERNEL_ENV_OVERLAY_SUPPORT === true
+    };
   } catch {
     return;
   }
@@ -99838,7 +99843,8 @@ class NativeActivationHost {
     Object.assign(activationEnv, dispatcherEnv.env);
     const activationShimDir = shimBinDir(process.env);
     const pythonKernelPath = resolvePiExtensionsPythonKernelPath();
-    const pythonKernelFactory = effectiveToolContract.toolsList.includes("python") && pythonKernelPath !== null && hasActivationEnv(activationEnv, activationShimDir, dispatcherEnv.unset) ? await this.loadPythonKernelFactory(pythonKernelPath) : undefined;
+    const loadedPythonKernel = effectiveToolContract.toolsList.includes("python") && pythonKernelPath !== null && hasActivationEnv(activationEnv, activationShimDir, dispatcherEnv.unset) ? await this.loadPythonKernelFactory(pythonKernelPath) : undefined;
+    const pythonKernelFactory = loadedPythonKernel?.supportsEnvOverlay ? loadedPythonKernel.factory : undefined;
     const uncoveredSpawns = uncoveredHostEnvSpawns(effectiveToolContract.toolsList);
     if (uncoveredSpawns.length > 0 && pythonKernelFactory === undefined && hasActivationEnv(activationEnv, activationShimDir, dispatcherEnv.unset)) {
       warnIdentityEnv(`activation ${activationId} grants ${uncoveredSpawns.join(", ")}, whose child processes ` + `inherit the dispatching session's identity rather than the activation's ` + `(SPECIALISTS-4487); its bash and powershell calls carry the activation's`);

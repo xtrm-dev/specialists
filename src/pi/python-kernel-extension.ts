@@ -58,15 +58,33 @@ export type PythonKernelExtensionFactory = (
   opts?: { envOverlay?: Record<string, string | undefined> },
 ) => void;
 
+/** A loaded python-kernel factory plus its env-overlay capability. */
+export interface LoadedPythonKernel {
+  factory: PythonKernelExtensionFactory;
+  /**
+   * True only when the loaded build exports PYTHON_KERNEL_ENV_OVERLAY_SUPPORT
+   * (core >= the envOverlay release). Older installs ignore the option and
+   * spawn from the host env — callers must keep the visible fallback for them.
+   */
+  supportsEnvOverlay: boolean;
+}
+
 /**
  * Load the python-kernel factory from its resolved entry path. Returns
  * undefined when the module cannot load or exports no factory (e.g. a Node host
  * that cannot import the TS entrypoint) — callers fall back to path loading.
  */
-export async function loadPythonKernelFactory(path: string): Promise<PythonKernelExtensionFactory | undefined> {
+export async function loadPythonKernelFactory(path: string): Promise<LoadedPythonKernel | undefined> {
   try {
-    const mod = (await import(pathToFileURL(path).href)) as { default?: unknown };
-    return typeof mod.default === 'function' ? (mod.default as PythonKernelExtensionFactory) : undefined;
+    const mod = (await import(pathToFileURL(path).href)) as {
+      default?: unknown;
+      PYTHON_KERNEL_ENV_OVERLAY_SUPPORT?: unknown;
+    };
+    if (typeof mod.default !== 'function') return undefined;
+    return {
+      factory: mod.default as PythonKernelExtensionFactory,
+      supportsEnvOverlay: mod.PYTHON_KERNEL_ENV_OVERLAY_SUPPORT === true,
+    };
   } catch {
     return undefined;
   }

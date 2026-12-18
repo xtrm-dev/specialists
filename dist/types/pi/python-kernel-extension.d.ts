@@ -12,12 +12,22 @@ export declare function __resetPiExtensionsPythonKernelPathCacheForTest(): void;
 export type PythonKernelExtensionFactory = (pi: unknown, opts?: {
     envOverlay?: Record<string, string | undefined>;
 }) => void;
+/** A loaded python-kernel factory plus its env-overlay capability. */
+export interface LoadedPythonKernel {
+    factory: PythonKernelExtensionFactory;
+    /**
+     * True only when the loaded build exports PYTHON_KERNEL_ENV_OVERLAY_SUPPORT
+     * (core >= the envOverlay release). Older installs ignore the option and
+     * spawn from the host env — callers must keep the visible fallback for them.
+     */
+    supportsEnvOverlay: boolean;
+}
 /**
  * Load the python-kernel factory from its resolved entry path. Returns
  * undefined when the module cannot load or exports no factory (e.g. a Node host
  * that cannot import the TS entrypoint) — callers fall back to path loading.
  */
-export declare function loadPythonKernelFactory(path: string): Promise<PythonKernelExtensionFactory | undefined>;
+export declare function loadPythonKernelFactory(path: string): Promise<LoadedPythonKernel | undefined>;
 export declare function getServiceKnowledgeExtensionPath(): string | null;
 /** Alias used by session.ts injection site. */
 export declare function resolveServiceKnowledgeExtensionPath(): string | null;
