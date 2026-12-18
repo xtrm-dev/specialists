@@ -33,8 +33,8 @@ stale `use_specialist.tool.test.ts` config entry (file deleted in #342).
 newest-first passes; 37 pre-existing failures remain) and stays quarantined —
 unquarantining it would red the default CI job. Its FIFO-hang fix is
 SPECIALISTS-479 (done); re-enablement is owned by SPECIALISTS-121.
-Remaining quarantined: 41 files, all owned by SPECIALISTS-121 (`skill-paths.test.ts`
-restored under SPECIALISTS-4566); per-suite owner issues recorded on
+Remaining quarantined: 40 files, all owned by SPECIALISTS-121 (`skill-paths.test.ts`
+restored under SPECIALISTS-4566, `edit.test.ts` under SPECIALISTS-4563); per-suite owner issues recorded on
 SPECIALISTS-121 carry the red groups.
 
 The lane does **not** hang. It completes inside the 480s bound. The 350 passing tests inside

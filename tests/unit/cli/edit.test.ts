@@ -1,4 +1,3 @@
-// ISSUE: SPECIALISTS-121 — quarantined from the default test baseline.
 // tests/unit/cli/edit.test.ts
 // Tests the parseArgs logic in edit.ts by shimming process.exit + process.argv.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -95,7 +94,9 @@ describe('edit CLI — run() YAML mutations', () => {
 
   beforeEach(async () => {
     tempDir = createTempDir('specialists-edit-test-');
-    const specialistsDir = join(tempDir, 'specialists');
+    // SPECIALISTS-4563: loader scan roots are .specialists/user (user scope) and
+    // config/specialists (package) — the old <cwd>/specialists/ root is unscanned.
+    const specialistsDir = join(tempDir, '.specialists', 'user');
     await mkdir(specialistsDir, { recursive: true });
     specPath = join(specialistsDir, 'test-spec.specialist.json');
     await writeFile(specPath, MINIMAL_YAML, 'utf-8');
@@ -163,7 +164,7 @@ describe('edit CLI — run() YAML mutations', () => {
   });
 
   it('forks default specialist into user layer before edit', async () => {
-    const defaultDir = join(tempDir, '.specialists', 'default');
+    const defaultDir = join(tempDir, 'config', 'specialists');
     await mkdir(defaultDir, { recursive: true });
     const defaultPath = join(defaultDir, 'base.specialist.json');
     await writeFile(defaultPath, JSON.stringify({ specialist: { metadata: { name: 'base', version: '1.0.0', description: 'Base', category: 'test' }, execution: { model: 'anthropic/claude-sonnet-4-6', permission_required: 'LOW', interactive: false }, prompt: { task_template: 'Do $prompt' } } }, null, 2), 'utf-8');

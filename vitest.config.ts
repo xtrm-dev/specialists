@@ -37,7 +37,6 @@ const quarantined = [
   'tests/unit/cli/console-perf.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/cli/console-view-model.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/cli/doctor-drift.test.ts', // ISSUE: SPECIALISTS-121
-  'tests/unit/cli/edit.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/cli/finalize.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/cli/list-rules.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/cli/list.test.ts', // ISSUE: SPECIALISTS-121
