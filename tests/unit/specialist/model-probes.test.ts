@@ -1,4 +1,4 @@
-// ISSUE: xtrm-wiy5n.4.11 — platform-gated skips are intentional.
+// ISSUE: SPECIALISTS-121 — platform-gated skips are intentional.
 import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tempDir } from '../../utils/temp-dir.js';

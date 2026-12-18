@@ -1,6 +1,7 @@
 // tests/unit/specialist/supervisor.test.ts
 // DO NOT add new tests to this file. It is excluded from the default vitest run because of FIFO hang in worktree contexts.
 // Run via `bun run test:supervisor` (sets SPECIALISTS_TEST_QUARANTINED=1 to reach this file in isolation). New tests covering pure functions should go in sibling file (e.g. supervisor-<topic>.test.ts) which IS in default run.
+// Governing issue SPECIALISTS-479 (quarantine annotation re-pointed from unitAI-9n93 in SPECIALISTS-121 phase 2a; file verified 37f|19p in default config 2026-12-18 — listJobs newest-first passes there, remaining failures keep it quarantined).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync, utimesSync, rmSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';

@@ -1,4 +1,4 @@
-// ISSUE: xtrm-wiy5n.4.11 — quarantined from the default test baseline.
+// ISSUE: SPECIALISTS-121 — quarantined from the default test baseline.
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';

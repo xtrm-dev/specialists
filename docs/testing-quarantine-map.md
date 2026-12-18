@@ -1,4 +1,4 @@
-# Quarantine failure map — `xtrm-wiy5n.4.11`
+# Quarantine failure map — `SPECIALISTS-121`
 
 Source of truth for the `quarantined` array in `vitest.config.ts`. Every quarantined file
 appears here exactly once, in a cluster with a root cause, an owner surface, a reproduction
@@ -20,6 +20,21 @@ timeout 480s npm run test:quarantined
 | Restored by this PR | 10 files (8 restored, 2 deleted as dead) |
 | Remaining quarantined | 48 files |
 | Default lane after restoration | `timeout 480s npm test` → 146 files, **1646 passed / 0 failed / 14 skipped**, 87s |
+
+## Phase 2a restoration (2026-12-18, SPECIALISTS-121)
+
+Restored to the default lane after default-config verification (each suite run
+without `SPECIALISTS_TEST_QUARANTINED`): `doctor.test.ts`, `init.test.ts`,
+`worktree.test.ts`, `script-runner.test.ts` (template `$pre_script_output`
+placeholder fix). Deleted as obsolete: `beads-commit-gate.test.ts`
+(its `.xtrm/hooks/beads-gate-core.mjs` hook was untracked in bc71b97a) and the
+stale `use_specialist.tool.test.ts` config entry (file deleted in #342).
+`supervisor.test.ts` was verified in the default config twice (listJobs
+newest-first passes; 37 pre-existing failures remain) and stays quarantined
+under SPECIALISTS-479 — unquarantining it would red the default CI job.
+Remaining quarantined: 42 files (41 under SPECIALISTS-121 + supervisor.test.ts
+under SPECIALISTS-479); per-suite owner issues recorded on SPECIALISTS-121
+carry the red groups.
 
 The lane does **not** hang. It completes inside the 480s bound. The 350 passing tests inside
 the quarantine are the measure of the harm: they are real coverage that CI does not run.

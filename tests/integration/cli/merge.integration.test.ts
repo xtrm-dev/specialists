@@ -1,4 +1,4 @@
-// ISSUE: xtrm-wiy5n.4.11 — quarantined from the default test baseline.
+// ISSUE: SPECIALISTS-121 — quarantined from the default test baseline.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdir, readFile, rm, writeFile, chmod } from 'node:fs/promises';
 import { execSync, spawnSync } from 'node:child_process';

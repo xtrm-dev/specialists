@@ -8,7 +8,7 @@ describe('BEAD_ID_PATTERN', () => {
       'unitAI-63xi3',
       'unitAI-63xi3.1',
       'unitAI-tpafe.6.2',
-      'xtrm-wiy5n.4.11',
+      'SPECIALISTS-121',
       'a',
       'A1',
       'proj-alpha_beta',

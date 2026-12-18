@@ -7,7 +7,7 @@
 // the documented "no dispatcher" state.
 //
 // NOTE: this lives outside tests/unit/cli/run.test.ts (quarantined under
-// xtrm-wiy5n.4.11) so the lineage contract runs in the default baseline.
+// SPECIALISTS-121) so the lineage contract runs in the default baseline.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as childProcess from 'node:child_process';

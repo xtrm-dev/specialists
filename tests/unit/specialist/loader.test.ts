@@ -1,5 +1,5 @@
 // tests/unit/specialist/loader.test.ts
-// ISSUE: xtrm-wiy5n.4.11 — static skip remains tracked.
+// ISSUE: SPECIALISTS-121 — static skip remains tracked.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { writeFile, mkdir, utimes, symlink } from 'node:fs/promises';
 import { join } from 'node:path';

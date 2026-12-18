@@ -1,4 +1,4 @@
-// ISSUE: xtrm-wiy5n.4.11 — capability-gated skip is intentional.
+// ISSUE: SPECIALISTS-121 — capability-gated skip is intentional.
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
