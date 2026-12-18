@@ -54,7 +54,7 @@ export type WorkspaceAccess = 'read' | 'write';
  * Mirrors `thinking_level` in `src/specialist/schema.ts` — a manual dispatch override is
  * constrained to the same set, never a free-form string the session would reject mid-turn.
  */
-export declare const THINKING_LEVELS: readonly ["off", "minimal", "low", "medium", "high", "xhigh"];
+export declare const THINKING_LEVELS: readonly ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'];
 export type ThinkingLevel = typeof THINKING_LEVELS[number];
 /** Where a fix-round executor works. See `ActivationRequest.fixRound`. */
 export interface FixRoundPlacement {

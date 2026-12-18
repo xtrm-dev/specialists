@@ -135,7 +135,7 @@ export interface BlockerIssue {
  */
 export declare const INLINE_PARENT_TERMINAL_STATES: ReadonlySet<string>;
 /** Substrate issue kinds an ad hoc dispatch may create — never `epic`. */
-export declare const INLINE_ISSUE_KINDS: readonly ["task", "bug", "research", "decision", "followup"];
+export declare const INLINE_ISSUE_KINDS: readonly ['task', 'bug', 'research', 'decision', 'followup'];
 export type InlineIssueKind = (typeof INLINE_ISSUE_KINDS)[number];
 /**
  * Default kind for an auto-created issue, derived from the Specialist's
@@ -611,14 +611,14 @@ export interface OpenWorkItemsOptions {
  * package; a package shipping neither installs green and then fails at dispatch, which is the
  * shape the doctor check exists to surface. One list, so the two cannot disagree.
  */
-export declare const SUBSTRATE_REQUIRED_MODULES: readonly ["src/store/migrations/runner.ts", "src/service/issue-service.ts", "src/service/journal-service.ts", "src/service/provenance-service.ts", "src/workitems/substrate-store.ts", "src/workitems/dispatch-gate.ts"];
+export declare const SUBSTRATE_REQUIRED_MODULES: readonly ['src/store/migrations/runner.ts', 'src/service/issue-service.ts', 'src/service/journal-service.ts', 'src/service/provenance-service.ts', 'src/workitems/substrate-store.ts', 'src/workitems/dispatch-gate.ts'];
 /**
  * IssueService methods this build calls through the port. Separate from the module list on
  * purpose: a Substrate that ships every required module can still lack a method the boundary
  * relies on. The install then looks healthy and every native dispatch is refused at admission
  * (`context_unresolvable`) instead of the upgrade being named once, at open time.
  */
-export declare const SUBSTRATE_REQUIRED_ISSUE_METHODS: readonly ["getResolvedContext"];
+export declare const SUBSTRATE_REQUIRED_ISSUE_METHODS: readonly ['getResolvedContext'];
 /** Required IssueService methods a loaded `issue-service` module does not implement. */
 export declare function missingSubstrateIssueMethodsIn(issueServiceModule: Record<string, unknown>): string[];
 /**

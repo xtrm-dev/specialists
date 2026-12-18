@@ -173,11 +173,11 @@ export declare const specialistDispatchSchema: z.ZodObject<{
     title: z.ZodOptional<z.ZodString>;
     parent_ref: z.ZodOptional<z.ZodString>;
     kind: z.ZodOptional<z.ZodEnum<{
+        bug: "bug";
+        decision: "decision";
+        followup: "followup";
         research: "research";
         task: "task";
-        decision: "decision";
-        bug: "bug";
-        followup: "followup";
     }>>;
     pr: z.ZodOptional<z.ZodString>;
     head_sha: z.ZodOptional<z.ZodString>;
@@ -186,11 +186,11 @@ export declare const specialistDispatchSchema: z.ZodObject<{
     host_budget_override: z.ZodOptional<z.ZodString>;
     model_override: z.ZodOptional<z.ZodString>;
     thinking_override: z.ZodOptional<z.ZodEnum<{
-        off: "off";
-        minimal: "minimal";
+        high: "high";
         low: "low";
         medium: "medium";
-        high: "high";
+        minimal: "minimal";
+        off: "off";
         xhigh: "xhigh";
     }>>;
     requested_by: z.ZodOptional<z.ZodString>;
@@ -206,7 +206,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
     warn?: (message: string) => void;
     now?: () => number;
 }): {
-    name: "specialist_dispatch";
+    name: 'specialist_dispatch';
     description: string;
     inputSchema: z.ZodObject<{
         full: z.ZodOptional<z.ZodBoolean>;
@@ -217,11 +217,11 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         title: z.ZodOptional<z.ZodString>;
         parent_ref: z.ZodOptional<z.ZodString>;
         kind: z.ZodOptional<z.ZodEnum<{
+            bug: "bug";
+            decision: "decision";
+            followup: "followup";
             research: "research";
             task: "task";
-            decision: "decision";
-            bug: "bug";
-            followup: "followup";
         }>>;
         pr: z.ZodOptional<z.ZodString>;
         head_sha: z.ZodOptional<z.ZodString>;
@@ -230,19 +230,20 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         host_budget_override: z.ZodOptional<z.ZodString>;
         model_override: z.ZodOptional<z.ZodString>;
         thinking_override: z.ZodOptional<z.ZodEnum<{
-            off: "off";
-            minimal: "minimal";
+            high: "high";
             low: "low";
             medium: "medium";
-            high: "high";
+            minimal: "minimal";
+            off: "off";
             xhigh: "xhigh";
         }>>;
         requested_by: z.ZodOptional<z.ZodString>;
         coordinator_session_id: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>;
     execute(input: z.infer<typeof specialistDispatchSchema>): Promise<{
-        build?: string | undefined;
-        missing?: string[] | undefined;
+        status: 'rejected';
+        reason: string;
+        fix?: string | undefined;
         detail?: {
             specialist?: string;
             issueRef?: string;
@@ -254,22 +255,67 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
             created_ref?: string;
             note?: string;
         } | undefined;
-        fix?: string | undefined;
-        status: "rejected";
-        reason: string;
+        missing?: string[] | undefined;
+        build?: string | undefined;
     } | {
+        activation_id: string;
+        specialist: string;
+        bead_id: string;
+        issue_ref: string;
+        state: string;
+        access: 'read' | 'write';
+        /** Present only when the activation runs under a lease waiver. Absent otherwise. */
+        lease_waiver?: true;
+        resolved_model: string;
+        thinking_level?: string;
+        elapsed_s: number;
+        turn_count?: number;
+        token_usage?: ActivationTokenUsage;
+        purpose?: string;
+        result_status?: string;
+        wake_notice?: undefined;
+        status: 'dispatched';
+        review?: Record<string, unknown> | undefined;
+        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
+        created_issue_ref?: string | undefined;
+        created_issue_note?: string | undefined;
+        created_bead_id?: string | undefined;
+        created_bead_note?: string | undefined;
         step_contract: {
             root_work_ref: string;
             inputs: number;
             outputs: number;
         };
+    } | {
+        activation_id: string;
+        specialist: string;
+        bead_id: string;
+        issue_ref: string;
+        state: string;
+        access: 'read' | 'write';
+        /** Present only when the activation runs under a lease waiver. Absent otherwise. */
+        lease_waiver?: true;
+        resolved_model: string;
+        thinking_level?: string;
+        elapsed_s: number;
+        turn_count?: number;
+        token_usage?: ActivationTokenUsage;
+        purpose?: string;
+        result_status?: string;
+        wake_notice: string;
+        status: 'dispatched';
+        review?: Record<string, unknown> | undefined;
+        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
         created_issue_ref?: string | undefined;
         created_issue_note?: string | undefined;
         created_bead_id?: string | undefined;
         created_bead_note?: string | undefined;
-        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
-        review?: Record<string, unknown> | undefined;
-        wake_notice?: undefined;
+        step_contract: {
+            root_work_ref: string;
+            inputs: number;
+            outputs: number;
+        };
+    } | {
         activation_id: string;
         participant_id: string;
         attempt_id: string;
@@ -281,7 +327,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         contract_hash: string;
         execution_binding_id: string;
         state: string;
-        access: "read" | "write";
+        access: 'read' | 'write';
         /** Present only when the activation runs under a lease waiver: a read-tier specialist
          *  holding a lease on its isolated per-Issue worktree. Absent otherwise. */
         lease_waiver?: true;
@@ -318,20 +364,20 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         tool_contract_notes?: string[];
         /** Spec settings this runtime ignores (SPECIALISTS-52), e.g. legacy-CLI-only beads_* fields. */
         config_notes?: string[];
-        status: "dispatched";
-    } | {
+        wake_notice?: undefined;
+        status: 'dispatched';
+        review?: Record<string, unknown> | undefined;
+        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
+        created_issue_ref?: string | undefined;
+        created_issue_note?: string | undefined;
+        created_bead_id?: string | undefined;
+        created_bead_note?: string | undefined;
         step_contract: {
             root_work_ref: string;
             inputs: number;
             outputs: number;
         };
-        created_issue_ref?: string | undefined;
-        created_issue_note?: string | undefined;
-        created_bead_id?: string | undefined;
-        created_bead_note?: string | undefined;
-        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
-        review?: Record<string, unknown> | undefined;
-        wake_notice: string;
+    } | {
         activation_id: string;
         participant_id: string;
         attempt_id: string;
@@ -343,7 +389,7 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         contract_hash: string;
         execution_binding_id: string;
         state: string;
-        access: "read" | "write";
+        access: 'read' | 'write';
         /** Present only when the activation runs under a lease waiver: a read-tier specialist
          *  holding a lease on its isolated per-Issue worktree. Absent otherwise. */
         lease_waiver?: true;
@@ -380,95 +426,49 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         tool_contract_notes?: string[];
         /** Spec settings this runtime ignores (SPECIALISTS-52), e.g. legacy-CLI-only beads_* fields. */
         config_notes?: string[];
-        status: "dispatched";
-    } | {
-        step_contract: {
-            root_work_ref: string;
-            inputs: number;
-            outputs: number;
-        };
-        created_issue_ref?: string | undefined;
-        created_issue_note?: string | undefined;
-        created_bead_id?: string | undefined;
-        created_bead_note?: string | undefined;
-        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
-        review?: Record<string, unknown> | undefined;
-        wake_notice?: undefined;
-        activation_id: string;
-        specialist: string;
-        bead_id: string;
-        issue_ref: string;
-        state: string;
-        access: "read" | "write";
-        /** Present only when the activation runs under a lease waiver. Absent otherwise. */
-        lease_waiver?: true;
-        resolved_model: string;
-        thinking_level?: string;
-        elapsed_s: number;
-        turn_count?: number;
-        token_usage?: ActivationTokenUsage;
-        purpose?: string;
-        result_status?: string;
-        status: "dispatched";
-    } | {
-        step_contract: {
-            root_work_ref: string;
-            inputs: number;
-            outputs: number;
-        };
-        created_issue_ref?: string | undefined;
-        created_issue_note?: string | undefined;
-        created_bead_id?: string | undefined;
-        created_bead_note?: string | undefined;
-        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
-        review?: Record<string, unknown> | undefined;
         wake_notice: string;
-        activation_id: string;
-        specialist: string;
-        bead_id: string;
-        issue_ref: string;
-        state: string;
-        access: "read" | "write";
-        /** Present only when the activation runs under a lease waiver. Absent otherwise. */
-        lease_waiver?: true;
-        resolved_model: string;
-        thinking_level?: string;
-        elapsed_s: number;
-        turn_count?: number;
-        token_usage?: ActivationTokenUsage;
-        purpose?: string;
-        result_status?: string;
-        status: "dispatched";
-    } | {
+        status: 'dispatched';
+        review?: Record<string, unknown> | undefined;
+        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
+        created_issue_ref?: string | undefined;
+        created_issue_note?: string | undefined;
+        created_bead_id?: string | undefined;
+        created_bead_note?: string | undefined;
         step_contract: {
             root_work_ref: string;
             inputs: number;
             outputs: number;
         };
-        created_issue_ref?: string | undefined;
-        created_issue_note?: string | undefined;
-        created_bead_id?: string | undefined;
-        created_bead_note?: string | undefined;
-        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
-        review?: Record<string, unknown> | undefined;
+    } | {
+        activation_id: string;
         wake_notice?: undefined;
-        activation_id: string;
-        status: "dispatched";
-    } | {
+        status: 'dispatched';
+        review?: Record<string, unknown> | undefined;
+        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
+        created_issue_ref?: string | undefined;
+        created_issue_note?: string | undefined;
+        created_bead_id?: string | undefined;
+        created_bead_note?: string | undefined;
         step_contract: {
             root_work_ref: string;
             inputs: number;
             outputs: number;
         };
+    } | {
+        activation_id: string;
+        wake_notice: string;
+        status: 'dispatched';
+        review?: Record<string, unknown> | undefined;
+        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
         created_issue_ref?: string | undefined;
         created_issue_note?: string | undefined;
         created_bead_id?: string | undefined;
         created_bead_note?: string | undefined;
-        host_budget?: import("../../activation/host-budget.ts").HostBudgetOutcome | undefined;
-        review?: Record<string, unknown> | undefined;
-        wake_notice: string;
-        activation_id: string;
-        status: "dispatched";
+        step_contract: {
+            root_work_ref: string;
+            inputs: number;
+            outputs: number;
+        };
     }>;
 };
 export declare const specialistSteerSchema: z.ZodObject<{
@@ -486,7 +486,7 @@ export declare const specialistSteerSchema: z.ZodObject<{
  * movement. Refusals point at the owning tool (resume/retry/reply/stop).
  */
 export declare function createSpecialistSteerTool(getHost: () => NativeActivationHost): {
-    name: "specialist_steer";
+    name: 'specialist_steer';
     description: string;
     inputSchema: z.ZodObject<{
         full: z.ZodOptional<z.ZodBoolean>;
@@ -494,8 +494,9 @@ export declare function createSpecialistSteerTool(getHost: () => NativeActivatio
         message: z.ZodString;
     }, z.core.$strip>;
     execute(input: z.infer<typeof specialistSteerSchema>): Promise<{
-        build?: string | undefined;
-        missing?: string[] | undefined;
+        status: 'rejected';
+        reason: string;
+        fix?: string | undefined;
         detail?: {
             specialist?: string;
             issueRef?: string;
@@ -507,9 +508,25 @@ export declare function createSpecialistSteerTool(getHost: () => NativeActivatio
             created_ref?: string;
             note?: string;
         } | undefined;
-        fix?: string | undefined;
-        status: "rejected";
-        reason: string;
+        missing?: string[] | undefined;
+        build?: string | undefined;
+    } | {
+        activation_id: string;
+        specialist: string;
+        bead_id: string;
+        issue_ref: string;
+        state: string;
+        access: 'read' | 'write';
+        /** Present only when the activation runs under a lease waiver. Absent otherwise. */
+        lease_waiver?: true;
+        resolved_model: string;
+        thinking_level?: string;
+        elapsed_s: number;
+        turn_count?: number;
+        token_usage?: ActivationTokenUsage;
+        purpose?: string;
+        result_status?: string;
+        status: 'steered';
     } | {
         activation_id: string;
         participant_id: string;
@@ -522,7 +539,7 @@ export declare function createSpecialistSteerTool(getHost: () => NativeActivatio
         contract_hash: string;
         execution_binding_id: string;
         state: string;
-        access: "read" | "write";
+        access: 'read' | 'write';
         /** Present only when the activation runs under a lease waiver: a read-tier specialist
          *  holding a lease on its isolated per-Issue worktree. Absent otherwise. */
         lease_waiver?: true;
@@ -559,27 +576,10 @@ export declare function createSpecialistSteerTool(getHost: () => NativeActivatio
         tool_contract_notes?: string[];
         /** Spec settings this runtime ignores (SPECIALISTS-52), e.g. legacy-CLI-only beads_* fields. */
         config_notes?: string[];
-        status: "steered";
+        status: 'steered';
     } | {
+        status: 'steered';
         activation_id: string;
-        specialist: string;
-        bead_id: string;
-        issue_ref: string;
-        state: string;
-        access: "read" | "write";
-        /** Present only when the activation runs under a lease waiver. Absent otherwise. */
-        lease_waiver?: true;
-        resolved_model: string;
-        thinking_level?: string;
-        elapsed_s: number;
-        turn_count?: number;
-        token_usage?: ActivationTokenUsage;
-        purpose?: string;
-        result_status?: string;
-        status: "steered";
-    } | {
-        activation_id: string;
-        status: "steered";
     }>;
 };
 export declare const specialistReplySchema: z.ZodObject<{
@@ -594,26 +594,26 @@ export declare const specialistReplySchema: z.ZodObject<{
  * into a fresh prompt.
  */
 export declare function createSpecialistReplyTool(getHost: () => NativeActivationHost): {
-    name: "specialist_reply";
+    name: 'specialist_reply';
     description: string;
     inputSchema: z.ZodObject<{
         message_id: z.ZodString;
         body: z.ZodString;
     }, z.core.$strip>;
     execute(input: z.infer<typeof specialistReplySchema>): Promise<{
-        status: "error";
+        status: 'error';
         error: string;
         message_id: string;
         in_reply_to?: undefined;
         activation_id?: undefined;
         attempt_id?: undefined;
     } | {
-        status: "answered";
+        error?: undefined;
+        status: 'answered';
         message_id: string;
         in_reply_to: string | undefined;
         activation_id: string;
         attempt_id: string;
-        error?: undefined;
     }>;
 };
 export declare const specialistStopSchema: z.ZodObject<{
@@ -628,23 +628,23 @@ export declare const specialistStopSchema: z.ZodObject<{
  * the only ordinary path to disposal because settling is not one.
  */
 export declare function createSpecialistStopActivationTool(getHost: () => NativeActivationHost): {
-    name: "specialist_stop_activation";
+    name: 'specialist_stop_activation';
     description: string;
     inputSchema: z.ZodObject<{
         activation_id: z.ZodString;
         reason: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>;
     execute(input: z.infer<typeof specialistStopSchema>): Promise<{
-        status: "error";
+        status: 'error';
         error: string;
         activation_id: string;
     } | {
-        abort_timed_out?: boolean | undefined;
+        error?: undefined;
+        status: 'stopped';
+        activation_id: string;
         cancelled_asks?: string[] | undefined;
         cancelled_asks_note?: string | undefined;
-        status: "stopped";
-        activation_id: string;
-        error?: undefined;
+        abort_timed_out?: boolean | undefined;
     }>;
 };
 export declare const specialistRetrySchema: z.ZodObject<{
@@ -665,7 +665,7 @@ export declare const specialistRetrySchema: z.ZodObject<{
  * an ask answered with specialist_reply; retry is for runs that already died.
  */
 export declare function createSpecialistRetryTool(getHost: () => NativeActivationHost, getPusher?: () => RuntimeEventPusher | undefined): {
-    name: "specialist_retry";
+    name: 'specialist_retry';
     description: string;
     inputSchema: z.ZodObject<{
         full: z.ZodOptional<z.ZodBoolean>;
@@ -674,8 +674,9 @@ export declare function createSpecialistRetryTool(getHost: () => NativeActivatio
         prompt: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>;
     execute(input: z.infer<typeof specialistRetrySchema>): Promise<{
-        build?: string | undefined;
-        missing?: string[] | undefined;
+        status: 'rejected';
+        reason: string;
+        fix?: string | undefined;
         detail?: {
             specialist?: string;
             issueRef?: string;
@@ -687,9 +688,25 @@ export declare function createSpecialistRetryTool(getHost: () => NativeActivatio
             created_ref?: string;
             note?: string;
         } | undefined;
-        fix?: string | undefined;
-        status: "rejected";
-        reason: string;
+        missing?: string[] | undefined;
+        build?: string | undefined;
+    } | {
+        activation_id: string;
+        specialist: string;
+        bead_id: string;
+        issue_ref: string;
+        state: string;
+        access: 'read' | 'write';
+        /** Present only when the activation runs under a lease waiver. Absent otherwise. */
+        lease_waiver?: true;
+        resolved_model: string;
+        thinking_level?: string;
+        elapsed_s: number;
+        turn_count?: number;
+        token_usage?: ActivationTokenUsage;
+        purpose?: string;
+        result_status?: string;
+        status: 'retried';
     } | {
         activation_id: string;
         participant_id: string;
@@ -702,7 +719,7 @@ export declare function createSpecialistRetryTool(getHost: () => NativeActivatio
         contract_hash: string;
         execution_binding_id: string;
         state: string;
-        access: "read" | "write";
+        access: 'read' | 'write';
         /** Present only when the activation runs under a lease waiver: a read-tier specialist
          *  holding a lease on its isolated per-Issue worktree. Absent otherwise. */
         lease_waiver?: true;
@@ -739,27 +756,10 @@ export declare function createSpecialistRetryTool(getHost: () => NativeActivatio
         tool_contract_notes?: string[];
         /** Spec settings this runtime ignores (SPECIALISTS-52), e.g. legacy-CLI-only beads_* fields. */
         config_notes?: string[];
-        status: "retried";
+        status: 'retried';
     } | {
         activation_id: string;
-        specialist: string;
-        bead_id: string;
-        issue_ref: string;
-        state: string;
-        access: "read" | "write";
-        /** Present only when the activation runs under a lease waiver. Absent otherwise. */
-        lease_waiver?: true;
-        resolved_model: string;
-        thinking_level?: string;
-        elapsed_s: number;
-        turn_count?: number;
-        token_usage?: ActivationTokenUsage;
-        purpose?: string;
-        result_status?: string;
-        status: "retried";
-    } | {
-        activation_id: string;
-        status: "retried";
+        status: 'retried';
     }>;
 };
 //# sourceMappingURL=activation.tool.d.ts.map

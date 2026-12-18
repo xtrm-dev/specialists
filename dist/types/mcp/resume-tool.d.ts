@@ -15,7 +15,7 @@ export declare const specialistResumeSchema: z.ZodObject<{
  * `specialist_stop_activation` the irreversible one.
  */
 export declare function createSpecialistResumeTool(getHost: () => NativeActivationHost, getPusher?: () => RuntimeEventPusher | undefined): {
-    name: "specialist_resume";
+    name: 'specialist_resume';
     description: string;
     inputSchema: z.ZodObject<{
         activation_id: z.ZodString;
@@ -23,8 +23,9 @@ export declare function createSpecialistResumeTool(getHost: () => NativeActivati
         full: z.ZodOptional<z.ZodBoolean>;
     }, z.core.$strip>;
     execute(input: z.infer<typeof specialistResumeSchema>): Promise<{
-        build?: string | undefined;
-        missing?: string[] | undefined;
+        status: 'rejected';
+        reason: string;
+        fix?: string | undefined;
         detail?: {
             specialist?: string;
             issueRef?: string;
@@ -36,13 +37,30 @@ export declare function createSpecialistResumeTool(getHost: () => NativeActivati
             created_ref?: string;
             note?: string;
         } | undefined;
-        fix?: string | undefined;
-        status: "rejected";
-        reason: string;
+        missing?: string[] | undefined;
+        build?: string | undefined;
     } | {
-        status: "error";
+        status: 'error';
         error: string;
         activation_id: string;
+    } | {
+        activation_id: string;
+        specialist: string;
+        bead_id: string;
+        issue_ref: string;
+        state: string;
+        access: 'read' | 'write';
+        lease_waiver?: true;
+        resolved_model: string;
+        thinking_level?: string;
+        elapsed_s: number;
+        turn_count?: number;
+        token_usage?: import("../activation/types.js").ActivationTokenUsage;
+        purpose?: string;
+        result_status?: string;
+        error?: undefined;
+        status: 'resumed';
+        previous_attempt_id: string;
     } | {
         activation_id: string;
         participant_id: string;
@@ -55,7 +73,7 @@ export declare function createSpecialistResumeTool(getHost: () => NativeActivati
         contract_hash: string;
         execution_binding_id: string;
         state: string;
-        access: "read" | "write";
+        access: 'read' | 'write';
         lease_waiver?: true;
         worktree_path: string;
         branch?: string;
@@ -72,32 +90,14 @@ export declare function createSpecialistResumeTool(getHost: () => NativeActivati
         last_activity_at: number;
         tool_contract_notes?: string[];
         config_notes?: string[];
-        status: "resumed";
-        previous_attempt_id: string;
         error?: undefined;
+        status: 'resumed';
+        previous_attempt_id: string;
     } | {
-        activation_id: string;
-        specialist: string;
-        bead_id: string;
-        issue_ref: string;
-        state: string;
-        access: "read" | "write";
-        lease_waiver?: true;
-        resolved_model: string;
-        thinking_level?: string;
-        elapsed_s: number;
-        turn_count?: number;
-        token_usage?: import("../activation/types.js").ActivationTokenUsage;
-        purpose?: string;
-        result_status?: string;
-        status: "resumed";
-        previous_attempt_id: string;
         error?: undefined;
-    } | {
         activation_id: string;
-        status: "resumed";
+        status: 'resumed';
         previous_attempt_id: string;
-        error?: undefined;
     }>;
 };
 //# sourceMappingURL=resume-tool.d.ts.map

@@ -33,7 +33,7 @@
  * proceeds and Substrate records what was actually known rather than an adapter literal.
  */
 /** The env keys that describe who dispatched the current process. */
-export declare const DISPATCHER_ENV_KEYS: readonly ["XTRM_DISPATCHER_PARTICIPANT", "XTRM_DISPATCHER_NAME", "XTRM_DISPATCHER_ADDRESS"];
+export declare const DISPATCHER_ENV_KEYS: readonly ['XTRM_DISPATCHER_PARTICIPANT', 'XTRM_DISPATCHER_NAME', 'XTRM_DISPATCHER_ADDRESS'];
 /** Bound on the one CLI lookup per dispatch. */
 export declare const DISPATCHER_LOOKUP_TIMEOUT_MS = 3000;
 /**

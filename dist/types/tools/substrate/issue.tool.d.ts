@@ -3,12 +3,12 @@ export declare const substrateIssueSchema: z.ZodObject<{
     op: z.ZodEnum<{
         create: "create";
         get: "get";
-        resolve: "resolve";
-        update_contract: "update_contract";
-        project_resolve: "project_resolve";
-        project_create: "project_create";
         link_checkout: "link_checkout";
         list_links: "list_links";
+        project_create: "project_create";
+        project_resolve: "project_resolve";
+        resolve: "resolve";
+        update_contract: "update_contract";
     }>;
     ref: z.ZodOptional<z.ZodString>;
     issue_id: z.ZodOptional<z.ZodString>;

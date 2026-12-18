@@ -21,7 +21,7 @@ export declare const specialistStatusSchema: z.ZodObject<{
  *   transport dispatched an activation in order to read it.
  */
 export declare function createSpecialistStatusTool(loader: SpecialistLoader, circuitBreaker: CircuitBreaker, getHost?: () => NativeActivationHost | undefined, getPusher?: () => RuntimeEventPusher | undefined): {
-    name: "specialist_status";
+    name: 'specialist_status';
     description: string;
     inputSchema: z.ZodObject<{
         full: z.ZodOptional<z.ZodBoolean>;
@@ -40,14 +40,18 @@ export declare function createSpecialistStatusTool(loader: SpecialistLoader, cir
         };
         display: FleetDisplayBlock;
     } | {
+        loaded_count?: undefined;
+        activation_results?: undefined;
+        pending_interactions?: undefined;
+        uncertain_workspaces?: undefined;
+        backends_health?: undefined;
         activations: {
-            result_status?: string;
             activation_id: string;
             specialist: string;
             bead_id: string;
             issue_ref: string;
             state: string;
-            access: "read" | "write";
+            access: 'read' | 'write';
             lease_waiver?: true;
             resolved_model: string;
             thinking_level?: string;
@@ -55,14 +59,10 @@ export declare function createSpecialistStatusTool(loader: SpecialistLoader, cir
             turn_count?: number;
             token_usage?: import("../../activation/types.ts").ActivationTokenUsage;
             purpose?: string;
+            result_status?: string;
         }[];
         pending_asks: import("./activation.tool.js").PendingAskCompactView[];
         display: FleetDisplayBlock;
-        loaded_count?: undefined;
-        activation_results?: undefined;
-        pending_interactions?: undefined;
-        uncertain_workspaces?: undefined;
-        backends_health?: undefined;
     }>;
 };
 //# sourceMappingURL=specialist_status.tool.d.ts.map

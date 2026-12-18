@@ -3,14 +3,14 @@ import * as z from 'zod';
 export declare const MAX_PROVENANCE_ENTRIES = 50;
 export declare const substrateProvenanceSchema: z.ZodObject<{
     op: z.ZodEnum<{
-        trace: "trace";
         artifacts: "artifacts";
+        bind_commit: "bind_commit";
         bindings: "bindings";
-        receipts: "receipts";
+        bundle: "bundle";
         find_by_commit: "find_by_commit";
         find_by_pr: "find_by_pr";
-        bind_commit: "bind_commit";
-        bundle: "bundle";
+        receipts: "receipts";
+        trace: "trace";
     }>;
     issue_id: z.ZodOptional<z.ZodString>;
     receipt_id: z.ZodOptional<z.ZodString>;
@@ -47,18 +47,18 @@ export interface ProvenanceServiceLike {
     };
 }
 export declare function createSubstrateProvenanceTool(getProvenance: () => ProvenanceServiceLike | null): {
-    name: "substrate_provenance";
+    name: 'substrate_provenance';
     description: string;
     inputSchema: z.ZodObject<{
         op: z.ZodEnum<{
-            trace: "trace";
             artifacts: "artifacts";
+            bind_commit: "bind_commit";
             bindings: "bindings";
-            receipts: "receipts";
+            bundle: "bundle";
             find_by_commit: "find_by_commit";
             find_by_pr: "find_by_pr";
-            bind_commit: "bind_commit";
-            bundle: "bundle";
+            receipts: "receipts";
+            trace: "trace";
         }>;
         issue_id: z.ZodOptional<z.ZodString>;
         receipt_id: z.ZodOptional<z.ZodString>;
@@ -67,6 +67,10 @@ export declare function createSubstrateProvenanceTool(getProvenance: () => Prove
         live_only: z.ZodOptional<z.ZodBoolean>;
     }, z.core.$strip>;
     execute(input: SubstrateProvenanceInput): Promise<{
+        error?: undefined;
+        total?: undefined;
+        truncated?: undefined;
+        status: string;
         bindings: unknown[];
         bindingsTotal: number;
         bindingsTruncated: boolean;
@@ -83,15 +87,12 @@ export declare function createSubstrateProvenanceTool(getProvenance: () => Prove
         claimsTotal: number;
         externalBindings: unknown[];
         externalBindingsTotal: number;
-        status: string;
-        total?: undefined;
-        truncated?: undefined;
         matches?: undefined;
         artifacts?: undefined;
         receipt?: undefined;
         path?: undefined;
-        error?: undefined;
     } | {
+        error?: undefined;
         status: string;
         bindings: unknown[];
         total: number;
@@ -101,73 +102,72 @@ export declare function createSubstrateProvenanceTool(getProvenance: () => Prove
         artifacts?: undefined;
         receipt?: undefined;
         path?: undefined;
-        error?: undefined;
     } | {
+        error?: undefined;
+        bindings?: undefined;
         status: string;
         receipts: unknown[];
         total: number;
         truncated: boolean;
-        bindings?: undefined;
         matches?: undefined;
         artifacts?: undefined;
         receipt?: undefined;
         path?: undefined;
-        error?: undefined;
     } | {
+        error?: undefined;
+        bindings?: undefined;
+        receipts?: undefined;
         status: string;
         matches: unknown[];
         total: number;
         truncated: boolean;
-        bindings?: undefined;
-        receipts?: undefined;
         artifacts?: undefined;
         receipt?: undefined;
         path?: undefined;
-        error?: undefined;
     } | {
+        error?: undefined;
+        bindings?: undefined;
+        receipts?: undefined;
+        matches?: undefined;
         status: string;
         artifacts: unknown[];
         total: number;
         truncated: boolean;
+        receipt?: undefined;
+        path?: undefined;
+    } | {
+        error?: undefined;
+        total?: undefined;
+        truncated?: undefined;
         bindings?: undefined;
         receipts?: undefined;
         matches?: undefined;
-        receipt?: undefined;
-        path?: undefined;
-        error?: undefined;
-    } | {
+        artifacts?: undefined;
         status: string;
         receipt: unknown;
-        bindings?: undefined;
+        path?: undefined;
+    } | {
+        error?: undefined;
         total?: undefined;
         truncated?: undefined;
+        bindings?: undefined;
         receipts?: undefined;
         matches?: undefined;
         artifacts?: undefined;
-        path?: undefined;
-        error?: undefined;
-    } | {
+        receipt?: undefined;
         status: string;
         path: string;
-        bindings?: undefined;
-        total?: undefined;
-        truncated?: undefined;
-        receipts?: undefined;
-        matches?: undefined;
-        artifacts?: undefined;
-        receipt?: undefined;
-        error?: undefined;
     } | {
-        status: string;
-        error: string;
-        bindings?: undefined;
         total?: undefined;
         truncated?: undefined;
+        bindings?: undefined;
         receipts?: undefined;
         matches?: undefined;
         artifacts?: undefined;
         receipt?: undefined;
         path?: undefined;
+        status: string;
+        error: string;
     }>;
 };
 //# sourceMappingURL=provenance.tool.d.ts.map

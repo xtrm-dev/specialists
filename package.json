@@ -109,11 +109,12 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@babel/parser": "7.29.14",
     "@types/bun": "1.4.5",
     "@types/node": "26.6.12",
     "@vitest/coverage-v8": "5.1.2",
     "tsx": "4.23.15",
-    "typescript": "5.9.3",
+    "typescript": "7.0.2",
     "vite": "8.4.2",
     "vitest": "5.1.2"
   },

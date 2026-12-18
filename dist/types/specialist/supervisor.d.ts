@@ -52,7 +52,7 @@ export declare function shouldPersistHandoffBlock(params: {
     notesMode: 'full-trail' | 'final-only';
     final: boolean;
 }): boolean;
-export declare const AUTO_COMMIT_NOISE_PREFIXES: readonly [".xtrm/", ".wolf/", ".specialists/jobs/", ".beads/", ".pi/"];
+export declare const AUTO_COMMIT_NOISE_PREFIXES: readonly ['.xtrm/', '.wolf/', '.specialists/jobs/', '.beads/', '.pi/'];
 /** Detects whether the GitNexus index in `cwd` has embeddings, so a re-analyze
  *  preserves them via `--embeddings`. Reads `.gitnexus/meta.json` and inspects
  *  `stats.embeddings`. Falls back to `false` (no `--embeddings`) on any error. */

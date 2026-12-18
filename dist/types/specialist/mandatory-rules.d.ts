@@ -45,7 +45,7 @@ export declare class MandatoryRulesBudgetError extends Error {
     readonly mustKeepTokens: number;
     readonly injectedSectionIds: string[];
     readonly evictedSectionIds: string[];
-    readonly outcome: "impossible";
+    readonly outcome: 'impossible';
     constructor(budgetLimit: number, candidateTokens: number, mustKeepTokens: number, injectedSectionIds: string[], evictedSectionIds: string[]);
     readonly injectedTokens = 0;
 }

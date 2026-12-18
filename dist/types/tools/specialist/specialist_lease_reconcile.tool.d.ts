@@ -7,9 +7,9 @@ export declare const specialistLeaseReconcileSchema: z.ZodObject<{
     }>>;
     worktree: z.ZodOptional<z.ZodString>;
     outcome: z.ZodOptional<z.ZodEnum<{
-        superseded: "superseded";
-        safe_free: "safe_free";
         manual_attention_required: "manual_attention_required";
+        safe_free: "safe_free";
+        superseded: "superseded";
     }>>;
     basis: z.ZodOptional<z.ZodArray<z.ZodString>>;
     superseded_by: z.ZodOptional<z.ZodString>;
@@ -20,7 +20,7 @@ export declare const specialistLeaseReconcileSchema: z.ZodObject<{
  * reconcile() validates and records it, and a refusal is returned as a result.
  */
 export declare function createSpecialistLeaseReconcileTool(probe?: LeaseProcessProbe): {
-    name: "specialist_lease_reconcile";
+    name: 'specialist_lease_reconcile';
     description: string;
     inputSchema: z.ZodObject<{
         action: z.ZodDefault<z.ZodEnum<{
@@ -29,9 +29,9 @@ export declare function createSpecialistLeaseReconcileTool(probe?: LeaseProcessP
         }>>;
         worktree: z.ZodOptional<z.ZodString>;
         outcome: z.ZodOptional<z.ZodEnum<{
-            superseded: "superseded";
-            safe_free: "safe_free";
             manual_attention_required: "manual_attention_required";
+            safe_free: "safe_free";
+            superseded: "superseded";
         }>>;
         basis: z.ZodOptional<z.ZodArray<z.ZodString>>;
         superseded_by: z.ZodOptional<z.ZodString>;
@@ -46,21 +46,21 @@ export declare function createSpecialistLeaseReconcileTool(probe?: LeaseProcessP
         refusal_reason?: undefined;
         record?: undefined;
     } | {
-        status: "error";
-        error: string;
         uncertain_workspaces?: undefined;
+        status: 'error';
+        error: string;
         applied?: undefined;
         outcome?: undefined;
         refusal_reason?: undefined;
         record?: undefined;
     } | {
+        uncertain_workspaces?: undefined;
+        status?: undefined;
+        error?: undefined;
         applied: boolean;
         outcome: import("../../activation/workspace-reconcile.js").ReconciliationOutcome;
         refusal_reason: import("../../activation/workspace-reconcile.js").RefusalReason | null;
         record: import("../../activation/workspace-reconcile.js").ReconciliationRecord;
-        uncertain_workspaces?: undefined;
-        status?: undefined;
-        error?: undefined;
     }>;
 };
 //# sourceMappingURL=specialist_lease_reconcile.tool.d.ts.map

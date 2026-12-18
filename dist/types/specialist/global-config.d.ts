@@ -42,11 +42,11 @@ export declare const OverrideExecutionSchema: z.ZodObject<{
     stall_timeout_ms: z.ZodNullable<z.ZodNumber>;
     interactive: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
     thinking_level: z.ZodNullable<z.ZodEnum<{
-        off: "off";
-        minimal: "minimal";
+        high: "high";
         low: "low";
         medium: "medium";
-        high: "high";
+        minimal: "minimal";
+        off: "off";
         xhigh: "xhigh";
     }>>;
     max_retries: z.ZodNullable<z.ZodNumber>;
@@ -130,11 +130,11 @@ export declare const GlobalSpecialistOverrideSchema: z.ZodObject<{
         stall_timeout_ms: z.ZodNullable<z.ZodNumber>;
         interactive: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
         thinking_level: z.ZodNullable<z.ZodEnum<{
-            off: "off";
-            minimal: "minimal";
+            high: "high";
             low: "low";
             medium: "medium";
-            high: "high";
+            minimal: "minimal";
+            off: "off";
             xhigh: "xhigh";
         }>>;
         max_retries: z.ZodNullable<z.ZodNumber>;
@@ -146,8 +146,8 @@ export declare const GlobalSpecialistOverrideSchema: z.ZodObject<{
     }, z.core.$strict>;
     prompt: z.ZodOptional<z.ZodObject<{
         system_prompt_mode: z.ZodNullable<z.ZodEnum<{
-            replace: "replace";
             append: "append";
+            replace: "replace";
         }>>;
     }, z.core.$strict>>;
     stall_detection: z.ZodOptional<z.ZodObject<{
@@ -155,8 +155,8 @@ export declare const GlobalSpecialistOverrideSchema: z.ZodObject<{
     }, z.core.$strict>>;
     beads_write_notes: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
     notes_mode: z.ZodOptional<z.ZodNullable<z.ZodEnum<{
-        "full-trail": "full-trail";
         "final-only": "final-only";
+        "full-trail": "full-trail";
     }>>>;
     output_file: z.ZodOptional<z.ZodNullable<z.ZodString>>;
     skills: z.ZodObject<{
@@ -206,11 +206,11 @@ export declare const GlobalUserConfigSchema: z.ZodPreprocess<z.ZodRecord<z.ZodSt
         stall_timeout_ms: z.ZodNullable<z.ZodNumber>;
         interactive: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
         thinking_level: z.ZodNullable<z.ZodEnum<{
-            off: "off";
-            minimal: "minimal";
+            high: "high";
             low: "low";
             medium: "medium";
-            high: "high";
+            minimal: "minimal";
+            off: "off";
             xhigh: "xhigh";
         }>>;
         max_retries: z.ZodNullable<z.ZodNumber>;
@@ -222,8 +222,8 @@ export declare const GlobalUserConfigSchema: z.ZodPreprocess<z.ZodRecord<z.ZodSt
     }, z.core.$strict>;
     prompt: z.ZodOptional<z.ZodObject<{
         system_prompt_mode: z.ZodNullable<z.ZodEnum<{
-            replace: "replace";
             append: "append";
+            replace: "replace";
         }>>;
     }, z.core.$strict>>;
     stall_detection: z.ZodOptional<z.ZodObject<{
@@ -231,8 +231,8 @@ export declare const GlobalUserConfigSchema: z.ZodPreprocess<z.ZodRecord<z.ZodSt
     }, z.core.$strict>>;
     beads_write_notes: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
     notes_mode: z.ZodOptional<z.ZodNullable<z.ZodEnum<{
-        "full-trail": "full-trail";
         "final-only": "final-only";
+        "full-trail": "full-trail";
     }>>>;
     output_file: z.ZodOptional<z.ZodNullable<z.ZodString>>;
     skills: z.ZodObject<{

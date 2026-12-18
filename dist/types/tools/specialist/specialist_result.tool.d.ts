@@ -14,16 +14,15 @@ type ResultSource = 'memory' | 'observability_db';
  * observability.db `specialist_results` row, then host state guidance.
  */
 export declare function createSpecialistResultTool(getHost?: () => NativeActivationHost | undefined, getPusher?: () => RuntimeEventPusher | undefined, openObservability?: () => ObservabilitySqliteClient | null): {
-    name: "specialist_result";
+    name: 'specialist_result';
     description: string;
     inputSchema: z.ZodObject<{
         activation_id: z.ZodString;
     }, z.core.$strip>;
     execute(input: z.infer<typeof specialistResultSchema>): Promise<{
-        status: "error";
+        status: 'error';
         error: string;
         candidates: string[];
-        activation_id?: undefined;
         specialist?: undefined;
         bead_id?: undefined;
         issue_ref?: undefined;
@@ -32,9 +31,11 @@ export declare function createSpecialistResultTool(getHost?: () => NativeActivat
         resolved_model?: undefined;
         completed_at?: undefined;
         source?: undefined;
+        activation_id?: undefined;
         state?: undefined;
         next?: undefined;
     } | {
+        candidates?: undefined;
         activation_id: string;
         specialist: string | null;
         bead_id: string;
@@ -49,11 +50,11 @@ export declare function createSpecialistResultTool(getHost?: () => NativeActivat
         resolved_model: string;
         completed_at: number;
         source: ResultSource;
-        error?: undefined;
-        candidates?: undefined;
         state?: undefined;
         next?: undefined;
+        error?: undefined;
     } | {
+        candidates?: undefined;
         activation_id: string;
         specialist: string | null;
         bead_id: string | null;
@@ -64,30 +65,26 @@ export declare function createSpecialistResultTool(getHost?: () => NativeActivat
         resolved_model: string | null;
         completed_at: number | null;
         source: ResultSource;
-        error?: undefined;
-        candidates?: undefined;
         state?: undefined;
         next?: undefined;
+        error?: undefined;
     } | {
+        candidates?: undefined;
+        specialist?: undefined;
+        bead_id?: undefined;
+        issue_ref?: undefined;
+        output?: undefined;
+        validation?: undefined;
+        resolved_model?: undefined;
+        completed_at?: undefined;
+        source?: undefined;
         activation_id: string;
         state: import("../../lib.ts").ActivationState;
         next: string;
         status?: undefined;
         error?: undefined;
-        candidates?: undefined;
-        specialist?: undefined;
-        bead_id?: undefined;
-        issue_ref?: undefined;
-        output?: undefined;
-        validation?: undefined;
-        resolved_model?: undefined;
-        completed_at?: undefined;
-        source?: undefined;
     } | {
-        status: "error";
-        error: string;
         candidates?: undefined;
-        activation_id?: undefined;
         specialist?: undefined;
         bead_id?: undefined;
         issue_ref?: undefined;
@@ -96,8 +93,11 @@ export declare function createSpecialistResultTool(getHost?: () => NativeActivat
         resolved_model?: undefined;
         completed_at?: undefined;
         source?: undefined;
+        activation_id?: undefined;
         state?: undefined;
         next?: undefined;
+        status: 'error';
+        error: string;
     }>;
 };
 export {};

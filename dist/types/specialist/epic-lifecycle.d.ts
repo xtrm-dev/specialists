@@ -6,9 +6,9 @@ import type { SupervisorStatus } from './supervisor.js';
  * treated as a view cache and legacy ceremony remains only for downstream
  * callers still migrating.
  */
-export declare const EPIC_STATES: readonly ["open", "resolving", "merge_ready", "merged", "failed", "abandoned"];
+export declare const EPIC_STATES: readonly ['open', 'resolving', 'merge_ready', 'merged', 'failed', 'abandoned'];
 export type EpicState = (typeof EPIC_STATES)[number];
-export declare const EPIC_TERMINAL_STATES: readonly ["merged", "failed", "abandoned"];
+export declare const EPIC_TERMINAL_STATES: readonly ['merged', 'failed', 'abandoned'];
 export declare const VALID_EPIC_TRANSITIONS: Record<EpicState, readonly EpicState[]>;
 export interface EpicRunRecord {
     epic_id: string;

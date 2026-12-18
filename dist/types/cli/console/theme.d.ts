@@ -3,18 +3,18 @@ export type ThemeColor = 'txt' | 'bright' | 'dim' | 'rail' | 'sel' | 'running' |
 export declare function paint(text: string, color: ThemeColor): string;
 export declare function paintBg(text: string, color: ThemeColor): string;
 export declare const STATUS_GLYPH: {
-    readonly running: "●";
-    readonly waiting: "◐";
-    readonly starting: "◐";
-    readonly done: "○";
-    readonly error: "✕";
-    readonly cancelled: "○";
-    readonly dead: "✕";
+    readonly running: '●';
+    readonly waiting: '◐';
+    readonly starting: '◐';
+    readonly done: '○';
+    readonly error: '✕';
+    readonly cancelled: '○';
+    readonly dead: '✕';
 };
 export declare const CONTAINER_GLYPH: {
-    readonly epic: "◆";
-    readonly chain: "◇";
-    readonly node: "▦";
+    readonly epic: '◆';
+    readonly chain: '◇';
+    readonly node: '▦';
 };
 export declare function statusColor(status: string, dead?: boolean): ThemeColor;
 export declare function statusGlyph(status: string, dead?: boolean): string;

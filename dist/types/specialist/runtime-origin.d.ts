@@ -1,8 +1,8 @@
 export declare const SPECIALISTS_RUNTIME_ORIGIN_V1 = "SPECIALISTS_RUNTIME_ORIGIN_V1";
 export declare const MAX_ORIGIN_JSON_BYTES: number;
 export declare const DEFAULT_CAPTURE_TIMEOUT_MS = 500;
-declare const SCHEMA_VERSION: "xtrm.runtime-origin.v1";
-declare const KIND_AGENT_INSTANCE: "xtmux.agent_instance";
+declare const SCHEMA_VERSION: 'xtrm.runtime-origin.v1';
+declare const KIND_AGENT_INSTANCE: 'xtmux.agent_instance';
 type CaptureSource = 'xtmux-context' | 'propagated';
 export interface RuntimeOriginV1 {
     schema_version: typeof SCHEMA_VERSION;

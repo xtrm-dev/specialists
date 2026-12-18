@@ -1,5 +1,5 @@
 import type { SupervisorStatus } from './supervisor.js';
-export declare const CHAIN_KINDS: readonly ["chain", "prep"];
+export declare const CHAIN_KINDS: readonly ['chain', 'prep'];
 export type ChainKind = (typeof CHAIN_KINDS)[number];
 export interface PersistedChainIdentity {
     chain_kind: ChainKind;

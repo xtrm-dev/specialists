@@ -1,4 +1,4 @@
-export declare const BRANCH_INTEGRATION_SCHEMA_VERSION: "xtrm.branch.integration.v1";
+export declare const BRANCH_INTEGRATION_SCHEMA_VERSION: 'xtrm.branch.integration.v1';
 /** The specialist chain branch that was merged. */
 export interface BranchIntegrationSource {
     job_id: string;

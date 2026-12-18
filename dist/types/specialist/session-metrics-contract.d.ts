@@ -251,7 +251,7 @@ export declare function asProviderUsage<T extends SessionTokenUsage>(usage: T | 
 /** Read Pi's `get_session_stats` response into the neutral snapshot shape, verbatim. */
 export declare function normalizePiSessionStats(candidate: unknown): PiSessionStats | undefined;
 /** Per-message usage counter keys. `usage_source` is provenance, never a counter. */
-declare const USAGE_COUNTER_KEYS: readonly ["input_tokens", "output_tokens", "cache_creation_tokens", "cache_read_tokens", "cache_write_1h_tokens", "reasoning_tokens", "tool_tokens", "total_tokens"];
+declare const USAGE_COUNTER_KEYS: readonly ['input_tokens', 'output_tokens', 'cache_creation_tokens', 'cache_read_tokens', 'cache_write_1h_tokens', 'reasoning_tokens', 'tool_tokens', 'total_tokens'];
 /**
  * Merge one message's usage into a running session total (unitAI-beqby.15).
  *

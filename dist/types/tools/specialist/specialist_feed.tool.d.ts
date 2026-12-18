@@ -9,8 +9,8 @@ export declare const FEED_LINE_MAX = 200;
 export declare const specialistFeedSchema: z.ZodObject<{
     activation_id: z.ZodString;
     view: z.ZodOptional<z.ZodEnum<{
-        terminal: "terminal";
         forensic: "forensic";
+        terminal: "terminal";
     }>>;
     since_seq: z.ZodOptional<z.ZodNumber>;
     limit: z.ZodOptional<z.ZodNumber>;
@@ -33,19 +33,19 @@ export declare function feedLine(event: TimelineEvent): string | null;
  * `last_seq` is the cursor for the next call.
  */
 export declare function createSpecialistFeedTool(getHost?: () => NativeActivationHost | undefined, openObservability?: () => ObservabilitySqliteClient | null): {
-    name: "specialist_feed";
+    name: 'specialist_feed';
     description: string;
     inputSchema: z.ZodObject<{
         activation_id: z.ZodString;
         view: z.ZodOptional<z.ZodEnum<{
-            terminal: "terminal";
             forensic: "forensic";
+            terminal: "terminal";
         }>>;
         since_seq: z.ZodOptional<z.ZodNumber>;
         limit: z.ZodOptional<z.ZodNumber>;
     }, z.core.$strip>;
     execute(input: FeedInput): Promise<{
-        status: "error";
+        status: 'error';
         error: string;
         candidates?: undefined;
         activation_id?: undefined;
@@ -55,7 +55,7 @@ export declare function createSpecialistFeedTool(getHost?: () => NativeActivatio
         total?: undefined;
         truncated?: undefined;
     } | {
-        status: "error";
+        status: 'error';
         error: string;
         candidates: string[];
         activation_id?: undefined;
@@ -65,25 +65,25 @@ export declare function createSpecialistFeedTool(getHost?: () => NativeActivatio
         total?: undefined;
         truncated?: undefined;
     } | {
+        status?: undefined;
+        error?: undefined;
+        candidates?: undefined;
         activation_id: string;
         view: "forensic";
         events: string[];
         last_seq: number;
         total: number;
         truncated: boolean;
+    } | {
         status?: undefined;
         error?: undefined;
         candidates?: undefined;
-    } | {
         activation_id: string;
         view: "terminal";
         events: string[];
         last_seq: number;
         total: number;
         truncated: boolean;
-        status?: undefined;
-        error?: undefined;
-        candidates?: undefined;
     }>;
 };
 export {};
