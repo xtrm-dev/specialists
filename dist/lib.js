@@ -12440,8 +12440,10 @@ function resolveGlobalNodeModulesDirs(deps = {}) {
   const execPath = deps.execPath ?? process.execPath;
   const exists = deps.exists ?? existsSync7;
   const readDir = deps.readDir ?? ((path) => readdirSync(path));
+  const readFile = deps.readFile ?? ((path) => readFileSync3(path, "utf-8"));
   const candidates = [
     env.PI_NPM_GLOBAL_DIR,
+    ...managedPiNodeModulesDirs(env, home, readFile),
     env.NPM_CONFIG_PREFIX ? join7(env.NPM_CONFIG_PREFIX, "lib", "node_modules") : undefined,
     env.npm_config_prefix ? join7(env.npm_config_prefix, "lib", "node_modules") : undefined,
     env.NVM_BIN ? join7(dirname7(env.NVM_BIN), "lib", "node_modules") : undefined,
@@ -12580,6 +12582,20 @@ function exportedExtensionEntry(exportsField) {
     }
   }
   return;
+}
+function isSafeInstallVersionSegment(version) {
+  return version.length > 0 && version !== "." && version !== ".." && /^[A-Za-z0-9._+-]+$/.test(version);
+}
+function managedPiNodeModulesDirs(env, home, readFile) {
+  const root = env.PI_MANAGED_INSTALL_ROOT?.trim() ? env.PI_MANAGED_INSTALL_ROOT : join7(home, ".pi", "agent", "install");
+  try {
+    const current = readFile(join7(root, "current-version")).trim();
+    if (!isSafeInstallVersionSegment(current))
+      return [];
+    return [join7(root, "releases", current, "node_modules")];
+  } catch {
+    return [];
+  }
 }
 function nvmNodeModulesDirs(home, readDir) {
   const root = join7(home, ".nvm", "versions", "node");
