@@ -43,7 +43,6 @@ describe('global specialist override config', () => {
       stall_detection: {
         waiting_auto_close_ms: null,
       },
-      beads_write_notes: null,
       notes_mode: null,
       output_file: null,
       skills: { paths: [] },
@@ -86,7 +85,8 @@ describe('global specialist override config', () => {
     // Every template field is present, and the one value the operator set survives.
     expect(execution.timeout_ms).toBe(900_000);
     expect(Object.keys(execution).sort()).toEqual(Object.keys(buildSpecialistOverrideTemplate().execution).sort());
-    expect(merged.beads_write_notes).toBeNull();
+    // SPECIALISTS-4400: the legacy key is no longer seeded; absence validates.
+    expect(merged.beads_write_notes).toBeUndefined();
     expect(merged.skills).toEqual({ paths: [] });
     expect(validateGlobalUserConfig(JSON.stringify(result.config)).valid).toBe(true);
   });
@@ -448,5 +448,59 @@ describe('writeGlobalUserConfig — atomic-write semantics (unitAI-ctb4u.17)', (
     // No leaked tmp file in the parent dir (cleanup ran in catch).
     const leakedTmps = readdirSync(dir).filter((name) => name.startsWith('dir-as-dest.tmp.'));
     expect(leakedTmps).toEqual([]);
+  });
+});
+
+describe('beads_write_notes optionality (SPECIALISTS-4400)', () => {
+  const fullExecution = {
+    model: 'anthropic/claude-opus-4-6',
+    fallback_model: null,
+    fallback_models: null,
+    timeout_ms: null,
+    stall_timeout_ms: null,
+    thinking_level: null,
+    max_retries: null,
+  };
+  const incompleteNames = [
+    'frontend-auditor', 'frontend-brandkit', 'frontend-designer', 'frontend-image-coder',
+    'frontend-imagegen-mobile', 'frontend-imagegen-web', 'frontend-redesigner', 'frontend-stitch',
+    'mcp-audit', 'pr-reviewer', 'sre-change-forensics', 'sre-coordinator',
+    'sre-host-forensics', 'sre-observability-forensics',
+  ];
+
+  it('an entry omitting beads_write_notes validates, and one carrying it still does', () => {
+    const omitted = { demo: { execution: fullExecution, skills: { paths: [] } } };
+    expect(validateGlobalUserConfig(JSON.stringify(omitted))).toEqual({ valid: true, errors: [] });
+    const carried = { demo: { execution: fullExecution, beads_write_notes: null, skills: { paths: [] } } };
+    expect(validateGlobalUserConfig(JSON.stringify(carried))).toEqual({ valid: true, errors: [] });
+    const carriedFalse = { demo: { execution: fullExecution, beads_write_notes: false, skills: { paths: [] } } };
+    expect(validateGlobalUserConfig(JSON.stringify(carriedFalse))).toEqual({ valid: true, errors: [] });
+  });
+
+  it('the 14 incomplete-shaped entries now fail only on the five remaining required fields', () => {
+    const doc = Object.fromEntries(incompleteNames.map(name => [name, {
+      execution: { model: 'm', fallback_model: null, fallback_models: null, extensions: {} },
+    }]));
+    const result = validateGlobalUserConfig(JSON.stringify(doc));
+    expect(result.valid).toBe(false);
+    const paths = result.errors.map(e => e.path);
+    // The legacy key is gone from the failure surface entirely...
+    expect(paths.some(path => path.includes('beads_write_notes'))).toBe(false);
+    // ...and every remaining error is one of the five measured fields, on all 14 entries.
+    const leaves = new Set(paths.map(path => path.split('.').slice(1).join('.')));
+    expect([...leaves].sort()).toEqual([
+      'execution.max_retries',
+      'execution.stall_timeout_ms',
+      'execution.thinking_level',
+      'execution.timeout_ms',
+      'skills',
+    ]);
+    for (const name of incompleteNames) {
+      expect(paths.filter(path => path.startsWith(`${name}.`))).toHaveLength(5);
+    }
+  });
+
+  it('the template no longer seeds the legacy key', () => {
+    expect('beads_write_notes' in buildSpecialistOverrideTemplate()).toBe(false);
   });
 });

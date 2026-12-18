@@ -290,8 +290,16 @@ export const GlobalSpecialistOverrideSchema = z.object({
   execution: OverrideExecutionSchema,
   prompt: OverridePromptSchema.optional(),
   stall_detection: OverrideStallDetectionSchema.optional(),
-  /** Legacy sp CLI only: native activations ignore it (SPECIALISTS-52). */
-  beads_write_notes: z.boolean().nullable(),
+  /**
+   * Legacy sp CLI only: native activations ignore it (SPECIALISTS-52).
+   * OPTIONAL since SPECIALISTS-4400: requiring a legacy-only field in the
+   * override layer made every whole-document global write fail on entries
+   * that omit it. Still accepted under `.strict()` (existing entries keep
+   * validating); an absent key inherits the base default via the loader's
+   * skip-if-absent merge. Removal from the base schema follows the
+   * convergence ADR once no consumer survives.
+   */
+  beads_write_notes: z.boolean().nullable().optional(),
   notes_mode: z.enum(['full-trail', 'final-only']).nullable().optional(),
   output_file: z.string().nullable().optional(),
   skills: OverrideSkillsSchema,
@@ -358,7 +366,8 @@ export function buildSpecialistOverrideTemplate(): GlobalSpecialistOverride {
     stall_detection: {
       waiting_auto_close_ms: null,
     },
-    beads_write_notes: null,
+    // beads_write_notes deliberately not seeded (SPECIALISTS-4400): new
+    // entries omit the legacy-only key; existing values are preserved by merge.
     notes_mode: null,
     output_file: null,
     skills: { paths: [] },

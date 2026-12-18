@@ -97,7 +97,6 @@ describe('override template + schema', () => {
       stall_detection: {
         waiting_auto_close_ms: null,
       },
-      beads_write_notes: null,
       notes_mode: null,
       output_file: null,
       skills: { paths: [] },
@@ -195,7 +194,8 @@ describe('mergeGlobalUserConfig — idempotent merge', () => {
     expect(result.config.executor.execution.model).toBe('anthropic/claude-opus-4-6');
     expect(result.config.executor.execution.fallback_model).toBeNull();
     expect(result.config.executor.execution.timeout_ms).toBeNull();
-    expect(result.config.executor.beads_write_notes).toBeNull();
+    // SPECIALISTS-4400: legacy key no longer seeded into filled entries.
+    expect(result.config.executor.beads_write_notes).toBeUndefined();
     expect(result.config.executor.skills.paths).toEqual([]);
   });
 
