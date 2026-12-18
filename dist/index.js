@@ -4815,10 +4815,12 @@ function mergeGlobalUserConfig(existing, template) {
     const templateOverride = template[name];
     const isResolvable = Boolean(templateOverride && typeof templateOverride === "object");
     const shape = isResolvable ? templateOverride : buildSpecialistOverrideTemplate();
+    const missingBefore = [];
+    missingTemplatePaths(rawExisting, shape, "", missingBefore);
     const normalized = fillMissingDefaults(rawExisting && typeof rawExisting === "object" ? { ...rawExisting } : {}, shape);
     merged[name] = normalized;
     extended.push(name);
-    if (JSON.stringify(normalized) !== JSON.stringify(rawExisting))
+    if (missingBefore.length > 0)
       backfilled.push(name);
     if (!isResolvable) {
       notInstalledHere.push(name);
@@ -31384,12 +31386,20 @@ async function runOverrideCompleteness(args) {
   const location = getGlobalUserConfigPath();
   const file = absoluteFile(location.path);
   let raw = {};
-  if (location.exists) {
+  let loadError = null;
+  if (!location.exists) {
+    loadError = `Override file not found: ${file}`;
+  } else {
     try {
       const parsed = JSON.parse(readFileSync19(location.path, "utf-8"));
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
         raw = parsed;
-    } catch {}
+      else
+        loadError = `Override file is not a JSON object: ${file}`;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      loadError = `Could not read override file ${file}: ${message}`;
+    }
   }
   const allEntries = Object.entries(raw).filter(([name]) => !name.startsWith("_") && name !== CLAUDE_BRIDGE_SWITCH_KEY);
   const selected = args.all ? allEntries : allEntries.filter(([name]) => name === args.value);
@@ -31399,19 +31409,33 @@ async function runOverrideCompleteness(args) {
     return { name, layer: "override", file, valid: analysis.valid, missing: analysis.missing, required, unknown: analysis.unknown, passthrough: [] };
   });
   const notFound = !args.all && selected.length === 0;
-  const ok = !notFound && entries.every((entry) => entry.valid);
-  const errors = notFound ? [{ path: "name", message: `Specialist not found in override layer: ${args.value}` }] : entries.flatMap((entry) => [
-    ...entry.missing.map((leaf) => ({ path: `${entry.name}.${leaf}`, message: `${entry.name}.${leaf}: Required` })),
-    ...entry.unknown.map((key) => ({ path: `${entry.name}.${key}`, message: `${entry.name}.${key}: Unrecognized key` }))
-  ]);
+  const emptyAll = args.all && selected.length === 0 && !loadError;
+  const ok = !loadError && !emptyAll && !notFound && entries.every((entry) => entry.valid);
+  let errors;
+  if (loadError) {
+    errors = [{ path: "file", message: loadError }];
+  } else if (notFound) {
+    errors = [{ path: "name", message: `Specialist not found in override layer: ${args.value}` }];
+  } else if (emptyAll) {
+    errors = [{ path: "file", message: `No specialist entries in override file: ${file}` }];
+  } else {
+    errors = entries.flatMap((entry) => [
+      ...entry.missing.map((leaf) => ({ path: `${entry.name}.${leaf}`, message: `${entry.name}.${leaf}: Required` })),
+      ...entry.unknown.map((key) => ({ path: `${entry.name}.${key}`, message: `${entry.name}.${key}: Unrecognized key` }))
+    ]);
+  }
   if (args.json) {
     return emitCompleteness({ valid: ok, errors, file, source: "global/override" }, entries, ok);
   }
   console.log(`
 ${bold7("Completeness: override layer")} ${dim6(`(${file})`)}
 `);
-  if (notFound)
+  if (loadError)
+    console.log(`  ${red("\u2717")} ${loadError}`);
+  else if (notFound)
     console.log(`  ${red("\u2717")} ${args.value}: not found in override layer`);
+  else if (emptyAll)
+    console.log(`  ${red("\u2717")} No specialist entries in override file: ${file}`);
   for (const entry of entries) {
     console.log(entry.valid ? `  ${green6("\u2713")} ${entry.name}` : `  ${red("\u2717")} ${entry.name}: missing ${entry.missing.join(", ") || "(invalid)"}${entry.unknown.length ? `; unknown ${entry.unknown.join(", ")}` : ""}`);
   }
