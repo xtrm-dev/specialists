@@ -1,4 +1,4 @@
-// ISSUE: xtrm-wiy5n.4.11 — quarantined from the default test baseline.
+// ISSUE: SPECIALISTS-121 — quarantined from the default test baseline.
 import { readFileSync } from 'node:fs';
 import {
   coordinatorOutputSchema,

@@ -1,4 +1,4 @@
-// ISSUE: xtrm-wiy5n.4.11 — quarantined from the default test baseline.
+// ISSUE: SPECIALISTS-121 — quarantined from the default test baseline.
 import { describe, expect, it } from 'vitest';
 import { wrapTextWithAnsi } from '@earendil-works/pi-tui';
 import { ChatFeed } from '../../../src/cli/chat/feed.js';

@@ -1,4 +1,4 @@
-// ISSUE: xtrm-wiy5n.4.11 — runtime-gated skip is intentional.
+// ISSUE: SPECIALISTS-121 — runtime-gated skip is intentional.
 import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir } from '../../utils/temp-dir.js';

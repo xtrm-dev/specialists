@@ -1,4 +1,3 @@
-// ISSUE: xtrm-wiy5n.4.11 — quarantined from the default test baseline.
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -1492,7 +1491,7 @@ describe('required pre-script preflight (unitAI-x64ys)', () => {
       .mockReturnValueOnce({ status: 1, stdout: 'drift data\n', stderr: 'warn noise\n' });
     const child = createSpawnMock();
     const resultPromise = runScriptSpecialist(
-      { specialist: 'test', template: 'go' },
+      { specialist: 'test', template: 'go $pre_script_output' },
       {
         loader: makeLoader(specWithScripts([
           { run: 'preflight.sh', phase: 'pre', inject_output: true },

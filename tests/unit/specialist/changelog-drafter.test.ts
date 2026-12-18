@@ -1,4 +1,4 @@
-// ISSUE: xtrm-wiy5n.4.11 — quarantined from the default test baseline.
+// ISSUE: SPECIALISTS-121 — quarantined from the default test baseline.
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';

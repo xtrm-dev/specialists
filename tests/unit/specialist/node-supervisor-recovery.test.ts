@@ -1,4 +1,4 @@
-// ISSUE: xtrm-wiy5n.4.11 — quarantined from the default test baseline.
+// ISSUE: SPECIALISTS-121 — quarantined from the default test baseline.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ObservabilitySqliteClient } from '../../../src/specialist/observability-sqlite.js';
 

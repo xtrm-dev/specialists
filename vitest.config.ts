@@ -37,10 +37,8 @@ const quarantined = [
   'tests/unit/cli/console-perf.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/cli/console-view-model.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/cli/doctor-drift.test.ts', // ISSUE: SPECIALISTS-121
-  'tests/unit/cli/doctor.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/cli/edit.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/cli/finalize.test.ts', // ISSUE: SPECIALISTS-121
-  'tests/unit/cli/init.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/cli/list-rules.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/cli/list.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/cli/log.test.ts', // ISSUE: SPECIALISTS-121
@@ -50,14 +48,10 @@ const quarantined = [
   'tests/unit/specialist/node-contract.consistency.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/specialist/node-coordinator-contract.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/specialist/node-supervisor-recovery.test.ts', // ISSUE: SPECIALISTS-121
-  'tests/unit/specialist/script-runner.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/specialist/skill-paths.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/specialist/supervisor-sigterm-append.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/specialist/supervisor-waiting-auto-close.test.ts', // ISSUE: SPECIALISTS-121
-  'tests/unit/specialist/worktree.test.ts', // ISSUE: SPECIALISTS-121
-  'tests/unit/tools/specialist/use_specialist.tool.test.ts', // ISSUE: SPECIALISTS-121
-  'tests/unit/xtrm/beads-commit-gate.test.ts', // ISSUE: SPECIALISTS-121
-  'tests/unit/specialist/supervisor.test.ts', // ISSUE: unitAI-9n93 — FIFO hang in worktree context, run in isolation via `bun run test:supervisor`
+  'tests/unit/specialist/supervisor.test.ts', // ISSUE: SPECIALISTS-121 — FIFO hang in worktree context (fix SPECIALISTS-479, done; re-enablement owned by SPECIALISTS-121), run in isolation via `bun run test:supervisor`
 ];
 
 const runQuarantined = process.env.SPECIALISTS_TEST_QUARANTINED === '1';
@@ -108,7 +102,7 @@ export default defineConfig({
       'tests/unit/specialist/observability-db.test.ts',
       'tests/unit/cli/db.test.ts',
       // FIFO hang in worktree context — run in isolation (reachable via `bun run test:supervisor`).
-      // ISSUE: unitAI-9n93. See tests/unit/specialist/supervisor.test.ts header warning.
+      // ISSUE: SPECIALISTS-121 (FIFO fix SPECIALISTS-479, done). See tests/unit/specialist/supervisor.test.ts header warning.
       ...(runQuarantined ? [] : ['tests/unit/specialist/supervisor.test.ts']),
       ...(runQuarantined ? [] : quarantined),
     ],
