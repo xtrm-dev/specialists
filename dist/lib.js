@@ -15309,6 +15309,7 @@ ${stderrTail}` : ""}`;
       if (isEnd)
         this._accumulateUsage(compactionUsage);
       const compactionDetails = {
+        reason: findStringValue(event, ["reason"]),
         tokensBefore: asNumber(event.tokensBefore ?? event.tokens_before ?? result?.tokensBefore),
         estimatedTokensAfter: asNumber(event.estimatedTokensAfter ?? event.estimated_tokens_after ?? result?.estimatedTokensAfter),
         summary: findStringValue(result ?? event, ["summary"]) ?? findStringValue(event, ["summary"]),

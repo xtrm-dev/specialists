@@ -20080,6 +20080,7 @@ function createCompactionEvent(phase, options) {
     t: Date.now(),
     type: TIMELINE_EVENT_TYPES.COMPACTION,
     phase,
+    ...options?.reason ? { reason: options.reason } : {},
     ...options?.tokensBefore !== undefined ? { tokens_before: options.tokensBefore } : {},
     ...options?.estimatedTokensAfter !== undefined ? { estimated_tokens_after: options.estimatedTokensAfter } : {},
     ...options?.summary ? { summary: options.summary } : {},
@@ -22717,6 +22718,7 @@ ${appendError}
           const compactions = (runMetrics.auto_compactions ?? 0) + (metricEvent.phase === "end" ? 1 : 0);
           mergeRunMetrics({ auto_compactions: compactions });
           appendTimelineEvent(createCompactionEvent(metricEvent.phase, {
+            reason: metricEvent.reason,
             tokensBefore: metricEvent.tokensBefore,
             estimatedTokensAfter: metricEvent.estimatedTokensAfter,
             summary: metricEvent.summary,
@@ -26323,6 +26325,7 @@ ${stderrTail}` : ""}`;
       if (isEnd)
         this._accumulateUsage(compactionUsage);
       const compactionDetails = {
+        reason: findStringValue(event, ["reason"]),
         tokensBefore: asNumber(event.tokensBefore ?? event.tokens_before ?? result?.tokensBefore),
         estimatedTokensAfter: asNumber(event.estimatedTokensAfter ?? event.estimated_tokens_after ?? result?.estimatedTokensAfter),
         summary: findStringValue(result ?? event, ["summary"]) ?? findStringValue(event, ["summary"]),

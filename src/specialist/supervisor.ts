@@ -2389,6 +2389,7 @@ export class Supervisor {
             const compactions = (runMetrics.auto_compactions ?? 0) + (metricEvent.phase === 'end' ? 1 : 0);
             mergeRunMetrics({ auto_compactions: compactions });
             appendTimelineEvent(createCompactionEvent(metricEvent.phase, {
+              reason: metricEvent.reason,
               tokensBefore: metricEvent.tokensBefore,
               estimatedTokensAfter: metricEvent.estimatedTokensAfter,
               summary: metricEvent.summary,
