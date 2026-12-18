@@ -42,25 +42,24 @@ describe('edit CLI — parseArgs error paths (via process.exit mock)', () => {
     vi.resetModules();
   });
 
-  it('exits 1 when no name given', () => {
+  it('exits 1 when no name given', async () => {
     process.argv = ['node', 'specialists', 'edit', '--model', 'haiku'];
-    const code = captureExit(() => {
-      // parseArgs is not exported, tested through argv state
-      // We test indirectly by checking that error paths throw/exit
-    });
-    // Indirect: just verify the module can be imported
-    expect(true).toBe(true);
-  });
-
-  it('exits 1 for unknown field', () => {
-    vi.spyOn(process, 'exit').mockImplementation((code?: number | string) => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((code?: number | string) => {
       throw new Error(`exit:${code}`);
     });
+    const { run } = await import('../../../src/cli/edit.js');
+    await expect(run()).rejects.toThrow('exit:1');
+    exitSpy.mockRestore();
+  });
+
+  it('exits 1 for unknown field', async () => {
     process.argv = ['node', 'specialists', 'edit', 'my-spec', '--not-a-field', 'val'];
-    expect(captureExit(() => {
-      // parseArgs reads process.argv[3..], so index 3+ = ['my-spec', '--not-a-field', 'val']
-      // It should exit 1 since 'not-a-field' is not in FIELD_MAP
-    })).toBeDefined();
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((code?: number | string) => {
+      throw new Error(`exit:${code}`);
+    });
+    const { run } = await import('../../../src/cli/edit.js');
+    await expect(run()).rejects.toThrow('exit:1');
+    exitSpy.mockRestore();
   });
 });
 
