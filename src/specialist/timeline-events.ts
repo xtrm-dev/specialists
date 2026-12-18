@@ -426,6 +426,8 @@ export interface TimelineEventTurnSummary extends TimelineEventBase {
 export interface TimelineEventCompaction extends TimelineEventBase {
   type: 'compaction';
   phase: 'start' | 'end';
+  /** Compaction trigger (manual | threshold | overflow); SPECIALISTS-114. */
+  reason?: string;
   tokens_before?: number;
   estimated_tokens_after?: number;
   summary?: string;
@@ -697,6 +699,7 @@ export function mapCallbackEventToTimelineEvent(
     charCount?: number;
     content?: string;
     compaction?: {
+      reason?: string;
       tokensBefore?: number;
       estimatedTokensAfter?: number;
       summary?: string;
@@ -815,6 +818,7 @@ export function mapCallbackEventToTimelineEvent(
         t,
         type: TIMELINE_EVENT_TYPES.COMPACTION,
         phase: 'start',
+        ...(context.compaction?.reason ? { reason: context.compaction.reason } : {}),
         ...(context.compaction?.tokensBefore !== undefined ? { tokens_before: context.compaction.tokensBefore } : {}),
         ...(context.compaction?.estimatedTokensAfter !== undefined ? { estimated_tokens_after: context.compaction.estimatedTokensAfter } : {}),
         ...(context.compaction?.summary ? { summary: context.compaction.summary } : {}),
@@ -828,6 +832,7 @@ export function mapCallbackEventToTimelineEvent(
         t,
         type: TIMELINE_EVENT_TYPES.COMPACTION,
         phase: 'end',
+        ...(context.compaction?.reason ? { reason: context.compaction.reason } : {}),
         ...(context.compaction?.tokensBefore !== undefined ? { tokens_before: context.compaction.tokensBefore } : {}),
         ...(context.compaction?.estimatedTokensAfter !== undefined ? { estimated_tokens_after: context.compaction.estimatedTokensAfter } : {}),
         ...(context.compaction?.summary ? { summary: context.compaction.summary } : {}),
@@ -1058,12 +1063,13 @@ export function createTurnSummaryEvent(
 
 export function createCompactionEvent(
   phase: 'start' | 'end',
-  options?: { tokensBefore?: number; estimatedTokensAfter?: number; summary?: string; firstKeptEntryId?: string; tokenUsage?: TimelineTokenUsage },
+  options?: { reason?: string; tokensBefore?: number; estimatedTokensAfter?: number; summary?: string; firstKeptEntryId?: string; tokenUsage?: TimelineTokenUsage },
 ): TimelineEventCompaction {
   return {
     t: Date.now(),
     type: TIMELINE_EVENT_TYPES.COMPACTION,
     phase,
+    ...(options?.reason ? { reason: options.reason } : {}),
     ...(options?.tokensBefore !== undefined ? { tokens_before: options.tokensBefore } : {}),
     ...(options?.estimatedTokensAfter !== undefined ? { estimated_tokens_after: options.estimatedTokensAfter } : {}),
     ...(options?.summary ? { summary: options.summary } : {}),

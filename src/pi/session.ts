@@ -2111,6 +2111,9 @@ export class PiAgentSession {
       const compactionUsage = normalizeTokenUsage(result?.usage ?? event.usage);
       if (isEnd) this._accumulateUsage(compactionUsage);
       const compactionDetails = {
+        // SPECIALISTS-114: manual/threshold/overflow rides the metric event so
+        // legacy supervisor/script-runner compaction rows carry it too.
+        reason: findStringValue(event, ['reason']),
         tokensBefore: asNumber(event.tokensBefore ?? event.tokens_before ?? result?.tokensBefore),
         estimatedTokensAfter: asNumber(event.estimatedTokensAfter ?? event.estimated_tokens_after ?? result?.estimatedTokensAfter),
         summary: findStringValue(result ?? event, ['summary']) ?? findStringValue(event, ['summary']),

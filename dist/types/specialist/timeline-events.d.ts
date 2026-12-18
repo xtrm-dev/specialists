@@ -396,6 +396,8 @@ export interface TimelineEventTurnSummary extends TimelineEventBase {
 export interface TimelineEventCompaction extends TimelineEventBase {
     type: 'compaction';
     phase: 'start' | 'end';
+    /** Compaction trigger (manual | threshold | overflow); SPECIALISTS-114. */
+    reason?: string;
     tokens_before?: number;
     estimated_tokens_after?: number;
     summary?: string;
@@ -578,6 +580,7 @@ export declare function mapCallbackEventToTimelineEvent(callbackEvent: string, c
     charCount?: number;
     content?: string;
     compaction?: {
+        reason?: string;
         tokensBefore?: number;
         estimatedTokensAfter?: number;
         summary?: string;
@@ -656,6 +659,7 @@ export declare function createSessionStatsErrorEvent(errorMessage: string, timeo
 export declare function createFinishReasonEvent(finish_reason: string, source: 'message_done' | 'turn_end' | 'agent_end'): TimelineEventFinishReason;
 export declare function createTurnSummaryEvent(turn_index: number, token_usage?: TimelineTokenUsage, finish_reason?: string, textContent?: string, contextPct?: number, contextHealth?: 'OK' | 'MONITOR' | 'WARN' | 'CRITICAL', contextPctSource?: TimelineContextPctSource): TimelineEventTurnSummary;
 export declare function createCompactionEvent(phase: 'start' | 'end', options?: {
+    reason?: string;
     tokensBefore?: number;
     estimatedTokensAfter?: number;
     summary?: string;

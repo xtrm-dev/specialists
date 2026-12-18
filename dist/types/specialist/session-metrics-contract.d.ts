@@ -158,6 +158,8 @@ export type SessionMetricEvent = {
 } | {
     type: 'compaction';
     phase: 'start' | 'end';
+    /** Compaction trigger (manual | threshold | overflow); SPECIALISTS-114. */
+    reason?: string;
     tokensBefore?: number;
     estimatedTokensAfter?: number;
     summary?: string;

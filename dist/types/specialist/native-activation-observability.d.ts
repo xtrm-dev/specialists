@@ -43,10 +43,10 @@ export declare const NATIVE_LIFECYCLE_OBSERVABILITY_GAPS: Readonly<{
     readonly output_validation_started: 'Native result validation has no legacy timeline event kind.';
     readonly output_validation_passed: 'Native result validation has no legacy timeline event kind.';
     readonly output_validation_failed: 'Native result validation has no legacy timeline event kind; it is a mid-settle signal, not a terminal failure, so it leaves no timeline row and moves no status — the outcome rides on the run_complete the settle emits next and on the settlement validation.';
-    readonly activation_disposed: 'In-memory session disposal after a terminal event has no legacy timeline event.';
+    readonly activation_disposed: 'In-memory session disposal after a terminal event has no legacy timeline event; its reason persists in the status row metrics (disposal_reason, SPECIALISTS-114).';
     readonly activation_ask_cancelled: 'A stop resolves an unanswered ask so the blocked child can abort; the legacy timeline has no ask-cancellation event, and the ask itself was never a timeline row.';
     readonly activation_abort_timeout: 'The stop bound expiring is a disposal-path diagnostic, not a legacy timeline event; the disposal it precedes is recorded by activation_disposed.';
-    readonly lease_released: 'Workspace-lease teardown has no legacy timeline event.';
+    readonly lease_released: 'Workspace-lease teardown has no legacy timeline event; its reason persists in the status row metrics (lease_release_reason, SPECIALISTS-114).';
     readonly lease_reconciled: 'Lease reconciliation has no legacy timeline event.';
     readonly clarification_requested: 'Peer interaction has no legacy timeline event; interactions persist as files, not timeline rows.';
     readonly clarification_answered: 'Peer interaction has no legacy timeline event; interactions persist as files, not timeline rows.';
@@ -56,8 +56,8 @@ export declare const NATIVE_LIFECYCLE_OBSERVABILITY_GAPS: Readonly<{
     readonly turn_completed: 'Suppressed compatibility alias; the raw Pi turn_end event is canonical.';
     readonly retry_started: 'Suppressed compatibility alias; the raw Pi auto_retry_start event is canonical.';
     readonly retry_completed: 'Suppressed compatibility alias; the raw Pi auto_retry_end event is canonical.';
-    readonly compaction_started: 'Suppressed compatibility alias; the raw Pi compaction_start event is canonical.';
-    readonly compaction_completed: 'Suppressed compatibility alias; the raw Pi compaction_end event is canonical.';
+    readonly compaction_started: 'Suppressed compatibility alias; the raw Pi compaction_start event is canonical and its auto_compaction_start row carries reason (SPECIALISTS-114).';
+    readonly compaction_completed: 'Suppressed compatibility alias; the raw Pi compaction_end event is canonical and its auto_compaction_end row carries reason (SPECIALISTS-114).';
     readonly review_family_fresh: 'Family re-seat decision; journaled on the Issue as a decision and projected on the dispatch result (mode/fresh).';
     readonly reviewer_family_resumed: 'Family delta resume; the activation_resumed arm carries review_family (key/pr/head/previous_head) for the same attempt.';
     readonly reviewer_family_resume_failed: 'A refused family resume rethrows the underlying refusal (lease/model), which its own emit records; this name adds only the family key.';

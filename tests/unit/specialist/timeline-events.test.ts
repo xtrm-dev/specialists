@@ -9,6 +9,7 @@ import {
   createTokenUsageEvent,
   createFinishReasonEvent,
   createTurnSummaryEvent,
+  createCompactionEvent,
   mapCallbackEventToTimelineEvent,
   parseTimelineEvent,
   isRunCompleteEvent,
@@ -313,6 +314,25 @@ describe('timeline-events', () => {
       if (event?.type === 'compaction') {
         expect(event.phase).toBe('end');
       }
+    });
+
+    // SPECIALISTS-114: the trigger (manual/threshold/overflow) rides both
+    // canonical compaction rows, typed on TimelineEventCompaction.
+    it('carries compaction reason on start and end events', () => {
+      const start = mapCallbackEventToTimelineEvent('auto_compaction_start', { compaction: { reason: 'overflow' } });
+      expect(start!.type).toBe('compaction');
+      if (start?.type === 'compaction') {
+        expect(start.phase).toBe('start');
+        expect(start.reason).toBe('overflow');
+      }
+      const end = mapCallbackEventToTimelineEvent('auto_compaction_end', { compaction: { reason: 'manual', tokensBefore: 10 } });
+      expect(end!.type).toBe('compaction');
+      if (end?.type === 'compaction') {
+        expect(end.reason).toBe('manual');
+        expect(end.tokens_before).toBe(10);
+      }
+      const created = createCompactionEvent('end', { reason: 'threshold' });
+      expect(created.reason).toBe('threshold');
     });
 
     it('maps auto_retry to retry event', () => {
