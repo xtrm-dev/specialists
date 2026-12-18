@@ -839,6 +839,15 @@ describe('Supervisor', () => {
   });
 
   it('listJobs() returns all jobs sorted newest-first', () => {
+    // SPECIALISTS-100: listJobs() reads SQLite first and only falls back to
+    // the jobs dir when the store is empty. The shared per-file store holds
+    // earlier tests' rows, which made this test's global length assertion
+    // unpassable in a full-file run (observed 27). Isolate the store for
+    // this test (XDG_DATA_HOME wins observability resolution) so the
+    // filesystem fallback is exercised deterministically.
+    const prevXdgDataHome = process.env.XDG_DATA_HOME;
+    process.env.XDG_DATA_HOME = join(tmpDir, 'xdg');
+    try {
     const olderStatus: SupervisorStatus = {
       id: 'older1',
       specialist: 'x',
@@ -863,6 +872,10 @@ describe('Supervisor', () => {
     expect(jobs).toHaveLength(2);
     expect(jobs[0].id).toBe('newer2');
     expect(jobs[1].id).toBe('older1');
+    } finally {
+      if (prevXdgDataHome === undefined) delete process.env.XDG_DATA_HOME;
+      else process.env.XDG_DATA_HOME = prevXdgDataHome;
+    }
   });
 
   it('readStatus() returns null for unknown id', () => {
