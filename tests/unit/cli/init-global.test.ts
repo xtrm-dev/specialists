@@ -202,6 +202,31 @@ describe('mergeGlobalUserConfig — idempotent merge', () => {
     expect(result.config.executor.skills.paths).toEqual([]);
   });
 
+  it('reports a nested-only repair in backfilled (missing execution leaves, skills present)', () => {
+    // SPECIALISTS-4401 finding 5 (round 2): detection must catch repairs that
+    // only fill nested leaves, not just missing top-level keys.
+    const partial = {
+      executor: {
+        execution: {
+          model: 'anthropic/claude-opus-4-6',
+          fallback_model: null,
+          fallback_models: null,
+          stall_timeout_ms: null,
+          thinking_level: null,
+          extensions: {},
+          // timeout_ms and max_retries intentionally absent (nested-only gap)
+        },
+        skills: { paths: ['x'] },
+      },
+    };
+    const result = mergeGlobalUserConfig(partial, template());
+    expect(result.backfilled).toEqual(['executor']);
+    expect(result.config.executor.execution.model).toBe('anthropic/claude-opus-4-6');
+    expect(result.config.executor.execution.timeout_ms).toBeNull();
+    expect(result.config.executor.execution.max_retries).toBeNull();
+    expect(result.config.executor.skills.paths).toEqual(['x']);
+  });
+
   it('keeps a specialist the template no longer lists, backfilled and reported as not installed', () => {
     // Was `removed: ['debugger']`. A name with no loaded definition is not "removed" — the file is
     // shared across machines, and leaving the entry short made every later write fail validation

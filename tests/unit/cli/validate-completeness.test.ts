@@ -86,6 +86,48 @@ describe('validate completeness (SPECIALISTS-4401)', () => {
     expect(reviewer.passthrough).toEqual([]);
   });
 
+
+  // Round-2 regression pins (seq-10 finding 1): a missing, malformed, or
+  // existing-but-empty override file must never read as a valid empty layer.
+  it('--all on a missing override file: ok=false with a file error, exit 1', () => {
+    const home = tempDir('validate-completeness-missing-');
+    const { status, stdout } = runValidate(home, ['--all', '--layer', 'override', '--json']);
+    expect(status).toBe(1);
+    expect(stdout).not.toContain('\x1b');
+    const doc = JSON.parse(stdout);
+    expect(doc.schema).toBe('xtrm.specialists.completeness.v1');
+    expect(doc.ok).toBe(false);
+    expect(doc.entries).toEqual([]);
+    expect(doc.errors).toHaveLength(1);
+    expect(doc.errors[0].path).toBe('file');
+    expect(doc.file).toBe(join(home, '.config', 'specialists', 'user.json'));
+  });
+
+  it('--all on a malformed override file: ok=false with a file error, exit 1', () => {
+    const home = tempDir('validate-completeness-malformed-');
+    const path = join(home, '.config', 'specialists', 'user.json');
+    mkdirSync(join(home, '.config', 'specialists'), { recursive: true });
+    writeFileSync(path, '{not json');
+    const { status, stdout } = runValidate(home, ['--all', '--layer', 'override', '--json']);
+    expect(status).toBe(1);
+    const doc = JSON.parse(stdout);
+    expect(doc.ok).toBe(false);
+    expect(doc.entries).toEqual([]);
+    expect(doc.errors[0].path).toBe('file');
+  });
+
+  it('--all on an existing-but-empty override file: ok=false (empty layer is not valid), exit 1', () => {
+    const home = tempDir('validate-completeness-empty-');
+    writeUserJson(home, {});
+    const { status, stdout } = runValidate(home, ['--all', '--layer', 'override', '--json']);
+    expect(status).toBe(1);
+    const doc = JSON.parse(stdout);
+    expect(doc.ok).toBe(false);
+    expect(doc.entries).toEqual([]);
+    expect(doc.errors[0].path).toBe('file');
+    expect(doc.errors[0].message).toContain('No specialist entries');
+  });
+
   it('exit 0 with the same envelope when the whole layer is valid', () => {
     const home = tempDir('validate-completeness-ok-');
     writeUserJson(home, { alpha: buildSpecialistOverrideTemplate() });
