@@ -1,8 +1,8 @@
 import * as z from 'zod';
 export declare const ToolCatalogSchema: z.ZodObject<{
     catalog: z.ZodEnum<{
-        native: "native";
         gitnexus: "gitnexus";
+        native: "native";
         "python-kernel": "python-kernel";
         "service-knowledge": "service-knowledge";
     }>;
@@ -10,35 +10,35 @@ export declare const ToolCatalogSchema: z.ZodObject<{
     version: z.ZodString;
     precedence: z.ZodNumber;
     source_tiers: z.ZodRecord<z.ZodEnum<{
-        READ_ONLY: "READ_ONLY";
+        HIGH: "HIGH";
         LOW: "LOW";
         MEDIUM: "MEDIUM";
-        HIGH: "HIGH";
+        READ_ONLY: "READ_ONLY";
     }>, z.ZodArray<z.ZodString>>;
 }, z.core.$loose>;
 export declare const ToolCatalogIndexSchema: z.ZodObject<{
     precedence_order: z.ZodArray<z.ZodEnum<{
-        native: "native";
         gitnexus: "gitnexus";
+        native: "native";
         "python-kernel": "python-kernel";
         "service-knowledge": "service-knowledge";
     }>>;
     default_overrides: z.ZodOptional<z.ZodRecord<z.ZodEnum<{
-        READ_ONLY: "READ_ONLY";
+        HIGH: "HIGH";
         LOW: "LOW";
         MEDIUM: "MEDIUM";
-        HIGH: "HIGH";
+        READ_ONLY: "READ_ONLY";
     }>, z.ZodObject<{
         denied_natives_when_extension: z.ZodOptional<z.ZodArray<z.ZodString>>;
         denied_natives_mode: z.ZodOptional<z.ZodEnum<{
-            soft: "soft";
             hard: "hard";
+            soft: "soft";
         }>>;
     }, z.core.$loose>>>;
     catalogs: z.ZodArray<z.ZodObject<{
         catalog: z.ZodEnum<{
-            native: "native";
             gitnexus: "gitnexus";
+            native: "native";
             "python-kernel": "python-kernel";
             "service-knowledge": "service-knowledge";
         }>;
@@ -46,10 +46,10 @@ export declare const ToolCatalogIndexSchema: z.ZodObject<{
         version: z.ZodString;
         precedence: z.ZodNumber;
         source_tiers: z.ZodRecord<z.ZodEnum<{
-            READ_ONLY: "READ_ONLY";
+            HIGH: "HIGH";
             LOW: "LOW";
             MEDIUM: "MEDIUM";
-            HIGH: "HIGH";
+            READ_ONLY: "READ_ONLY";
         }>, z.ZodArray<z.ZodString>>;
     }, z.core.$loose>>;
 }, z.core.$loose>;
@@ -61,7 +61,7 @@ export type ToolCatalogIndex = z.infer<typeof ToolCatalogIndexSchema>;
  * (2) exception: runtime health degradation or catalog incompatibility restores native fallbacks
  * (3) hard-deny in specialist override does not override runtime health downgrade
  */
-export declare const SPECIALIST_TOOL_PRECEDENCE: readonly ["native", "gitnexus", "python-kernel", "service-knowledge"];
+export declare const SPECIALIST_TOOL_PRECEDENCE: readonly ['native', 'gitnexus', 'python-kernel', 'service-knowledge'];
 export declare function validateToolCatalogIndex(value: unknown): ToolCatalogIndex;
 export declare function loadToolCatalogIndex(jsonText: string): ToolCatalogIndex;
 /**

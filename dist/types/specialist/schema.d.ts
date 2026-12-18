@@ -20,9 +20,9 @@ export declare const FixRoundSchema: z.ZodObject<{
 }, z.core.$strict>;
 export declare const ExecutionSchema: z.ZodObject<{
     mode: z.ZodDefault<z.ZodEnum<{
-        tool: "tool";
-        skill: "skill";
         auto: "auto";
+        skill: "skill";
+        tool: "tool";
     }>>;
     model: z.ZodNullable<z.ZodString>;
     surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
@@ -41,25 +41,25 @@ export declare const ExecutionSchema: z.ZodObject<{
     stdout_limit_bytes: z.ZodOptional<z.ZodNumber>;
     prompt_limit_bytes: z.ZodOptional<z.ZodNumber>;
     response_format: z.ZodDefault<z.ZodEnum<{
-        text: "text";
         json: "json";
         markdown: "markdown";
+        text: "text";
     }>>;
     output_type: z.ZodDefault<z.ZodEnum<{
-        custom: "custom";
-        codegen: "codegen";
         analysis: "analysis";
+        codegen: "codegen";
+        custom: "custom";
+        orchestration: "orchestration";
+        research: "research";
         review: "review";
         synthesis: "synthesis";
-        orchestration: "orchestration";
         workflow: "workflow";
-        research: "research";
     }>>;
     permission_required: z.ZodDefault<z.ZodEnum<{
-        READ_ONLY: "READ_ONLY";
+        HIGH: "HIGH";
         LOW: "LOW";
         MEDIUM: "MEDIUM";
-        HIGH: "HIGH";
+        READ_ONLY: "READ_ONLY";
     }>>;
     requires_worktree: z.ZodDefault<z.ZodBoolean>;
     lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
@@ -70,17 +70,17 @@ export declare const ExecutionSchema: z.ZodObject<{
     claude_bridge: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
     bare: z.ZodDefault<z.ZodBoolean>;
     thinking_level: z.ZodOptional<z.ZodEnum<{
-        off: "off";
-        minimal: "minimal";
+        high: "high";
         low: "low";
         medium: "medium";
-        high: "high";
+        minimal: "minimal";
+        off: "off";
         xhigh: "xhigh";
     }>>;
     auto_commit: z.ZodDefault<z.ZodEnum<{
-        never: "never";
-        checkpoint_on_waiting: "checkpoint_on_waiting";
         checkpoint_on_terminal: "checkpoint_on_terminal";
+        checkpoint_on_waiting: "checkpoint_on_waiting";
+        never: "never";
     }>>;
     extensions: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodBoolean>>;
     expected_output_keys: z.ZodOptional<z.ZodArray<z.ZodString>>;
@@ -97,9 +97,9 @@ export declare const SpecialistSchema: z.ZodObject<{
         }, z.core.$loose>;
         execution: z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<{
-                tool: "tool";
-                skill: "skill";
                 auto: "auto";
+                skill: "skill";
+                tool: "tool";
             }>>;
             model: z.ZodNullable<z.ZodString>;
             surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
@@ -118,25 +118,25 @@ export declare const SpecialistSchema: z.ZodObject<{
             stdout_limit_bytes: z.ZodOptional<z.ZodNumber>;
             prompt_limit_bytes: z.ZodOptional<z.ZodNumber>;
             response_format: z.ZodDefault<z.ZodEnum<{
-                text: "text";
                 json: "json";
                 markdown: "markdown";
+                text: "text";
             }>>;
             output_type: z.ZodDefault<z.ZodEnum<{
-                custom: "custom";
-                codegen: "codegen";
                 analysis: "analysis";
+                codegen: "codegen";
+                custom: "custom";
+                orchestration: "orchestration";
+                research: "research";
                 review: "review";
                 synthesis: "synthesis";
-                orchestration: "orchestration";
                 workflow: "workflow";
-                research: "research";
             }>>;
             permission_required: z.ZodDefault<z.ZodEnum<{
-                READ_ONLY: "READ_ONLY";
+                HIGH: "HIGH";
                 LOW: "LOW";
                 MEDIUM: "MEDIUM";
-                HIGH: "HIGH";
+                READ_ONLY: "READ_ONLY";
             }>>;
             requires_worktree: z.ZodDefault<z.ZodBoolean>;
             lease_waiver: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
@@ -147,17 +147,17 @@ export declare const SpecialistSchema: z.ZodObject<{
             claude_bridge: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
             bare: z.ZodDefault<z.ZodBoolean>;
             thinking_level: z.ZodOptional<z.ZodEnum<{
-                off: "off";
-                minimal: "minimal";
+                high: "high";
                 low: "low";
                 medium: "medium";
-                high: "high";
+                minimal: "minimal";
+                off: "off";
                 xhigh: "xhigh";
             }>>;
             auto_commit: z.ZodDefault<z.ZodEnum<{
-                never: "never";
-                checkpoint_on_waiting: "checkpoint_on_waiting";
                 checkpoint_on_terminal: "checkpoint_on_terminal";
+                checkpoint_on_waiting: "checkpoint_on_waiting";
+                never: "never";
             }>>;
             extensions: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodBoolean>>;
             expected_output_keys: z.ZodOptional<z.ZodArray<z.ZodString>>;
@@ -165,8 +165,8 @@ export declare const SpecialistSchema: z.ZodObject<{
         prompt: z.ZodObject<{
             system: z.ZodOptional<z.ZodString>;
             system_prompt_mode: z.ZodOptional<z.ZodEnum<{
-                replace: "replace";
                 append: "append";
+                replace: "replace";
             }>>;
             task_template: z.ZodString;
             output_schema: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
@@ -177,8 +177,8 @@ export declare const SpecialistSchema: z.ZodObject<{
             scripts: z.ZodOptional<z.ZodArray<z.ZodObject<{
                 run: z.ZodString;
                 phase: z.ZodEnum<{
-                    pre: "pre";
                     post: "post";
+                    pre: "pre";
                 }>;
                 inject_output: z.ZodDefault<z.ZodBoolean>;
                 required: z.ZodOptional<z.ZodBoolean>;
@@ -207,8 +207,8 @@ export declare const SpecialistSchema: z.ZodObject<{
                 id: z.ZodString;
                 level: z.ZodDefault<z.ZodEnum<{
                     error: "error";
-                    warn: "warn";
                     info: "info";
+                    warn: "warn";
                 }>>;
                 text: z.ZodString;
                 when: z.ZodOptional<z.ZodString>;
@@ -217,13 +217,13 @@ export declare const SpecialistSchema: z.ZodObject<{
         permissions: z.ZodOptional<z.ZodType<Partial<Record<import("./manifest-resolver.js").ToolTier, ManifestPolicyTier>>, unknown, z.core.$ZodTypeInternals<Partial<Record<import("./manifest-resolver.js").ToolTier, ManifestPolicyTier>>, unknown>>>;
         output_file: z.ZodOptional<z.ZodString>;
         notes_mode: z.ZodDefault<z.ZodEnum<{
-            "full-trail": "full-trail";
             "final-only": "final-only";
+            "full-trail": "full-trail";
         }>>;
         beads_integration: z.ZodDefault<z.ZodEnum<{
-            never: "never";
-            auto: "auto";
             always: "always";
+            auto: "auto";
+            never: "never";
         }>>;
         beads_write_notes: z.ZodDefault<z.ZodBoolean>;
     }, z.core.$loose>;
@@ -238,15 +238,15 @@ export type ScriptEntry = {
     label?: string;
 };
 /** Flat execution sub-fields an override layer may set. */
-export declare const OVERRIDE_ALLOWED_EXECUTION_FIELDS: readonly ["model", "fallback_model", "fallback_models", "model_by_scrutiny", "timeout_ms", "stall_timeout_ms", "interactive", "thinking_level", "lease_waiver", "claude_bridge", "max_retries", "prompt_limit_bytes", "stdout_limit_bytes"];
+export declare const OVERRIDE_ALLOWED_EXECUTION_FIELDS: readonly ['model', 'fallback_model', 'fallback_models', 'model_by_scrutiny', 'timeout_ms', 'stall_timeout_ms', 'interactive', 'thinking_level', 'lease_waiver', 'claude_bridge', 'max_retries', 'prompt_limit_bytes', 'stdout_limit_bytes'];
 /** Nested execution leaf paths an override layer may set. Relative to `specialist.execution`.
  *  `extensions.serena` stays allowlisted so legacy overrides keep validating; the
  *  runtime ignores it (Serena retired, unitAI-e67up.8). */
-export declare const OVERRIDE_ALLOWED_NESTED_EXECUTION_PATHS: readonly ["extensions"];
+export declare const OVERRIDE_ALLOWED_NESTED_EXECUTION_PATHS: readonly ['extensions'];
 /** Nested stall-detection leaf paths an override layer may set. Relative to `specialist.stall_detection`. */
-export declare const OVERRIDE_ALLOWED_STALL_DETECTION_PATHS: readonly ["waiting_auto_close_ms"];
+export declare const OVERRIDE_ALLOWED_STALL_DETECTION_PATHS: readonly ['waiting_auto_close_ms'];
 /** Prompt sub-fields an override layer may set. Relative to `specialist.prompt`. */
-export declare const OVERRIDE_ALLOWED_PROMPT_FIELDS: readonly ["system_prompt_mode"];
+export declare const OVERRIDE_ALLOWED_PROMPT_FIELDS: readonly ['system_prompt_mode'];
 /**
  * Flat mandatory-rules sub-fields an override layer may set. Relative to
  * `specialist.mandatory_rules`. Only `template_sets` is overridable: the
@@ -254,14 +254,14 @@ export declare const OVERRIDE_ALLOWED_PROMPT_FIELDS: readonly ["system_prompt_mo
  * index policy, so `inline_rules` and `disable_default_globals` stay in
  * BLOCKED_OVERRIDE_FIELDS.
  */
-export declare const OVERRIDE_ALLOWED_MANDATORY_RULES_FIELDS: readonly ["template_sets"];
+export declare const OVERRIDE_ALLOWED_MANDATORY_RULES_FIELDS: readonly ['template_sets'];
 /** Top-level specialist fields an override layer may set. */
-export declare const OVERRIDE_ALLOWED_TOP_FIELDS: readonly ["beads_write_notes", "notes_mode", "output_file"];
+export declare const OVERRIDE_ALLOWED_TOP_FIELDS: readonly ['beads_write_notes', 'notes_mode', 'output_file'];
 /**
  * Fields an override layer may NOT change. Dotted paths are schema-accurate.
  * `skills.paths` is exempt (append+dedup); `skills.scripts` is blocked.
  */
-export declare const BLOCKED_OVERRIDE_FIELDS: readonly ["execution.permission_required", "execution.auto_commit", "prompt.system", "prompt.output_schema", "skills.scripts", "mandatory_rules.inline_rules", "mandatory_rules.disable_default_globals", "capabilities"];
+export declare const BLOCKED_OVERRIDE_FIELDS: readonly ['execution.permission_required', 'execution.auto_commit', 'prompt.system', 'prompt.output_schema', 'skills.scripts', 'mandatory_rules.inline_rules', 'mandatory_rules.disable_default_globals', 'capabilities'];
 export type BlockedFieldSeverity = 'strip' | 'warn';
 /**
  * Recorded when an override layer attempts to set a blocked field.

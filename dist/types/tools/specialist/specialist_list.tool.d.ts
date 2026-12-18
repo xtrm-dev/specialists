@@ -3,20 +3,20 @@ import type { SpecialistLoader, SpecialistSummary } from '../../specialist/loade
 export declare const specialistListSchema: z.ZodObject<{
     name: z.ZodOptional<z.ZodString>;
     detail: z.ZodOptional<z.ZodEnum<{
-        full: "full";
         compact: "compact";
+        full: "full";
     }>>;
     full: z.ZodOptional<z.ZodBoolean>;
 }, z.core.$strip>;
 declare function specialistSummaryView(summary: SpecialistSummary): {
-    lease_waiver?: true | undefined;
     name: string;
     category: string;
     description: string;
-    scope: "default" | "user" | "home" | "package";
-    source: "user" | "legacy" | "home" | "default-mirror" | "package-fallback" | "package-live";
+    scope: "default" | "home" | "package" | "user";
+    source: "default-mirror" | "home" | "legacy" | "package-fallback" | "package-live" | "user";
     version: string;
-    permission_required: "READ_ONLY" | "LOW" | "MEDIUM" | "HIGH";
+    permission_required: "HIGH" | "LOW" | "MEDIUM" | "READ_ONLY";
+    lease_waiver?: true | undefined;
 };
 type RegistryRow = ReturnType<typeof specialistSummaryView> & {
     access: 'write' | 'read';
@@ -24,60 +24,60 @@ type RegistryRow = ReturnType<typeof specialistSummaryView> & {
     reason?: string;
 };
 export declare function createSpecialistListTool(loader: SpecialistLoader): {
-    name: "specialist_list";
+    name: 'specialist_list';
     description: string;
     inputSchema: z.ZodObject<{
         name: z.ZodOptional<z.ZodString>;
         detail: z.ZodOptional<z.ZodEnum<{
-            full: "full";
             compact: "compact";
+            full: "full";
         }>>;
         full: z.ZodOptional<z.ZodBoolean>;
     }, z.core.$strip>;
     execute(input: z.infer<typeof specialistListSchema>): Promise<{
+        error?: undefined;
         specialist: RegistryRow;
         note: string;
-        error?: undefined;
         known?: undefined;
         specialists?: undefined;
-        detail?: undefined;
         count?: undefined;
         undispatchable?: undefined;
+        detail?: undefined;
     } | {
+        specialist?: undefined;
         error: string;
         known: string[];
         note: string;
-        specialist?: undefined;
         specialists?: undefined;
-        detail?: undefined;
         count?: undefined;
         undispatchable?: undefined;
+        detail?: undefined;
     } | {
-        specialists: RegistryRow[];
-        detail: string;
-        note: string;
         specialist?: undefined;
         error?: undefined;
         known?: undefined;
+        specialists: RegistryRow[];
+        detail: string;
+        note: string;
         count?: undefined;
         undispatchable?: undefined;
     } | {
+        specialist?: undefined;
+        error?: undefined;
+        known?: undefined;
         specialists: {
-            reason?: string | undefined;
-            dispatchable: boolean;
-            category?: string | undefined;
-            lease_waiver?: true | undefined;
             name: string;
-            tier: "READ_ONLY" | "LOW" | "MEDIUM" | "HIGH";
+            tier: "HIGH" | "LOW" | "MEDIUM" | "READ_ONLY";
             access: "read" | "write";
+            lease_waiver?: true | undefined;
+            category?: string | undefined;
+            dispatchable: boolean;
+            reason?: string | undefined;
         }[];
         count: number;
         undispatchable: number;
         detail: string;
         note: string;
-        specialist?: undefined;
-        error?: undefined;
-        known?: undefined;
     }>;
 };
 export {};

@@ -5,7 +5,7 @@ export declare const feedSpecialistSchema: z.ZodObject<{
     limit: z.ZodDefault<z.ZodOptional<z.ZodNumber>>;
 }, z.core.$strip>;
 export declare function createFeedSpecialistTool(jobsDir: string): {
-    name: "feed_specialist";
+    name: 'feed_specialist';
     description: string;
     inputSchema: z.ZodObject<{
         job_id: z.ZodString;
@@ -16,21 +16,21 @@ export declare function createFeedSpecialistTool(jobsDir: string): {
         error: string;
         job_id: string;
     } | {
+        error?: undefined;
+        job_id: string;
+        specialist: string;
+        specialist_model: string;
+        model?: string | undefined;
+        status: string;
+        is_dead: boolean;
+        bead_id?: string | undefined;
+        issue_ref?: string | undefined;
+        metrics?: Record<string, unknown> | undefined;
         events: import("../../specialist/timeline-events.ts").TimelineEvent[];
         cursor: number;
         next_cursor: number;
         has_more: boolean;
         is_complete: boolean;
-        metrics?: Record<string, unknown> | undefined;
-        bead_id?: string | undefined;
-        issue_ref?: string | undefined;
-        status: string;
-        is_dead: boolean;
-        model?: string | undefined;
-        job_id: string;
-        specialist: string;
-        specialist_model: string;
-        error?: undefined;
     }>;
 };
 //# sourceMappingURL=feed_specialist.tool.d.ts.map

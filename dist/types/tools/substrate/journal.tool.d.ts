@@ -2,23 +2,23 @@ import * as z from 'zod';
 export declare const substrateJournalSchema: z.ZodObject<{
     op: z.ZodEnum<{
         append: "append";
-        list: "list";
         checkpoint: "checkpoint";
         get: "get";
-        since: "since";
         latest_checkpoint: "latest_checkpoint";
+        list: "list";
+        since: "since";
     }>;
     issue_id: z.ZodOptional<z.ZodString>;
     entry_id: z.ZodOptional<z.ZodString>;
     kind: z.ZodOptional<z.ZodEnum<{
-        compaction: "compaction";
-        note: "note";
-        decision: "decision";
-        checkpoint: "checkpoint";
-        finding: "finding";
         blocker: "blocker";
+        checkpoint: "checkpoint";
+        compaction: "compaction";
+        decision: "decision";
+        finding: "finding";
         handoff: "handoff";
         milestone: "milestone";
+        note: "note";
     }>>;
     cursor: z.ZodOptional<z.ZodNumber>;
     limit: z.ZodOptional<z.ZodNumber>;
@@ -46,28 +46,28 @@ export interface JournalServiceLike {
 }
 export type GetJournal = () => JournalServiceLike | null;
 export declare function createSubstrateJournalTool(getJournal: GetJournal): {
-    name: "substrate_journal";
+    name: 'substrate_journal';
     description: string;
     inputSchema: z.ZodObject<{
         op: z.ZodEnum<{
             append: "append";
-            list: "list";
             checkpoint: "checkpoint";
             get: "get";
-            since: "since";
             latest_checkpoint: "latest_checkpoint";
+            list: "list";
+            since: "since";
         }>;
         issue_id: z.ZodOptional<z.ZodString>;
         entry_id: z.ZodOptional<z.ZodString>;
         kind: z.ZodOptional<z.ZodEnum<{
-            compaction: "compaction";
-            note: "note";
-            decision: "decision";
-            checkpoint: "checkpoint";
-            finding: "finding";
             blocker: "blocker";
+            checkpoint: "checkpoint";
+            compaction: "compaction";
+            decision: "decision";
+            finding: "finding";
             handoff: "handoff";
             milestone: "milestone";
+            note: "note";
         }>>;
         cursor: z.ZodOptional<z.ZodNumber>;
         limit: z.ZodOptional<z.ZodNumber>;
@@ -77,63 +77,63 @@ export declare function createSubstrateJournalTool(getJournal: GetJournal): {
         session_id: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>;
     execute(input: JournalInput): Promise<{
-        readonly status: "error";
+        readonly status: 'error';
         readonly error: string;
     } | {
+        error?: undefined;
+        count?: undefined;
         status: string;
         entry: unknown;
-        entries?: undefined;
-        count?: undefined;
         capped?: undefined;
         issue_id?: undefined;
         afterSequence?: undefined;
+        entries?: undefined;
         nextCursor?: undefined;
         degraded?: undefined;
-        error?: undefined;
     } | {
+        error?: undefined;
         status: string;
         entries: unknown[];
         count: number;
         capped: boolean;
-        entry?: undefined;
         issue_id?: undefined;
         afterSequence?: undefined;
         nextCursor?: undefined;
+        entry?: undefined;
         degraded?: undefined;
-        error?: undefined;
     } | {
+        error?: undefined;
+        count?: undefined;
+        capped?: undefined;
         status: string;
         issue_id: string;
         afterSequence: number;
         entries: unknown[];
         nextCursor: number;
         entry?: undefined;
+        degraded?: undefined;
+    } | {
+        error?: undefined;
         count?: undefined;
         capped?: undefined;
-        degraded?: undefined;
-        error?: undefined;
-    } | {
+        issue_id?: undefined;
+        afterSequence?: undefined;
+        entries?: undefined;
+        nextCursor?: undefined;
         status: string;
         entry: unknown;
         degraded: boolean;
-        entries?: undefined;
+    } | {
         count?: undefined;
         capped?: undefined;
         issue_id?: undefined;
         afterSequence?: undefined;
+        entries?: undefined;
         nextCursor?: undefined;
-        error?: undefined;
-    } | {
+        entry?: undefined;
+        degraded?: undefined;
         status: string;
         error: string;
-        entry?: undefined;
-        entries?: undefined;
-        count?: undefined;
-        capped?: undefined;
-        issue_id?: undefined;
-        afterSequence?: undefined;
-        nextCursor?: undefined;
-        degraded?: undefined;
     }>;
 };
 export {};

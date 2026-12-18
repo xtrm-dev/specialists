@@ -1,5 +1,5 @@
 /** The eleven specialist_* tools, in v2 registration order. */
-export declare const SPECIALIST_TOOL_NAMES: readonly ["specialist_status", "specialist_result", "specialist_feed", "specialist_dispatch", "specialist_reply", "specialist_resume", "specialist_retry", "specialist_steer", "specialist_stop_activation", "specialist_list", "specialist_lease_reconcile"];
+export declare const SPECIALIST_TOOL_NAMES: readonly ['specialist_status', 'specialist_result', 'specialist_feed', 'specialist_dispatch', 'specialist_reply', 'specialist_resume', 'specialist_retry', 'specialist_steer', 'specialist_stop_activation', 'specialist_list', 'specialist_lease_reconcile'];
 export type SpecialistToolName = (typeof SPECIALIST_TOOL_NAMES)[number];
 /** The v2 server (src/mcp/v2-server.ts) and the Pi extension expose all eleven. */
 export declare const V2_SPECIALIST_TOOL_NAMES: readonly SpecialistToolName[];
@@ -34,7 +34,7 @@ export declare function specialistToolDescription(name: SpecialistToolName, runt
 /** Compact-by-default flag, shared by every verbose tool (SPECIALISTS-142). */
 export declare const SPECIALIST_FULL_PARAM = "Return the full verbose payload (pre-SPECIALISTS-142 shape). Default compact.";
 export declare const SPECIALIST_DISPATCH_PARAMS: {
-    readonly specialist: "Specialist name, e.g. codebase-explorer";
+    readonly specialist: 'Specialist name, e.g. codebase-explorer';
     readonly issue_ref: string;
     readonly bead_id: string;
     readonly contract: string;
@@ -56,11 +56,11 @@ export declare const SPECIALIST_DISPATCH_PARAMS: {
  */
 export declare const SPECIALIST_DISPATCH_RUNTIME_PARAMS: {
     readonly mcp: {
-        readonly requested_by: "ParticipantId of the requesting coordinator. Defaults to the dispatcher that launched this MCP server.";
+        readonly requested_by: 'ParticipantId of the requesting coordinator. Defaults to the dispatcher that launched this MCP server.';
         readonly coordinator_session_id: "Coordinator session id, for lineage. Defaults to the dispatcher's session.";
     };
     readonly pi: {
-        readonly requested_by: "ParticipantId of the requesting coordinator. Defaults to the dispatcher this Pi session belongs to.";
+        readonly requested_by: 'ParticipantId of the requesting coordinator. Defaults to the dispatcher this Pi session belongs to.';
         readonly coordinator_session_id: "Coordinator session id, for lineage. Defaults to the dispatcher's session.";
     };
 };
@@ -81,40 +81,40 @@ export declare const SPECIALIST_FEED_PARAMS: {
 export declare function specialistFeedLimitDescription(defaultLimit: number, maxLimit: number): string;
 export declare const SPECIALIST_REPLY_PARAMS: {
     readonly message_id: string;
-    readonly body: "The answer. Returned to the Specialist as its tool result.";
+    readonly body: 'The answer. Returned to the Specialist as its tool result.';
 };
 export declare const SPECIALIST_RESUME_PARAMS: {
-    readonly activation_id: "The settled or waiting activation to resume.";
-    readonly prompt: "The new instruction for the resumed Specialist.";
+    readonly activation_id: 'The settled or waiting activation to resume.';
+    readonly prompt: 'The new instruction for the resumed Specialist.';
     readonly full: "Return the full verbose payload (pre-SPECIALISTS-142 shape). Default compact.";
 };
 export declare const SPECIALIST_RETRY_PARAMS: {
-    readonly activation_id: "The failed activation to re-run in place.";
+    readonly activation_id: 'The failed activation to re-run in place.';
     readonly model_override: string;
-    readonly prompt: "Replacement turn prompt. Defaults to the dispatch-time render of the same Issue.";
+    readonly prompt: 'Replacement turn prompt. Defaults to the dispatch-time render of the same Issue.';
     readonly full: "Return the full verbose payload (pre-SPECIALISTS-142 shape). Default compact.";
 };
 export declare const SPECIALIST_STEER_PARAMS: {
-    readonly activation_id: "The running activation to redirect mid-run.";
+    readonly activation_id: 'The running activation to redirect mid-run.';
     readonly message: string;
     readonly full: "Return the full verbose payload (pre-SPECIALISTS-142 shape). Default compact.";
 };
 export declare const SPECIALIST_STOP_PARAMS: {
-    readonly activation_id: "Activation to stop and dispose.";
-    readonly reason: "Recorded forensically with the disposal.";
+    readonly activation_id: 'Activation to stop and dispose.';
+    readonly reason: 'Recorded forensically with the disposal.';
 };
 export declare const SPECIALIST_LIST_PARAMS: {
-    readonly name: "Return the full record for this one specialist instead of the compact list.";
-    readonly detail: "\"compact\" (default) is one line each; \"full\" returns every field of every specialist.";
-    readonly full: "Alias for detail:\"full\" (SPECIALISTS-142 one-flag vocabulary). Default compact.";
+    readonly name: 'Return the full record for this one specialist instead of the compact list.';
+    readonly detail: '"compact" (default) is one line each; "full" returns every field of every specialist.';
+    readonly full: 'Alias for detail:"full" (SPECIALISTS-142 one-flag vocabulary). Default compact.';
 };
 export declare const SPECIALIST_LEASE_PARAMS: {
     readonly action: string;
     readonly worktree: "reconcile: the worktree whose lease is uncertain.";
-    readonly outcome: "reconcile: the outcome the operator asserts. Never inferred.";
-    readonly basis: "reconcile: the durable evidence consulted, one entry per source. Empty is refused.";
+    readonly outcome: 'reconcile: the outcome the operator asserts. Never inferred.';
+    readonly basis: 'reconcile: the durable evidence consulted, one entry per source. Empty is refused.';
     readonly superseded_by: "reconcile: required for 'superseded'; the activation that now owns the workspace.";
-    readonly note: "reconcile: free-form note carried into the durable record.";
+    readonly note: 'reconcile: free-form note carried into the durable record.';
 };
 /**
  * Runtime-neutral parameter descriptions per tool, for generic iteration (the

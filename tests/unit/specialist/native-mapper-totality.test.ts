@@ -3,7 +3,7 @@ import { mkdirSync, rmSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createSourceFile, flattenDiagnosticMessageText, getLeadingCommentRanges, getTrailingCommentRanges, ScriptTarget, SyntaxKind, type DiagnosticWithLocation, type Node } from 'typescript';
+import { parse } from '@babel/parser';
 import { createActivationForensicSink } from '../../../src/activation/forensic-sink.js';
 import {
   mapNativeLifecycleEvent,
@@ -167,33 +167,29 @@ function isMapped(name: string): boolean {
 
 /** Parser-derived trivia only: emit detection below remains bounded text matching. */
 function stripTypeScriptComments(text: string, file = '<source>'): string {
-  const source = createSourceFile(file, text, ScriptTarget.Latest);
-  // TypeScript exposes these at runtime but omits them from the public SourceFile type.
-  const { parseDiagnostics } = source as typeof source & { parseDiagnostics: readonly DiagnosticWithLocation[] };
-  if (!Array.isArray(parseDiagnostics) || parseDiagnostics.length > 0) {
-    throw new Error(`${file}: cannot scan unparsable TypeScript: ${parseDiagnostics?.map(
-      (diagnostic) => flattenDiagnosticMessageText(diagnostic.messageText, '\n'),
-    ).join('; ') ?? 'parse diagnostics unavailable'}`);
+  // @babel/parser swap (SPECIALISTS-4561): TS7's JS package dropped the
+  // compiler API this helper used (createSourceFile/comment ranges). Babel
+  // parses the same TS syntax and reports every comment with start/end
+  // offsets; blanking semantics are identical (non-newline chars -> spaces).
+  let ranges: Array<{ start: number; end: number }>;
+  try {
+    const ast = parse(text, {
+      sourceType: 'module',
+      plugins: ['typescript'],
+      ranges: true,
+      comments: true,
+    });
+    ranges = (ast.comments ?? []).map((c) => ({ start: c.start, end: c.end }));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`${file}: cannot scan unparsable TypeScript: ${message}`);
   }
-  const ranges = new Map<number, number>();
-  const collect = (node: Node): void => {
-    if (node.kind <= SyntaxKind.LastToken) {
-      // Token boundaries include EOF trivia; never probe within strings or regexes.
-      for (const range of [
-        ...getLeadingCommentRanges(text, node.pos) ?? [],
-        ...getTrailingCommentRanges(text, node.end) ?? [],
-      ]) ranges.set(range.pos, range.end);
-    } else {
-      for (const child of node.getChildren(source)) collect(child);
-    }
-  };
-  collect(source);
+  ranges.sort((a, b) => a.start - b.start);
   let out = '';
   let end = 0;
-  for (const [start, next] of [...ranges].sort(([a], [b]) => a - b)) {
-    // Preserve separation and line breaks: comments must not fuse two tokens.
-    out += text.slice(end, start) + text.slice(start, next).replace(/[^\r\n]/g, ' ');
-    end = next;
+  for (const range of ranges) {
+    out += text.slice(end, range.start) + text.slice(range.start, range.end).replace(/[^\r\n]/g, ' ');
+    end = range.end;
   }
   return out + text.slice(end);
 }

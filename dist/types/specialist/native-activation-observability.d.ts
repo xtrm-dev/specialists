@@ -37,49 +37,49 @@ export interface NativeLifecycleProjectionContext {
  * translated aliases whose canonical producer is the raw Pi event stream.
  */
 export declare const NATIVE_LIFECYCLE_OBSERVABILITY_GAPS: Readonly<{
-    readonly activation_requested: "Dispatch intent precedes the legacy run_start boundary and has no timeline event.";
-    readonly step_contract_compiled: "Step-contract compilation has no legacy AgentSession event.";
-    readonly activation_starting: "Session construction has no legacy timeline event; run_start follows once construction succeeds.";
-    readonly output_validation_started: "Native result validation has no legacy timeline event kind.";
-    readonly output_validation_passed: "Native result validation has no legacy timeline event kind.";
-    readonly output_validation_failed: "Native result validation has no legacy timeline event kind; it is a mid-settle signal, not a terminal failure, so it leaves no timeline row and moves no status — the outcome rides on the run_complete the settle emits next and on the settlement validation.";
-    readonly activation_disposed: "In-memory session disposal after a terminal event has no legacy timeline event.";
-    readonly activation_ask_cancelled: "A stop resolves an unanswered ask so the blocked child can abort; the legacy timeline has no ask-cancellation event, and the ask itself was never a timeline row.";
-    readonly activation_abort_timeout: "The stop bound expiring is a disposal-path diagnostic, not a legacy timeline event; the disposal it precedes is recorded by activation_disposed.";
-    readonly lease_released: "Workspace-lease teardown has no legacy timeline event.";
-    readonly lease_reconciled: "Lease reconciliation has no legacy timeline event.";
-    readonly clarification_requested: "Peer interaction has no legacy timeline event; interactions persist as files, not timeline rows.";
-    readonly clarification_answered: "Peer interaction has no legacy timeline event; interactions persist as files, not timeline rows.";
-    readonly escalation_raised: "Peer interaction has no legacy timeline event; interactions persist as files, not timeline rows.";
-    readonly escalation_resolved: "Peer interaction has no legacy timeline event; interactions persist as files, not timeline rows.";
-    readonly turn_started: "Suppressed compatibility alias; the raw Pi turn_start event is canonical.";
-    readonly turn_completed: "Suppressed compatibility alias; the raw Pi turn_end event is canonical.";
-    readonly retry_started: "Suppressed compatibility alias; the raw Pi auto_retry_start event is canonical.";
-    readonly retry_completed: "Suppressed compatibility alias; the raw Pi auto_retry_end event is canonical.";
-    readonly compaction_started: "Suppressed compatibility alias; the raw Pi compaction_start event is canonical.";
-    readonly compaction_completed: "Suppressed compatibility alias; the raw Pi compaction_end event is canonical.";
-    readonly review_family_fresh: "Family re-seat decision; journaled on the Issue as a decision and projected on the dispatch result (mode/fresh).";
-    readonly reviewer_family_resumed: "Family delta resume; the activation_resumed arm carries review_family (key/pr/head/previous_head) for the same attempt.";
-    readonly reviewer_family_resume_failed: "A refused family resume rethrows the underlying refusal (lease/model), which its own emit records; this name adds only the family key.";
-    readonly review_family_note_failed: "The family note on the Issue is best-effort (a missing store must not refuse a dispatch), so its failure has no timeline row; this event is the only surviving trace that the decision reached the caller without its durable record.";
-    readonly host_budget_overridden: "Dispatched past a failing gate on the dispatcher's word: the xt audit log and the Issue Journal (written by `xt budget check --override`) hold the record, a runtime warning (tag host-budget) records it in the runtime diagnostics file, and the dispatch response carries host_budget.status=overridden.";
-    readonly host_budget_unchecked: "The gate could not run (xt missing, too old to know `budget`, a crash or unreadable output). Surfaced on the dispatch response as host_budget.status=unchecked and as a runtime warning (tag host-budget) in the runtime diagnostics file; a timeout is not this case, it refuses.";
+    readonly activation_requested: 'Dispatch intent precedes the legacy run_start boundary and has no timeline event.';
+    readonly step_contract_compiled: 'Step-contract compilation has no legacy AgentSession event.';
+    readonly activation_starting: 'Session construction has no legacy timeline event; run_start follows once construction succeeds.';
+    readonly output_validation_started: 'Native result validation has no legacy timeline event kind.';
+    readonly output_validation_passed: 'Native result validation has no legacy timeline event kind.';
+    readonly output_validation_failed: 'Native result validation has no legacy timeline event kind; it is a mid-settle signal, not a terminal failure, so it leaves no timeline row and moves no status — the outcome rides on the run_complete the settle emits next and on the settlement validation.';
+    readonly activation_disposed: 'In-memory session disposal after a terminal event has no legacy timeline event.';
+    readonly activation_ask_cancelled: 'A stop resolves an unanswered ask so the blocked child can abort; the legacy timeline has no ask-cancellation event, and the ask itself was never a timeline row.';
+    readonly activation_abort_timeout: 'The stop bound expiring is a disposal-path diagnostic, not a legacy timeline event; the disposal it precedes is recorded by activation_disposed.';
+    readonly lease_released: 'Workspace-lease teardown has no legacy timeline event.';
+    readonly lease_reconciled: 'Lease reconciliation has no legacy timeline event.';
+    readonly clarification_requested: 'Peer interaction has no legacy timeline event; interactions persist as files, not timeline rows.';
+    readonly clarification_answered: 'Peer interaction has no legacy timeline event; interactions persist as files, not timeline rows.';
+    readonly escalation_raised: 'Peer interaction has no legacy timeline event; interactions persist as files, not timeline rows.';
+    readonly escalation_resolved: 'Peer interaction has no legacy timeline event; interactions persist as files, not timeline rows.';
+    readonly turn_started: 'Suppressed compatibility alias; the raw Pi turn_start event is canonical.';
+    readonly turn_completed: 'Suppressed compatibility alias; the raw Pi turn_end event is canonical.';
+    readonly retry_started: 'Suppressed compatibility alias; the raw Pi auto_retry_start event is canonical.';
+    readonly retry_completed: 'Suppressed compatibility alias; the raw Pi auto_retry_end event is canonical.';
+    readonly compaction_started: 'Suppressed compatibility alias; the raw Pi compaction_start event is canonical.';
+    readonly compaction_completed: 'Suppressed compatibility alias; the raw Pi compaction_end event is canonical.';
+    readonly review_family_fresh: 'Family re-seat decision; journaled on the Issue as a decision and projected on the dispatch result (mode/fresh).';
+    readonly reviewer_family_resumed: 'Family delta resume; the activation_resumed arm carries review_family (key/pr/head/previous_head) for the same attempt.';
+    readonly reviewer_family_resume_failed: 'A refused family resume rethrows the underlying refusal (lease/model), which its own emit records; this name adds only the family key.';
+    readonly review_family_note_failed: 'The family note on the Issue is best-effort (a missing store must not refuse a dispatch), so its failure has no timeline row; this event is the only surviving trace that the decision reached the caller without its durable record.';
+    readonly host_budget_overridden: 'Dispatched past a failing gate on the dispatcher\'s word: the xt audit log and the Issue Journal (written by `xt budget check --override`) hold the record, a runtime warning (tag host-budget) records it in the runtime diagnostics file, and the dispatch response carries host_budget.status=overridden.';
+    readonly host_budget_unchecked: 'The gate could not run (xt missing, too old to know `budget`, a crash or unreadable output). Surfaced on the dispatch response as host_budget.status=unchecked and as a runtime warning (tag host-budget) in the runtime diagnostics file; a timeout is not this case, it refuses.';
 }>;
 /** Pi session signals intentionally omitted from the legacy-compatible timeline. */
 export declare const NATIVE_SESSION_OBSERVABILITY_GAPS: Readonly<{
-    readonly agent_start: "turn_start is the canonical turn boundary.";
-    readonly agent_end: "run_complete is emitted by the activation lifecycle; agent_end is not a run boundary.";
-    readonly agent_settled: "The lifecycle activation_settled signal projects the waiting status.";
-    readonly message_update: "Only thinking deltas are projected; text is persisted once at assistant message_end.";
-    readonly message_user: "User and custom-message boundaries are not persisted by the legacy timeline mapper.";
-    readonly queue_update: "The legacy runner does not persist Pi prompt-queue state.";
-    readonly entry_appended: "Session transcript persistence is not a timeline event.";
-    readonly session_info_changed: "Session display-name changes are not a timeline event.";
-    readonly thinking_level_changed: "The legacy runner does not persist thinking-level changes.";
-    readonly summarization_retry_scheduled: "The legacy runner has no summarization-retry timeline event.";
-    readonly summarization_retry_attempt_start: "The legacy runner has no summarization-retry timeline event.";
-    readonly summarization_retry_finished: "The legacy runner has no summarization-retry timeline event.";
-    readonly bash_execution_update: "The legacy runner does not persist streaming bash deltas.";
+    readonly agent_start: 'turn_start is the canonical turn boundary.';
+    readonly agent_end: 'run_complete is emitted by the activation lifecycle; agent_end is not a run boundary.';
+    readonly agent_settled: 'The lifecycle activation_settled signal projects the waiting status.';
+    readonly message_update: 'Only thinking deltas are projected; text is persisted once at assistant message_end.';
+    readonly message_user: 'User and custom-message boundaries are not persisted by the legacy timeline mapper.';
+    readonly queue_update: 'The legacy runner does not persist Pi prompt-queue state.';
+    readonly entry_appended: 'Session transcript persistence is not a timeline event.';
+    readonly session_info_changed: 'Session display-name changes are not a timeline event.';
+    readonly thinking_level_changed: 'The legacy runner does not persist thinking-level changes.';
+    readonly summarization_retry_scheduled: 'The legacy runner has no summarization-retry timeline event.';
+    readonly summarization_retry_attempt_start: 'The legacy runner has no summarization-retry timeline event.';
+    readonly summarization_retry_finished: 'The legacy runner has no summarization-retry timeline event.';
+    readonly bash_execution_update: 'The legacy runner does not persist streaming bash deltas.';
 }>;
 /**
  * Native lifecycle signals that are DELIBERATELY unpersisted (SPECIALISTS-101).
@@ -94,9 +94,9 @@ export declare const NATIVE_SESSION_OBSERVABILITY_GAPS: Readonly<{
  * and creating one is deferred. Making the absence EXPLICIT is the deliverable.
  */
 export declare const NATIVE_LIFECYCLE_DELIBERATELY_UNPERSISTED: Readonly<{
-    readonly extension_discovery_sessions: "Emit site src/activation/native-host.ts emits per-activation discovery cost (2 fenced sessions); no extension telemetry surface exists (no table/column/writer) and the operator ruled extension resolution out of scope for this migration, so creating one is deferred. Absence is explicit, not silent.";
-    readonly extension_tools_discovered: "Emit site src/activation/native-host.ts emits the pinned extension tool list; no extension telemetry surface exists (no table/column/writer) and the operator ruled extension resolution out of scope for this migration, so creating one is deferred. Absence is explicit, not silent.";
-    readonly extension_tools_refused: "Emit site src/activation/native-host.ts emits refused extension tools (collisions/provenance); no extension telemetry surface exists (no table/column/writer) and the operator ruled extension resolution out of scope for this migration, so creating one is deferred. The admission verdict persists on the session; the audit trail does not.";
+    readonly extension_discovery_sessions: 'Emit site src/activation/native-host.ts emits per-activation discovery cost (2 fenced sessions); no extension telemetry surface exists (no table/column/writer) and the operator ruled extension resolution out of scope for this migration, so creating one is deferred. Absence is explicit, not silent.';
+    readonly extension_tools_discovered: 'Emit site src/activation/native-host.ts emits the pinned extension tool list; no extension telemetry surface exists (no table/column/writer) and the operator ruled extension resolution out of scope for this migration, so creating one is deferred. Absence is explicit, not silent.';
+    readonly extension_tools_refused: 'Emit site src/activation/native-host.ts emits refused extension tools (collisions/provenance); no extension telemetry surface exists (no table/column/writer) and the operator ruled extension resolution out of scope for this migration, so creating one is deferred. The admission verdict persists on the session; the audit trail does not.';
 }>;
 /**
  * Canonical reader for the nested message.usage short-key shape Pi session events carry.

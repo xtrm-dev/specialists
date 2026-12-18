@@ -29,7 +29,7 @@
  *   cannot intercept is not an identity.
  */
 /** Keys the session may take from `xt identity env --json`. */
-export declare const IDENTITY_ENV_ALLOWLIST: readonly ["SUBSTRATE_HOLDER", "XTRM_ROLE", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"];
+export declare const IDENTITY_ENV_ALLOWLIST: readonly ['SUBSTRATE_HOLDER', 'XTRM_ROLE', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL'];
 /** One `xt identity env --json` invocation. `error` mirrors spawnSync's ENOENT/signal field. */
 export type IdentityEnvRun = (cmd: string, args: string[], opts: {
     cwd?: string;

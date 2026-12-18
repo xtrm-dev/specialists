@@ -24,7 +24,7 @@ export declare function resolveSubstrate(): SubstrateHandle;
  * should not have to learn three dialects of it.
  */
 export declare function substrateUnavailablePayload(tool: string, handle: SubstrateHandle): {
-    status: "error";
+    status: 'error';
     error: string;
     reason: SubstrateUnavailableReason;
     detail: string | undefined;

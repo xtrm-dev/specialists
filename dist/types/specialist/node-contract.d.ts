@@ -1,30 +1,30 @@
 import * as z from 'zod';
-export declare const BARRIER_TYPES: readonly ["all_members_terminal"];
-export declare const NODE_COMPLETION_STRATEGIES: readonly ["pr", "manual"];
+export declare const BARRIER_TYPES: readonly ['all_members_terminal'];
+export declare const NODE_COMPLETION_STRATEGIES: readonly ['pr', 'manual'];
 export declare const NODE_BASE_BRANCH_DEFAULT = "master";
 export declare const NODE_SUPERVISOR_MAX_RETRIES_DEFAULT = 3;
 export declare const phaseKindSchema: z.ZodEnum<{
     custom: "custom";
-    review: "review";
-    impl: "impl";
-    fix: "fix";
     design: "design";
     explore: "explore";
+    fix: "fix";
+    impl: "impl";
     re_review: "re_review";
+    review: "review";
 }>;
 export declare const PHASE_KINDS: {
     custom: "custom";
-    review: "review";
-    impl: "impl";
-    fix: "fix";
     design: "design";
     explore: "explore";
+    fix: "fix";
+    impl: "impl";
     re_review: "re_review";
+    review: "review";
 };
 export declare const actionTypeSchema: z.ZodEnum<{
-    spawn_member: "spawn_member";
-    create_bead: "create_bead";
     complete_node: "complete_node";
+    create_bead: "create_bead";
+    spawn_member: "spawn_member";
 }>;
 export declare const ACTION_TYPES: {
     readonly SPAWN_MEMBER: "spawn_member";
@@ -32,8 +32,8 @@ export declare const ACTION_TYPES: {
     readonly COMPLETE_NODE: "complete_node";
 };
 export declare const completionStrategySchema: z.ZodEnum<{
-    pr: "pr";
     manual: "manual";
+    pr: "pr";
 }>;
 export declare const memberSpawnSchema: z.ZodObject<{
     member_key: z.ZodString;
@@ -55,12 +55,12 @@ export declare const phaseSchema: z.ZodObject<{
     phase_id: z.ZodString;
     phase_kind: z.ZodEnum<{
         custom: "custom";
-        review: "review";
-        impl: "impl";
-        fix: "fix";
         design: "design";
         explore: "explore";
+        fix: "fix";
+        impl: "impl";
         re_review: "re_review";
+        review: "review";
     }>;
     barrier: z.ZodLiteral<"all_members_terminal">;
     members: z.ZodDefault<z.ZodArray<z.ZodObject<{
@@ -87,12 +87,12 @@ export declare const createBeadActionSchema: z.ZodObject<{
     title: z.ZodString;
     description: z.ZodString;
     bead_type: z.ZodEnum<{
-        task: "task";
-        decision: "decision";
         bug: "bug";
+        chore: "chore";
+        decision: "decision";
         epic: "epic";
         feature: "feature";
-        chore: "chore";
+        task: "task";
     }>;
     priority: z.ZodNumber;
     parent_bead_id: z.ZodOptional<z.ZodString>;
@@ -105,8 +105,8 @@ export declare const completeNodeActionSchema: z.ZodObject<{
     gate_results: z.ZodDefault<z.ZodArray<z.ZodObject<{
         gate: z.ZodString;
         status: z.ZodEnum<{
-            pass: "pass";
             fail: "fail";
+            pass: "pass";
             skip: "skip";
         }>;
         details: z.ZodOptional<z.ZodString>;
@@ -121,12 +121,12 @@ export declare const coordinatorActionSchema: z.ZodDiscriminatedUnion<[z.ZodObje
     title: z.ZodString;
     description: z.ZodString;
     bead_type: z.ZodEnum<{
-        task: "task";
-        decision: "decision";
         bug: "bug";
+        chore: "chore";
+        decision: "decision";
         epic: "epic";
         feature: "feature";
-        chore: "chore";
+        task: "task";
     }>;
     priority: z.ZodNumber;
     parent_bead_id: z.ZodOptional<z.ZodString>;
@@ -138,8 +138,8 @@ export declare const coordinatorActionSchema: z.ZodDiscriminatedUnion<[z.ZodObje
     gate_results: z.ZodDefault<z.ZodArray<z.ZodObject<{
         gate: z.ZodString;
         status: z.ZodEnum<{
-            pass: "pass";
             fail: "fail";
+            pass: "pass";
             skip: "skip";
         }>;
         details: z.ZodOptional<z.ZodString>;
@@ -149,9 +149,9 @@ export declare const coordinatorActionSchema: z.ZodDiscriminatedUnion<[z.ZodObje
 }, z.core.$strip>], "type">;
 export declare const coordinatorMemoryPatchEntrySchema: z.ZodObject<{
     entry_type: z.ZodEnum<{
+        decision: "decision";
         fact: "fact";
         question: "question";
-        decision: "decision";
     }>;
     entry_id: z.ZodOptional<z.ZodString>;
     summary: z.ZodString;
@@ -175,7 +175,7 @@ export interface CoordinatorOutputContract {
 export type CoordinatorAction = z.infer<typeof coordinatorActionSchema>;
 export type MemberSpawn = z.infer<typeof memberSpawnSchema>;
 export type NodeCompletionStrategy = z.infer<typeof completionStrategySchema>;
-export declare const NODE_STATES: readonly ["created", "starting", "running", "waiting", "degraded", "awaiting_merge", "fixing_after_review", "failed", "error", "done", "stopped"];
+export declare const NODE_STATES: readonly ['created', 'starting', 'running', 'waiting', 'degraded', 'awaiting_merge', 'fixing_after_review', 'failed', 'error', 'done', 'stopped'];
 export type NodeState = (typeof NODE_STATES)[number];
 export declare const VALID_STATE_TRANSITIONS: Record<NodeState, NodeState[]>;
 export interface FirstTurnContext {
