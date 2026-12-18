@@ -11,6 +11,7 @@ import { resolve } from 'node:path';
 // Import from the BUNDLE, exactly as the extension does: `instanceof` must match
 // the class identity the extension's dist/lib.js import resolved.
 import { DispatchRejectedError, resetRuntimeDiagnosticsSink } from '../../../dist/lib.js';
+import { tempDir } from '../../utils/temp-dir.js';
 
 // The extension imports Type from 'typebox' (resolved from pi's own install at
 // runtime). Under vitest the worktree has no typebox, so stub the members the
@@ -695,10 +696,9 @@ describe('native-specialists extension (Pi coordinator surface)', () => {
     // stderr default sink was redirected. In a fresh coordinator session the
     // loader's claude_bridge shadow warnings therefore wrote raw lines over
     // the Pi TUI. The factory must install the file sink at load instead.
-    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
-    const { tmpdir } = await import('node:os');
+    const { mkdirSync, writeFileSync, rmSync } = await import('node:fs');
     const { join } = await import('node:path');
-    const root = mkdtempSync(join(tmpdir(), 'ext-factory-sink-'));
+    const root = tempDir('ext-factory-sink-');
     const prevXdg = process.env.XDG_CONFIG_HOME;
     const prevHome = process.env.HOME;
     process.env.XDG_CONFIG_HOME = join(root, 'xdg');
