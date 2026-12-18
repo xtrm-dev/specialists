@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createFileDiagnosticsSink,
+  installRuntimeDiagnosticsFileSink,
   resetRuntimeDiagnosticsSink,
   runtimeDebug,
   runtimeDiagnosticsSinkPath,
@@ -71,6 +72,35 @@ describe('runtime diagnostics sink', () => {
       expect(written).toContain('[WARN] [x] first');
       expect(written).toContain('[WARN] [x] second');
       expect(written.trim().split('\n')).toHaveLength(2);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('installRuntimeDiagnosticsFileSink redirects to the canonical file, once per path', () => {
+    const root = tempDir('runtime-diagnostics-install-');
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      const path = installRuntimeDiagnosticsFileSink(root);
+      expect(path).toBe(runtimeDiagnosticsSinkPath(root));
+
+      runtimeWarn('loader', 'shadowed field');
+      // Same path again: a no-op re-install, not a second sink identity.
+      installRuntimeDiagnosticsFileSink(root);
+      runtimeWarn('loader', 'shadowed again');
+
+      expect(write).not.toHaveBeenCalled();
+      const written = readFileSync(path, 'utf8');
+      expect(written).toContain('[WARN] [loader] shadowed field');
+      expect(written).toContain('[WARN] [loader] shadowed again');
+
+      // Reset restores the stderr default AND clears the install guard, so a
+      // later in-process install in the same process takes effect again.
+      resetRuntimeDiagnosticsSink();
+      installRuntimeDiagnosticsFileSink(root);
+      runtimeWarn('loader', 'after reset');
+      expect(write).not.toHaveBeenCalled();
+      expect(readFileSync(path, 'utf8')).toContain('[WARN] [loader] after reset');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

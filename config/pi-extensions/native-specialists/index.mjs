@@ -50,6 +50,7 @@ import {
   validateReviewParams,
   reviewOutcomePayload,
   NativeActivationHost,
+  installRuntimeDiagnosticsFileSink,
   resolveModelChain,
   resolveObservabilityDbLocation,
   resolveExecutionExtensionSelection,
@@ -2059,6 +2060,19 @@ export default function nativeSpecialistsExtension(pi, options = {}) {
   // keep the refs above both lanes.
   const fleetDetailRef = { current: null };
   const refreshFleetDetailRef = { current: async () => {} };
+  // In-process boundary, installed at LOAD — not at first dispatch. This extension
+  // runs inside the coordinator's Pi process, whose TUI a raw stderr line paints
+  // over (the line lands between the chat and the editor and the differential
+  // renderer leaves it stranded there). The runtime's default sink is stderr
+  // (CLI behaviour), and the host constructor is the only other install site —
+  // but `specialist_list` builds a SpecialistLoader without ever constructing
+  // the host, so its claude_bridge shadow warnings reached stderr verbatim.
+  // Installing here, before any tool handler exists, closes the whole class.
+  // The injected-host test seam skips this: a fake host must keep the stderr
+  // sink its assertions spy on, exactly as a fake-host dispatch does today.
+  if (!options.createHost) {
+    try { installRuntimeDiagnosticsFileSink(process.cwd()); } catch { /* a diagnostics install must never block extension load */ }
+  }
   // PRD acceptance U: advise the coordinator when a Specialist holds the workspace it is
   // writing. Never blocks (the coordinator is fully waived); see installCoordinatorFence.
   installCoordinatorFence(pi, options);

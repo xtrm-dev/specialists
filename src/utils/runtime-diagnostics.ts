@@ -24,12 +24,36 @@ let sink: RuntimeDiagnosticsSink = STDERR_SINK;
 
 /** Install the process-wide sink. `null` discards runtime diagnostics. */
 export function setRuntimeDiagnosticsSink(next: RuntimeDiagnosticsSink | null): void {
+  // A manual sink supersedes any file-sink install: forget the installed path
+  // so a later installRuntimeDiagnosticsFileSink call re-installs cleanly.
+  fileSinkPath = null;
   sink = next ?? (() => {});
 }
 
 /** Restore the CLI default (stderr). Tests use this; production code does not. */
 export function resetRuntimeDiagnosticsSink(): void {
+  fileSinkPath = null;
   sink = STDERR_SINK;
+}
+
+let fileSinkPath: string | null = null;
+
+/**
+ * Redirect runtime diagnostics to the canonical file sink under `root`, once
+ * per distinct path. This is the in-process boundary install: the native host
+ * constructor calls it, and the Pi coordinator extension calls it at factory
+ * load — BEFORE any tool handler can build a SpecialistLoader. (The gap this
+ * closes: `specialist_list` builds its own loader without constructing the
+ * host, so with the stderr default its claude_bridge shadow warnings painted
+ * raw lines over the coordinator TUI, above the editor.) Re-installing the
+ * same path is a no-op; installing a different root switches the file.
+ */
+export function installRuntimeDiagnosticsFileSink(root: string): string {
+  const path = runtimeDiagnosticsSinkPath(root);
+  if (fileSinkPath === path) return path;
+  fileSinkPath = path;
+  sink = createFileDiagnosticsSink(path);
+  return path;
 }
 
 /** Canonical file sink location, beside the other `.specialists` runtime state. */
