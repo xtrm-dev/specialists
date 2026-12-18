@@ -1,6 +1,15 @@
 import * as z from 'zod';
 export declare const substrateIssueSchema: z.ZodObject<{
-    op: z.ZodEnum<["resolve", "get", "create", "update_contract", "project_resolve", "project_create", "link_checkout", "list_links"]>;
+    op: z.ZodEnum<{
+        create: "create";
+        get: "get";
+        resolve: "resolve";
+        update_contract: "update_contract";
+        project_resolve: "project_resolve";
+        project_create: "project_create";
+        link_checkout: "link_checkout";
+        list_links: "list_links";
+    }>;
     ref: z.ZodOptional<z.ZodString>;
     issue_id: z.ZodOptional<z.ZodString>;
     contract: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
@@ -10,29 +19,7 @@ export declare const substrateIssueSchema: z.ZodObject<{
     name: z.ZodOptional<z.ZodString>;
     git_root: z.ZodOptional<z.ZodString>;
     idempotency_key: z.ZodOptional<z.ZodString>;
-}, "strip", z.ZodTypeAny, {
-    op: "create" | "get" | "resolve" | "update_contract" | "project_resolve" | "project_create" | "link_checkout" | "list_links";
-    name?: string | undefined;
-    ref?: string | undefined;
-    issue_id?: string | undefined;
-    title?: string | undefined;
-    idempotency_key?: string | undefined;
-    contract?: Record<string, unknown> | undefined;
-    prefix?: string | undefined;
-    project_id?: string | undefined;
-    git_root?: string | undefined;
-}, {
-    op: "create" | "get" | "resolve" | "update_contract" | "project_resolve" | "project_create" | "link_checkout" | "list_links";
-    name?: string | undefined;
-    ref?: string | undefined;
-    issue_id?: string | undefined;
-    title?: string | undefined;
-    idempotency_key?: string | undefined;
-    contract?: Record<string, unknown> | undefined;
-    prefix?: string | undefined;
-    project_id?: string | undefined;
-    git_root?: string | undefined;
-}>;
+}, z.core.$strip>;
 interface IssueServiceLike {
     resolveRef(ref: string): unknown;
     getIssue(id: string): unknown;

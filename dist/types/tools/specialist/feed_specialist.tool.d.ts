@@ -3,15 +3,7 @@ export declare const feedSpecialistSchema: z.ZodObject<{
     job_id: z.ZodString;
     cursor: z.ZodDefault<z.ZodOptional<z.ZodNumber>>;
     limit: z.ZodDefault<z.ZodOptional<z.ZodNumber>>;
-}, "strip", z.ZodTypeAny, {
-    job_id: string;
-    limit: number;
-    cursor: number;
-}, {
-    job_id: string;
-    limit?: number | undefined;
-    cursor?: number | undefined;
-}>;
+}, z.core.$strip>;
 export declare function createFeedSpecialistTool(jobsDir: string): {
     name: "feed_specialist";
     description: string;
@@ -19,15 +11,7 @@ export declare function createFeedSpecialistTool(jobsDir: string): {
         job_id: z.ZodString;
         cursor: z.ZodDefault<z.ZodOptional<z.ZodNumber>>;
         limit: z.ZodDefault<z.ZodOptional<z.ZodNumber>>;
-    }, "strip", z.ZodTypeAny, {
-        job_id: string;
-        limit: number;
-        cursor: number;
-    }, {
-        job_id: string;
-        limit?: number | undefined;
-        cursor?: number | undefined;
-    }>;
+    }, z.core.$strip>;
     execute(input: z.infer<typeof feedSpecialistSchema>): Promise<{
         error: string;
         job_id: string;

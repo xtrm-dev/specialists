@@ -11,15 +11,7 @@ export declare const specialistStatusSchema: z.ZodObject<{
     full: z.ZodOptional<z.ZodBoolean>;
     wait_for_change: z.ZodOptional<z.ZodBoolean>;
     timeout_s: z.ZodOptional<z.ZodNumber>;
-}, "strip", z.ZodTypeAny, {
-    full?: boolean | undefined;
-    wait_for_change?: boolean | undefined;
-    timeout_s?: number | undefined;
-}, {
-    full?: boolean | undefined;
-    wait_for_change?: boolean | undefined;
-    timeout_s?: number | undefined;
-}>;
+}, z.core.$strip>;
 /**
  * @param getHost Native runtime, when this process hosts one. Optional so the CLI and the
  *   tests that build this tool without a Fleet keep working; PRD Phase 13 acceptance
@@ -35,15 +27,7 @@ export declare function createSpecialistStatusTool(loader: SpecialistLoader, cir
         full: z.ZodOptional<z.ZodBoolean>;
         wait_for_change: z.ZodOptional<z.ZodBoolean>;
         timeout_s: z.ZodOptional<z.ZodNumber>;
-    }, "strip", z.ZodTypeAny, {
-        full?: boolean | undefined;
-        wait_for_change?: boolean | undefined;
-        timeout_s?: number | undefined;
-    }, {
-        full?: boolean | undefined;
-        wait_for_change?: boolean | undefined;
-        timeout_s?: number | undefined;
-    }>;
+    }, z.core.$strip>;
     execute(input: z.infer<typeof specialistStatusSchema>): Promise<{
         loaded_count: number;
         activations: ActivationView[];

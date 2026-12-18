@@ -3,8 +3,9 @@ import type { ZodTypeAny } from 'zod';
  * Convert a zod tool schema to the JSON Schema advertised over MCP
  * `tools/list`.
  *
- * Plain `zodToJsonSchema()` targets draft-07 and emits a root `$schema`
- * plus per-property `default` values (e.g. `action` defaults to `'list'`).
+ * `z.toJSONSchema()` (zod v4 native; the draft-07 `zod-to-json-schema`
+ * package predates v4 internals) emits a root `$schema` plus per-property
+ * `default` values (e.g. `action` defaults to `'list'`).
  * Strict OpenAI-compatible gateways validate
  * `tools[].function.parameters` and reject those metadata keywords with a
  * 400, which fails every model call for any client behind such a gateway

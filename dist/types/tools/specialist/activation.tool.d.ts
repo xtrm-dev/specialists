@@ -172,53 +172,30 @@ export declare const specialistDispatchSchema: z.ZodObject<{
     contract: z.ZodOptional<z.ZodString>;
     title: z.ZodOptional<z.ZodString>;
     parent_ref: z.ZodOptional<z.ZodString>;
-    kind: z.ZodOptional<z.ZodEnum<["task", "bug", "research", "decision", "followup"]>>;
+    kind: z.ZodOptional<z.ZodEnum<{
+        research: "research";
+        task: "task";
+        decision: "decision";
+        bug: "bug";
+        followup: "followup";
+    }>>;
     pr: z.ZodOptional<z.ZodString>;
     head_sha: z.ZodOptional<z.ZodString>;
     fresh: z.ZodOptional<z.ZodBoolean>;
     epic_context_depth: z.ZodOptional<z.ZodNumber>;
     host_budget_override: z.ZodOptional<z.ZodString>;
     model_override: z.ZodOptional<z.ZodString>;
-    thinking_override: z.ZodOptional<z.ZodEnum<["off", "minimal", "low", "medium", "high", "xhigh"]>>;
+    thinking_override: z.ZodOptional<z.ZodEnum<{
+        off: "off";
+        minimal: "minimal";
+        low: "low";
+        medium: "medium";
+        high: "high";
+        xhigh: "xhigh";
+    }>>;
     requested_by: z.ZodOptional<z.ZodString>;
     coordinator_session_id: z.ZodOptional<z.ZodString>;
-}, "strip", z.ZodTypeAny, {
-    specialist: string;
-    full?: boolean | undefined;
-    pr?: string | undefined;
-    bead_id?: string | undefined;
-    kind?: "research" | "task" | "decision" | "bug" | "followup" | undefined;
-    title?: string | undefined;
-    issue_ref?: string | undefined;
-    head_sha?: string | undefined;
-    fresh?: boolean | undefined;
-    contract?: string | undefined;
-    model_override?: string | undefined;
-    requested_by?: string | undefined;
-    thinking_override?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | undefined;
-    parent_ref?: string | undefined;
-    host_budget_override?: string | undefined;
-    epic_context_depth?: number | undefined;
-    coordinator_session_id?: string | undefined;
-}, {
-    specialist: string;
-    full?: boolean | undefined;
-    pr?: string | undefined;
-    bead_id?: string | undefined;
-    kind?: "research" | "task" | "decision" | "bug" | "followup" | undefined;
-    title?: string | undefined;
-    issue_ref?: string | undefined;
-    head_sha?: string | undefined;
-    fresh?: boolean | undefined;
-    contract?: string | undefined;
-    model_override?: string | undefined;
-    requested_by?: string | undefined;
-    thinking_override?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | undefined;
-    parent_ref?: string | undefined;
-    host_budget_override?: string | undefined;
-    epic_context_depth?: number | undefined;
-    coordinator_session_id?: string | undefined;
-}>;
+}, z.core.$strip>;
 /** Test seam: the next dispatch states the wake behaviour again. */
 export declare function resetWakeNotice(): void;
 export declare function createSpecialistDispatchTool(getHost: () => NativeActivationHost, getPusher?: () => RuntimeEventPusher | undefined, dispatcherLookup?: {
@@ -239,53 +216,30 @@ export declare function createSpecialistDispatchTool(getHost: () => NativeActiva
         contract: z.ZodOptional<z.ZodString>;
         title: z.ZodOptional<z.ZodString>;
         parent_ref: z.ZodOptional<z.ZodString>;
-        kind: z.ZodOptional<z.ZodEnum<["task", "bug", "research", "decision", "followup"]>>;
+        kind: z.ZodOptional<z.ZodEnum<{
+            research: "research";
+            task: "task";
+            decision: "decision";
+            bug: "bug";
+            followup: "followup";
+        }>>;
         pr: z.ZodOptional<z.ZodString>;
         head_sha: z.ZodOptional<z.ZodString>;
         fresh: z.ZodOptional<z.ZodBoolean>;
         epic_context_depth: z.ZodOptional<z.ZodNumber>;
         host_budget_override: z.ZodOptional<z.ZodString>;
         model_override: z.ZodOptional<z.ZodString>;
-        thinking_override: z.ZodOptional<z.ZodEnum<["off", "minimal", "low", "medium", "high", "xhigh"]>>;
+        thinking_override: z.ZodOptional<z.ZodEnum<{
+            off: "off";
+            minimal: "minimal";
+            low: "low";
+            medium: "medium";
+            high: "high";
+            xhigh: "xhigh";
+        }>>;
         requested_by: z.ZodOptional<z.ZodString>;
         coordinator_session_id: z.ZodOptional<z.ZodString>;
-    }, "strip", z.ZodTypeAny, {
-        specialist: string;
-        full?: boolean | undefined;
-        pr?: string | undefined;
-        bead_id?: string | undefined;
-        kind?: "research" | "task" | "decision" | "bug" | "followup" | undefined;
-        title?: string | undefined;
-        issue_ref?: string | undefined;
-        head_sha?: string | undefined;
-        fresh?: boolean | undefined;
-        contract?: string | undefined;
-        model_override?: string | undefined;
-        requested_by?: string | undefined;
-        thinking_override?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | undefined;
-        parent_ref?: string | undefined;
-        host_budget_override?: string | undefined;
-        epic_context_depth?: number | undefined;
-        coordinator_session_id?: string | undefined;
-    }, {
-        specialist: string;
-        full?: boolean | undefined;
-        pr?: string | undefined;
-        bead_id?: string | undefined;
-        kind?: "research" | "task" | "decision" | "bug" | "followup" | undefined;
-        title?: string | undefined;
-        issue_ref?: string | undefined;
-        head_sha?: string | undefined;
-        fresh?: boolean | undefined;
-        contract?: string | undefined;
-        model_override?: string | undefined;
-        requested_by?: string | undefined;
-        thinking_override?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | undefined;
-        parent_ref?: string | undefined;
-        host_budget_override?: string | undefined;
-        epic_context_depth?: number | undefined;
-        coordinator_session_id?: string | undefined;
-    }>;
+    }, z.core.$strip>;
     execute(input: z.infer<typeof specialistDispatchSchema>): Promise<{
         build?: string | undefined;
         missing?: string[] | undefined;
@@ -521,15 +475,7 @@ export declare const specialistSteerSchema: z.ZodObject<{
     full: z.ZodOptional<z.ZodBoolean>;
     activation_id: z.ZodString;
     message: z.ZodString;
-}, "strip", z.ZodTypeAny, {
-    message: string;
-    activation_id: string;
-    full?: boolean | undefined;
-}, {
-    message: string;
-    activation_id: string;
-    full?: boolean | undefined;
-}>;
+}, z.core.$strip>;
 /**
  * Steer a running activation mid-run (SPECIALISTS-141).
  *
@@ -546,15 +492,7 @@ export declare function createSpecialistSteerTool(getHost: () => NativeActivatio
         full: z.ZodOptional<z.ZodBoolean>;
         activation_id: z.ZodString;
         message: z.ZodString;
-    }, "strip", z.ZodTypeAny, {
-        message: string;
-        activation_id: string;
-        full?: boolean | undefined;
-    }, {
-        message: string;
-        activation_id: string;
-        full?: boolean | undefined;
-    }>;
+    }, z.core.$strip>;
     execute(input: z.infer<typeof specialistSteerSchema>): Promise<{
         build?: string | undefined;
         missing?: string[] | undefined;
@@ -647,13 +585,7 @@ export declare function createSpecialistSteerTool(getHost: () => NativeActivatio
 export declare const specialistReplySchema: z.ZodObject<{
     message_id: z.ZodString;
     body: z.ZodString;
-}, "strip", z.ZodTypeAny, {
-    body: string;
-    message_id: string;
-}, {
-    body: string;
-    message_id: string;
-}>;
+}, z.core.$strip>;
 /**
  * Answer an outstanding question or escalation.
  *
@@ -667,13 +599,7 @@ export declare function createSpecialistReplyTool(getHost: () => NativeActivatio
     inputSchema: z.ZodObject<{
         message_id: z.ZodString;
         body: z.ZodString;
-    }, "strip", z.ZodTypeAny, {
-        body: string;
-        message_id: string;
-    }, {
-        body: string;
-        message_id: string;
-    }>;
+    }, z.core.$strip>;
     execute(input: z.infer<typeof specialistReplySchema>): Promise<{
         status: "error";
         error: string;
@@ -693,13 +619,7 @@ export declare function createSpecialistReplyTool(getHost: () => NativeActivatio
 export declare const specialistStopSchema: z.ZodObject<{
     activation_id: z.ZodString;
     reason: z.ZodOptional<z.ZodString>;
-}, "strip", z.ZodTypeAny, {
-    activation_id: string;
-    reason?: string | undefined;
-}, {
-    activation_id: string;
-    reason?: string | undefined;
-}>;
+}, z.core.$strip>;
 /**
  * Stop and dispose a native activation.
  *
@@ -713,13 +633,7 @@ export declare function createSpecialistStopActivationTool(getHost: () => Native
     inputSchema: z.ZodObject<{
         activation_id: z.ZodString;
         reason: z.ZodOptional<z.ZodString>;
-    }, "strip", z.ZodTypeAny, {
-        activation_id: string;
-        reason?: string | undefined;
-    }, {
-        activation_id: string;
-        reason?: string | undefined;
-    }>;
+    }, z.core.$strip>;
     execute(input: z.infer<typeof specialistStopSchema>): Promise<{
         status: "error";
         error: string;
@@ -738,17 +652,7 @@ export declare const specialistRetrySchema: z.ZodObject<{
     activation_id: z.ZodString;
     model_override: z.ZodOptional<z.ZodString>;
     prompt: z.ZodOptional<z.ZodString>;
-}, "strip", z.ZodTypeAny, {
-    activation_id: string;
-    full?: boolean | undefined;
-    prompt?: string | undefined;
-    model_override?: string | undefined;
-}, {
-    activation_id: string;
-    full?: boolean | undefined;
-    prompt?: string | undefined;
-    model_override?: string | undefined;
-}>;
+}, z.core.$strip>;
 /**
  * Re-run a failed native activation in place — the native equivalent of `sp retry`.
  *
@@ -768,17 +672,7 @@ export declare function createSpecialistRetryTool(getHost: () => NativeActivatio
         activation_id: z.ZodString;
         model_override: z.ZodOptional<z.ZodString>;
         prompt: z.ZodOptional<z.ZodString>;
-    }, "strip", z.ZodTypeAny, {
-        activation_id: string;
-        full?: boolean | undefined;
-        prompt?: string | undefined;
-        model_override?: string | undefined;
-    }, {
-        activation_id: string;
-        full?: boolean | undefined;
-        prompt?: string | undefined;
-        model_override?: string | undefined;
-    }>;
+    }, z.core.$strip>;
     execute(input: z.infer<typeof specialistRetrySchema>): Promise<{
         build?: string | undefined;
         missing?: string[] | undefined;

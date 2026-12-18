@@ -1,117 +1,58 @@
 import * as z from 'zod';
 export declare const ToolCatalogSchema: z.ZodObject<{
-    catalog: z.ZodEnum<["native", "gitnexus", "python-kernel", "service-knowledge"]>;
+    catalog: z.ZodEnum<{
+        native: "native";
+        gitnexus: "gitnexus";
+        "python-kernel": "python-kernel";
+        "service-knowledge": "service-knowledge";
+    }>;
     package: z.ZodString;
     version: z.ZodString;
     precedence: z.ZodNumber;
-    source_tiers: z.ZodRecord<z.ZodEnum<["READ_ONLY", "LOW", "MEDIUM", "HIGH"]>, z.ZodArray<z.ZodString, "many">>;
-}, "passthrough", z.ZodTypeAny, z.objectOutputType<{
-    catalog: z.ZodEnum<["native", "gitnexus", "python-kernel", "service-knowledge"]>;
-    package: z.ZodString;
-    version: z.ZodString;
-    precedence: z.ZodNumber;
-    source_tiers: z.ZodRecord<z.ZodEnum<["READ_ONLY", "LOW", "MEDIUM", "HIGH"]>, z.ZodArray<z.ZodString, "many">>;
-}, z.ZodTypeAny, "passthrough">, z.objectInputType<{
-    catalog: z.ZodEnum<["native", "gitnexus", "python-kernel", "service-knowledge"]>;
-    package: z.ZodString;
-    version: z.ZodString;
-    precedence: z.ZodNumber;
-    source_tiers: z.ZodRecord<z.ZodEnum<["READ_ONLY", "LOW", "MEDIUM", "HIGH"]>, z.ZodArray<z.ZodString, "many">>;
-}, z.ZodTypeAny, "passthrough">>;
+    source_tiers: z.ZodRecord<z.ZodEnum<{
+        READ_ONLY: "READ_ONLY";
+        LOW: "LOW";
+        MEDIUM: "MEDIUM";
+        HIGH: "HIGH";
+    }>, z.ZodArray<z.ZodString>>;
+}, z.core.$loose>;
 export declare const ToolCatalogIndexSchema: z.ZodObject<{
-    precedence_order: z.ZodArray<z.ZodEnum<["native", "gitnexus", "python-kernel", "service-knowledge"]>, "many">;
-    default_overrides: z.ZodOptional<z.ZodRecord<z.ZodEnum<["READ_ONLY", "LOW", "MEDIUM", "HIGH"]>, z.ZodObject<{
-        denied_natives_when_extension: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-        denied_natives_mode: z.ZodOptional<z.ZodEnum<["soft", "hard"]>>;
-    }, "passthrough", z.ZodTypeAny, z.objectOutputType<{
-        denied_natives_when_extension: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-        denied_natives_mode: z.ZodOptional<z.ZodEnum<["soft", "hard"]>>;
-    }, z.ZodTypeAny, "passthrough">, z.objectInputType<{
-        denied_natives_when_extension: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-        denied_natives_mode: z.ZodOptional<z.ZodEnum<["soft", "hard"]>>;
-    }, z.ZodTypeAny, "passthrough">>>>;
+    precedence_order: z.ZodArray<z.ZodEnum<{
+        native: "native";
+        gitnexus: "gitnexus";
+        "python-kernel": "python-kernel";
+        "service-knowledge": "service-knowledge";
+    }>>;
+    default_overrides: z.ZodOptional<z.ZodRecord<z.ZodEnum<{
+        READ_ONLY: "READ_ONLY";
+        LOW: "LOW";
+        MEDIUM: "MEDIUM";
+        HIGH: "HIGH";
+    }>, z.ZodObject<{
+        denied_natives_when_extension: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        denied_natives_mode: z.ZodOptional<z.ZodEnum<{
+            soft: "soft";
+            hard: "hard";
+        }>>;
+    }, z.core.$loose>>>;
     catalogs: z.ZodArray<z.ZodObject<{
-        catalog: z.ZodEnum<["native", "gitnexus", "python-kernel", "service-knowledge"]>;
+        catalog: z.ZodEnum<{
+            native: "native";
+            gitnexus: "gitnexus";
+            "python-kernel": "python-kernel";
+            "service-knowledge": "service-knowledge";
+        }>;
         package: z.ZodString;
         version: z.ZodString;
         precedence: z.ZodNumber;
-        source_tiers: z.ZodRecord<z.ZodEnum<["READ_ONLY", "LOW", "MEDIUM", "HIGH"]>, z.ZodArray<z.ZodString, "many">>;
-    }, "passthrough", z.ZodTypeAny, z.objectOutputType<{
-        catalog: z.ZodEnum<["native", "gitnexus", "python-kernel", "service-knowledge"]>;
-        package: z.ZodString;
-        version: z.ZodString;
-        precedence: z.ZodNumber;
-        source_tiers: z.ZodRecord<z.ZodEnum<["READ_ONLY", "LOW", "MEDIUM", "HIGH"]>, z.ZodArray<z.ZodString, "many">>;
-    }, z.ZodTypeAny, "passthrough">, z.objectInputType<{
-        catalog: z.ZodEnum<["native", "gitnexus", "python-kernel", "service-knowledge"]>;
-        package: z.ZodString;
-        version: z.ZodString;
-        precedence: z.ZodNumber;
-        source_tiers: z.ZodRecord<z.ZodEnum<["READ_ONLY", "LOW", "MEDIUM", "HIGH"]>, z.ZodArray<z.ZodString, "many">>;
-    }, z.ZodTypeAny, "passthrough">>, "many">;
-}, "passthrough", z.ZodTypeAny, z.objectOutputType<{
-    precedence_order: z.ZodArray<z.ZodEnum<["native", "gitnexus", "python-kernel", "service-knowledge"]>, "many">;
-    default_overrides: z.ZodOptional<z.ZodRecord<z.ZodEnum<["READ_ONLY", "LOW", "MEDIUM", "HIGH"]>, z.ZodObject<{
-        denied_natives_when_extension: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-        denied_natives_mode: z.ZodOptional<z.ZodEnum<["soft", "hard"]>>;
-    }, "passthrough", z.ZodTypeAny, z.objectOutputType<{
-        denied_natives_when_extension: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-        denied_natives_mode: z.ZodOptional<z.ZodEnum<["soft", "hard"]>>;
-    }, z.ZodTypeAny, "passthrough">, z.objectInputType<{
-        denied_natives_when_extension: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-        denied_natives_mode: z.ZodOptional<z.ZodEnum<["soft", "hard"]>>;
-    }, z.ZodTypeAny, "passthrough">>>>;
-    catalogs: z.ZodArray<z.ZodObject<{
-        catalog: z.ZodEnum<["native", "gitnexus", "python-kernel", "service-knowledge"]>;
-        package: z.ZodString;
-        version: z.ZodString;
-        precedence: z.ZodNumber;
-        source_tiers: z.ZodRecord<z.ZodEnum<["READ_ONLY", "LOW", "MEDIUM", "HIGH"]>, z.ZodArray<z.ZodString, "many">>;
-    }, "passthrough", z.ZodTypeAny, z.objectOutputType<{
-        catalog: z.ZodEnum<["native", "gitnexus", "python-kernel", "service-knowledge"]>;
-        package: z.ZodString;
-        version: z.ZodString;
-        precedence: z.ZodNumber;
-        source_tiers: z.ZodRecord<z.ZodEnum<["READ_ONLY", "LOW", "MEDIUM", "HIGH"]>, z.ZodArray<z.ZodString, "many">>;
-    }, z.ZodTypeAny, "passthrough">, z.objectInputType<{
-        catalog: z.ZodEnum<["native", "gitnexus", "python-kernel", "service-knowledge"]>;
-        package: z.ZodString;
-        version: z.ZodString;
-        precedence: z.ZodNumber;
-        source_tiers: z.ZodRecord<z.ZodEnum<["READ_ONLY", "LOW", "MEDIUM", "HIGH"]>, z.ZodArray<z.ZodString, "many">>;
-    }, z.ZodTypeAny, "passthrough">>, "many">;
-}, z.ZodTypeAny, "passthrough">, z.objectInputType<{
-    precedence_order: z.ZodArray<z.ZodEnum<["native", "gitnexus", "python-kernel", "service-knowledge"]>, "many">;
-    default_overrides: z.ZodOptional<z.ZodRecord<z.ZodEnum<["READ_ONLY", "LOW", "MEDIUM", "HIGH"]>, z.ZodObject<{
-        denied_natives_when_extension: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-        denied_natives_mode: z.ZodOptional<z.ZodEnum<["soft", "hard"]>>;
-    }, "passthrough", z.ZodTypeAny, z.objectOutputType<{
-        denied_natives_when_extension: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-        denied_natives_mode: z.ZodOptional<z.ZodEnum<["soft", "hard"]>>;
-    }, z.ZodTypeAny, "passthrough">, z.objectInputType<{
-        denied_natives_when_extension: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-        denied_natives_mode: z.ZodOptional<z.ZodEnum<["soft", "hard"]>>;
-    }, z.ZodTypeAny, "passthrough">>>>;
-    catalogs: z.ZodArray<z.ZodObject<{
-        catalog: z.ZodEnum<["native", "gitnexus", "python-kernel", "service-knowledge"]>;
-        package: z.ZodString;
-        version: z.ZodString;
-        precedence: z.ZodNumber;
-        source_tiers: z.ZodRecord<z.ZodEnum<["READ_ONLY", "LOW", "MEDIUM", "HIGH"]>, z.ZodArray<z.ZodString, "many">>;
-    }, "passthrough", z.ZodTypeAny, z.objectOutputType<{
-        catalog: z.ZodEnum<["native", "gitnexus", "python-kernel", "service-knowledge"]>;
-        package: z.ZodString;
-        version: z.ZodString;
-        precedence: z.ZodNumber;
-        source_tiers: z.ZodRecord<z.ZodEnum<["READ_ONLY", "LOW", "MEDIUM", "HIGH"]>, z.ZodArray<z.ZodString, "many">>;
-    }, z.ZodTypeAny, "passthrough">, z.objectInputType<{
-        catalog: z.ZodEnum<["native", "gitnexus", "python-kernel", "service-knowledge"]>;
-        package: z.ZodString;
-        version: z.ZodString;
-        precedence: z.ZodNumber;
-        source_tiers: z.ZodRecord<z.ZodEnum<["READ_ONLY", "LOW", "MEDIUM", "HIGH"]>, z.ZodArray<z.ZodString, "many">>;
-    }, z.ZodTypeAny, "passthrough">>, "many">;
-}, z.ZodTypeAny, "passthrough">>;
+        source_tiers: z.ZodRecord<z.ZodEnum<{
+            READ_ONLY: "READ_ONLY";
+            LOW: "LOW";
+            MEDIUM: "MEDIUM";
+            HIGH: "HIGH";
+        }>, z.ZodArray<z.ZodString>>;
+    }, z.core.$loose>>;
+}, z.core.$loose>;
 export type ToolCatalog = z.infer<typeof ToolCatalogSchema>;
 export type ToolCatalogIndex = z.infer<typeof ToolCatalogIndexSchema>;
 /**

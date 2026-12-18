@@ -315,40 +315,58 @@ export type GlobalSpecialistOverride = z.infer<typeof GlobalSpecialistOverrideSc
  * authority — no second declaration to drift.
  */
 
-type ZodSchemaLike = { _def: { typeName?: string; innerType?: ZodSchemaLike; shape?: Record<string, ZodSchemaLike> } };
+/**
+ * Zod v4 schema introspection (SPECIALISTS-4559): discriminants live on
+ * `.def.type` (`optional`/`nullable`/`default` carry `innerType`, `pipe`
+ * carries `out`, `object` carries `shape`). Optional/default subtrees are
+ * never required; nullable-but-present counts as required (the key must
+ * exist, its value may be null).
+ */
+interface SchemaDefLike {
+  type?: string;
+  innerType?: unknown;
+  out?: unknown;
+  shape?: Record<string, unknown> | (() => Record<string, unknown>);
+}
 
-function unwrapSchema(schema: ZodSchemaLike): { inner: ZodSchemaLike; optional: boolean } {
-  let inner = schema;
+function schemaDef(schema: unknown): SchemaDefLike | undefined {
+  return (schema as { def?: SchemaDefLike } | null | undefined)?.def;
+}
+
+function unwrapDef(schema: unknown): { def: SchemaDefLike | undefined; optional: boolean } {
+  let def = schemaDef(schema);
   let optional = false;
   for (;;) {
-    const typeName = inner._def.typeName;
-    if (typeName === 'ZodOptional' || typeName === 'ZodDefault') {
+    if (!def) return { def, optional };
+    if (def.type === 'optional' || def.type === 'default') {
       optional = true;
-      inner = inner._def.innerType as ZodSchemaLike;
-    } else if (typeName === 'ZodNullable') {
-      inner = inner._def.innerType as ZodSchemaLike;
+      def = schemaDef(def.innerType);
+    } else if (def.type === 'nullable') {
+      def = schemaDef(def.innerType);
+    } else if (def.type === 'pipe') {
+      def = schemaDef(def.out);
     } else {
-      return { inner, optional };
+      return { def, optional };
     }
   }
 }
 
-function schemaShape(schema: ZodSchemaLike): Record<string, ZodSchemaLike> | undefined {
-  const { inner } = unwrapSchema(schema);
-  if (inner._def.typeName !== 'ZodObject') return undefined;
-  const shape = inner._def.shape;
-  return typeof shape === 'function' ? (shape as () => Record<string, ZodSchemaLike>)() : shape;
+function schemaShape(schema: unknown): Record<string, unknown> | undefined {
+  const { def } = unwrapDef(schema);
+  if (def?.type !== 'object') return undefined;
+  const shape = def.shape;
+  return typeof shape === 'function' ? (shape as () => Record<string, unknown>)() : shape;
 }
 
 /** Every required leaf dot-path of `schema` (optional subtrees contribute none). */
 export function requiredLeafPaths(schema: z.ZodTypeAny, prefix = ''): string[] {
-  const { inner, optional } = unwrapSchema(schema as unknown as ZodSchemaLike);
+  const { def, optional } = unwrapDef(schema);
   if (optional) return [];
   const shape = schemaShape(schema);
   if (!shape) return prefix ? [prefix] : [];
   const leaves: string[] = [];
   for (const [key, child] of Object.entries(shape)) {
-    leaves.push(...requiredLeafPaths(child as unknown as z.ZodTypeAny, prefix ? `${prefix}.${key}` : key));
+    leaves.push(...requiredLeafPaths(child as z.ZodTypeAny, prefix ? `${prefix}.${key}` : key));
   }
   return leaves;
 }
@@ -360,7 +378,7 @@ export function requiredLeafPaths(schema: z.ZodTypeAny, prefix = ''): string[] {
  * override layer and informational `passthrough` keys on specialist files.
  */
 export function unknownKeyPaths(schema: z.ZodTypeAny, value: unknown, prefix = '', out: string[] = []): string[] {
-  const shape = schemaShape(schema as unknown as ZodSchemaLike);
+  const shape = schemaShape(schema);
   if (!shape || typeof value !== 'object' || value === null || Array.isArray(value)) return out;
   for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
     const path = prefix ? `${prefix}.${key}` : key;

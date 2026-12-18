@@ -4,11 +4,7 @@ import type { RuntimeEventPusher } from '../../activation/async-events.js';
 import { type ObservabilitySqliteClient } from '../../specialist/observability-sqlite.js';
 export declare const specialistResultSchema: z.ZodObject<{
     activation_id: z.ZodString;
-}, "strip", z.ZodTypeAny, {
-    activation_id: string;
-}, {
-    activation_id: string;
-}>;
+}, z.core.$strip>;
 type ResultSource = 'memory' | 'observability_db';
 /**
  * Read ONE settled activation's complete result. specialist_status stays the
@@ -22,11 +18,7 @@ export declare function createSpecialistResultTool(getHost?: () => NativeActivat
     description: string;
     inputSchema: z.ZodObject<{
         activation_id: z.ZodString;
-    }, "strip", z.ZodTypeAny, {
-        activation_id: string;
-    }, {
-        activation_id: string;
-    }>;
+    }, z.core.$strip>;
     execute(input: z.infer<typeof specialistResultSchema>): Promise<{
         status: "error";
         error: string;
