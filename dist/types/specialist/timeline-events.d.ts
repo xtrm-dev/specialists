@@ -578,6 +578,7 @@ export declare function mapCallbackEventToTimelineEvent(callbackEvent: string, c
     charCount?: number;
     content?: string;
     compaction?: {
+        reason?: string;
         tokensBefore?: number;
         estimatedTokensAfter?: number;
         summary?: string;

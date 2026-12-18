@@ -73,10 +73,10 @@ export const NATIVE_LIFECYCLE_OBSERVABILITY_GAPS = Object.freeze({
   output_validation_started: 'Native result validation has no legacy timeline event kind.',
   output_validation_passed: 'Native result validation has no legacy timeline event kind.',
   output_validation_failed: 'Native result validation has no legacy timeline event kind; it is a mid-settle signal, not a terminal failure, so it leaves no timeline row and moves no status — the outcome rides on the run_complete the settle emits next and on the settlement validation.',
-  activation_disposed: 'In-memory session disposal after a terminal event has no legacy timeline event.',
+  activation_disposed: 'In-memory session disposal after a terminal event has no legacy timeline event; its reason persists in the status row metrics (disposal_reason, SPECIALISTS-114).',
   activation_ask_cancelled: 'A stop resolves an unanswered ask so the blocked child can abort; the legacy timeline has no ask-cancellation event, and the ask itself was never a timeline row.',
   activation_abort_timeout: 'The stop bound expiring is a disposal-path diagnostic, not a legacy timeline event; the disposal it precedes is recorded by activation_disposed.',
-  lease_released: 'Workspace-lease teardown has no legacy timeline event.',
+  lease_released: 'Workspace-lease teardown has no legacy timeline event; its reason persists in the status row metrics (lease_release_reason, SPECIALISTS-114).',
   lease_reconciled: 'Lease reconciliation has no legacy timeline event.',
   clarification_requested: 'Peer interaction has no legacy timeline event; interactions persist as files, not timeline rows.',
   clarification_answered: 'Peer interaction has no legacy timeline event; interactions persist as files, not timeline rows.',
@@ -86,8 +86,8 @@ export const NATIVE_LIFECYCLE_OBSERVABILITY_GAPS = Object.freeze({
   turn_completed: 'Suppressed compatibility alias; the raw Pi turn_end event is canonical.',
   retry_started: 'Suppressed compatibility alias; the raw Pi auto_retry_start event is canonical.',
   retry_completed: 'Suppressed compatibility alias; the raw Pi auto_retry_end event is canonical.',
-  compaction_started: 'Suppressed compatibility alias; the raw Pi compaction_start event is canonical.',
-  compaction_completed: 'Suppressed compatibility alias; the raw Pi compaction_end event is canonical.',
+  compaction_started: 'Suppressed compatibility alias; the raw Pi compaction_start event is canonical and its auto_compaction_start row carries reason (SPECIALISTS-114).',
+  compaction_completed: 'Suppressed compatibility alias; the raw Pi compaction_end event is canonical and its auto_compaction_end row carries reason (SPECIALISTS-114).',
   // SPECIALISTS-4545 PR-review families: dispatch decisions, not turn boundaries. The facts a
   // reader needs are already durable — the `activation_resumed` mapper arm carries the family
   // delta in its payload, a forced replacement is journaled on the Issue as a decision, and the
@@ -698,7 +698,9 @@ export function mapNativeSessionEvent(
       }));
       break;
     case 'compaction_start':
-      add(mapCallbackEventToTimelineEvent('auto_compaction_start', {}));
+      // SPECIALISTS-114: the manual/threshold/overflow distinction rides the
+      // canonical raw row (the lifecycle alias stays suppressed by design).
+      add(mapCallbackEventToTimelineEvent('auto_compaction_start', { compaction: { reason: stringField(event.reason) } }));
       break;
     case 'compaction_end': {
       const result = record(event.result);
@@ -710,6 +712,7 @@ export function mapNativeSessionEvent(
       const summaryUsage = nativeSessionTokenUsage({ type: 'message_end', message: { role: 'assistant', usage: result?.usage } } as PiAgentSessionEvent);
       add(mapCallbackEventToTimelineEvent('auto_compaction_end', {
         compaction: {
+          reason: stringField(event.reason),
           tokensBefore: numberField(result?.tokensBefore),
           estimatedTokensAfter: numberField(result?.estimatedTokensAfter),
           summary: stringField(result?.summary),

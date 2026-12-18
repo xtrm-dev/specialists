@@ -54,6 +54,9 @@ interface ActivationProjectionState {
   /** Last per-message usage values; see accumulateTokenUsage — same dual-shape rule as the host. */
   lastUsageSeen: Record<string, number>;
   finishReason?: string;
+  /** SPECIALISTS-114: lease/disposal reasons persisted on the status row (metrics), never on status.error. */
+  leaseReleaseReason?: string;
+  disposalReason?: string;
   toolCalls: string[];
   turns: number;
   autoRetries: number;
@@ -156,6 +159,8 @@ function statusOf(
       tool_call_names: state.toolCalls,
       auto_compactions: state.autoCompactions,
       auto_retries: state.autoRetries,
+      ...(state.leaseReleaseReason ? { lease_release_reason: state.leaseReleaseReason } : {}),
+      ...(state.disposalReason ? { disposal_reason: state.disposalReason } : {}),
     },
     ...(contextPct !== undefined ? { context_pct: contextPct, context_pct_source: 'pi_session_stats' as const } : {}),
     error,
@@ -257,6 +262,14 @@ export function createActivationForensicSink(
         state.lastEventAtMs = now;
         state.status = statusForLifecycle(event.name, state.status);
         state.workspacePath = stringValue(event.payload?.workspace) ?? state.workspacePath;
+        // SPECIALISTS-114: suppressed-alias lifecycle reasons are diagnostics, not errors —
+        // they persist on the status row metrics below, never on status.error.
+        if (event.name === 'lease_released') {
+          state.leaseReleaseReason = stringValue(event.payload?.reason) ?? state.leaseReleaseReason;
+        }
+        if (event.name === 'activation_disposed') {
+          state.disposalReason = stringValue(event.payload?.reason) ?? state.disposalReason;
+        }
         state.piSessionId = stringValue(event.payload?.pi_session_id) ?? state.piSessionId;
         state.resolvedModel = stringValue(event.payload?.resolved_model) ?? state.resolvedModel;
         // The host's activation_completed payload carries the authoritative settle output

@@ -776,5 +776,39 @@ describe('native compacted-run reconciliation (SPECIALISTS-120 F1)', () => {
       .toEqual([2_030, 925]);
     const compactionUsage = events.find((event) => event.type === 'compaction' && event.phase === 'end') as { token_usage?: { total_tokens?: number } } | undefined;
     expect(compactionUsage?.token_usage?.total_tokens).toBe(1_112);
+    // SPECIALISTS-114: the manual/threshold/overflow distinction rides both canonical rows.
+    const compactionStart = events.find((event) => event.type === 'compaction' && event.phase === 'start') as { reason?: string } | undefined;
+    expect(compactionStart?.reason).toBe('threshold');
+    expect((compactionUsage as { reason?: string } | undefined)?.reason).toBe('threshold');
+  });
+
+  it('lease_released and activation_disposed reasons persist on the status row, never on status.error (SPECIALISTS-114)', () => {
+    client = createObservabilitySqliteClientAtPath(dbPath);
+    expect(client).not.toBeNull();
+    const observability = client!;
+    const sink = createActivationForensicSink(observability);
+    const base = {
+      activationId: 'act:alias-reasons',
+      attemptId: 'att:alias-reasons:1',
+      participantId: 'specialist::executor',
+      specialist: 'executor',
+      beadId: 'bd-alias-reasons',
+    };
+    sink.emit({ ...base, name: 'activation_started', payload: { pi_session_id: 'pi-alias' } });
+    sink.emit({ ...base, name: 'lease_released', payload: { workspace: '/w', reason: 'settled' } });
+    let status = observability.readStatus('act:alias-reasons');
+    expect(status).not.toBeNull();
+    expect((status!.metrics as Record<string, unknown>).lease_release_reason).toBe('settled');
+    // De-pollution intact (ec69c6c5): a lifecycle reason is not an error.
+    expect(status!.error).toBeUndefined();
+
+    sink.emit({ ...base, name: 'activation_disposed', payload: { reason: 'operator request' } });
+    status = observability.readStatus('act:alias-reasons');
+    expect(status).not.toBeNull();
+    const metrics = status!.metrics as Record<string, unknown>;
+    expect(metrics.disposal_reason).toBe('operator request');
+    // The earlier lease reason survives later projection writes.
+    expect(metrics.lease_release_reason).toBe('settled');
+    expect(status!.error).toBeUndefined();
   });
 });

@@ -21408,6 +21408,7 @@ function mapCallbackEventToTimelineEvent(callbackEvent, context) {
         t,
         type: TIMELINE_EVENT_TYPES.COMPACTION,
         phase: "start",
+        ...context.compaction?.reason ? { reason: context.compaction.reason } : {},
         ...context.compaction?.tokensBefore !== undefined ? { tokens_before: context.compaction.tokensBefore } : {},
         ...context.compaction?.estimatedTokensAfter !== undefined ? { estimated_tokens_after: context.compaction.estimatedTokensAfter } : {},
         ...context.compaction?.summary ? { summary: context.compaction.summary } : {},
@@ -21420,6 +21421,7 @@ function mapCallbackEventToTimelineEvent(callbackEvent, context) {
         t,
         type: TIMELINE_EVENT_TYPES.COMPACTION,
         phase: "end",
+        ...context.compaction?.reason ? { reason: context.compaction.reason } : {},
         ...context.compaction?.tokensBefore !== undefined ? { tokens_before: context.compaction.tokensBefore } : {},
         ...context.compaction?.estimatedTokensAfter !== undefined ? { estimated_tokens_after: context.compaction.estimatedTokensAfter } : {},
         ...context.compaction?.summary ? { summary: context.compaction.summary } : {},
@@ -27150,10 +27152,10 @@ var NATIVE_LIFECYCLE_OBSERVABILITY_GAPS = Object.freeze({
   output_validation_started: "Native result validation has no legacy timeline event kind.",
   output_validation_passed: "Native result validation has no legacy timeline event kind.",
   output_validation_failed: "Native result validation has no legacy timeline event kind; it is a mid-settle signal, not a terminal failure, so it leaves no timeline row and moves no status — the outcome rides on the run_complete the settle emits next and on the settlement validation.",
-  activation_disposed: "In-memory session disposal after a terminal event has no legacy timeline event.",
+  activation_disposed: "In-memory session disposal after a terminal event has no legacy timeline event; its reason persists in the status row metrics (disposal_reason, SPECIALISTS-114).",
   activation_ask_cancelled: "A stop resolves an unanswered ask so the blocked child can abort; the legacy timeline has no ask-cancellation event, and the ask itself was never a timeline row.",
   activation_abort_timeout: "The stop bound expiring is a disposal-path diagnostic, not a legacy timeline event; the disposal it precedes is recorded by activation_disposed.",
-  lease_released: "Workspace-lease teardown has no legacy timeline event.",
+  lease_released: "Workspace-lease teardown has no legacy timeline event; its reason persists in the status row metrics (lease_release_reason, SPECIALISTS-114).",
   lease_reconciled: "Lease reconciliation has no legacy timeline event.",
   clarification_requested: "Peer interaction has no legacy timeline event; interactions persist as files, not timeline rows.",
   clarification_answered: "Peer interaction has no legacy timeline event; interactions persist as files, not timeline rows.",
@@ -27163,8 +27165,8 @@ var NATIVE_LIFECYCLE_OBSERVABILITY_GAPS = Object.freeze({
   turn_completed: "Suppressed compatibility alias; the raw Pi turn_end event is canonical.",
   retry_started: "Suppressed compatibility alias; the raw Pi auto_retry_start event is canonical.",
   retry_completed: "Suppressed compatibility alias; the raw Pi auto_retry_end event is canonical.",
-  compaction_started: "Suppressed compatibility alias; the raw Pi compaction_start event is canonical.",
-  compaction_completed: "Suppressed compatibility alias; the raw Pi compaction_end event is canonical.",
+  compaction_started: "Suppressed compatibility alias; the raw Pi compaction_start event is canonical and its auto_compaction_start row carries reason (SPECIALISTS-114).",
+  compaction_completed: "Suppressed compatibility alias; the raw Pi compaction_end event is canonical and its auto_compaction_end row carries reason (SPECIALISTS-114).",
   review_family_fresh: "Family re-seat decision; journaled on the Issue as a decision and projected on the dispatch result (mode/fresh).",
   reviewer_family_resumed: "Family delta resume; the activation_resumed arm carries review_family (key/pr/head/previous_head) for the same attempt.",
   reviewer_family_resume_failed: "A refused family resume rethrows the underlying refusal (lease/model), which its own emit records; this name adds only the family key.",
@@ -27579,13 +27581,14 @@ function mapNativeSessionEvent(event, t = Date.now(), turnIndex = 0) {
       }));
       break;
     case "compaction_start":
-      add(mapCallbackEventToTimelineEvent("auto_compaction_start", {}));
+      add(mapCallbackEventToTimelineEvent("auto_compaction_start", { compaction: { reason: stringField2(event.reason) } }));
       break;
     case "compaction_end": {
       const result = record2(event.result);
       const summaryUsage = nativeSessionTokenUsage({ type: "message_end", message: { role: "assistant", usage: result?.usage } });
       add(mapCallbackEventToTimelineEvent("auto_compaction_end", {
         compaction: {
+          reason: stringField2(event.reason),
           tokensBefore: numberField2(result?.tokensBefore),
           estimatedTokensAfter: numberField2(result?.estimatedTokensAfter),
           summary: stringField2(result?.summary),
@@ -32333,7 +32336,9 @@ function statusOf(activationId, state, currentEvent, error) {
       tool_calls: state.toolCalls.length,
       tool_call_names: state.toolCalls,
       auto_compactions: state.autoCompactions,
-      auto_retries: state.autoRetries
+      auto_retries: state.autoRetries,
+      ...state.leaseReleaseReason ? { lease_release_reason: state.leaseReleaseReason } : {},
+      ...state.disposalReason ? { disposal_reason: state.disposalReason } : {}
     },
     ...contextPct !== undefined ? { context_pct: contextPct, context_pct_source: "pi_session_stats" } : {},
     error
@@ -32388,6 +32393,12 @@ function createActivationForensicSink(observability) {
         state.lastEventAtMs = now;
         state.status = statusForLifecycle(event.name, state.status);
         state.workspacePath = stringValue(event.payload?.workspace) ?? state.workspacePath;
+        if (event.name === "lease_released") {
+          state.leaseReleaseReason = stringValue(event.payload?.reason) ?? state.leaseReleaseReason;
+        }
+        if (event.name === "activation_disposed") {
+          state.disposalReason = stringValue(event.payload?.reason) ?? state.disposalReason;
+        }
         state.piSessionId = stringValue(event.payload?.pi_session_id) ?? state.piSessionId;
         state.resolvedModel = stringValue(event.payload?.resolved_model) ?? state.resolvedModel;
         const completedOutput = event.name === "activation_completed" && typeof event.payload?.output === "string" ? event.payload.output : undefined;

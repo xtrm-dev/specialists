@@ -697,6 +697,7 @@ export function mapCallbackEventToTimelineEvent(
     charCount?: number;
     content?: string;
     compaction?: {
+      reason?: string;
       tokensBefore?: number;
       estimatedTokensAfter?: number;
       summary?: string;
@@ -815,6 +816,7 @@ export function mapCallbackEventToTimelineEvent(
         t,
         type: TIMELINE_EVENT_TYPES.COMPACTION,
         phase: 'start',
+        ...(context.compaction?.reason ? { reason: context.compaction.reason } : {}),
         ...(context.compaction?.tokensBefore !== undefined ? { tokens_before: context.compaction.tokensBefore } : {}),
         ...(context.compaction?.estimatedTokensAfter !== undefined ? { estimated_tokens_after: context.compaction.estimatedTokensAfter } : {}),
         ...(context.compaction?.summary ? { summary: context.compaction.summary } : {}),
@@ -828,6 +830,7 @@ export function mapCallbackEventToTimelineEvent(
         t,
         type: TIMELINE_EVENT_TYPES.COMPACTION,
         phase: 'end',
+        ...(context.compaction?.reason ? { reason: context.compaction.reason } : {}),
         ...(context.compaction?.tokensBefore !== undefined ? { tokens_before: context.compaction.tokensBefore } : {}),
         ...(context.compaction?.estimatedTokensAfter !== undefined ? { estimated_tokens_after: context.compaction.estimatedTokensAfter } : {}),
         ...(context.compaction?.summary ? { summary: context.compaction.summary } : {}),
