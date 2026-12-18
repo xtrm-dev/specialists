@@ -33,8 +33,9 @@ stale `use_specialist.tool.test.ts` config entry (file deleted in #342).
 newest-first passes; 37 pre-existing failures remain) and stays quarantined —
 unquarantining it would red the default CI job. Its FIFO-hang fix is
 SPECIALISTS-479 (done); re-enablement is owned by SPECIALISTS-121.
-Remaining quarantined: 42 files, all owned by SPECIALISTS-121; per-suite
-owner issues recorded on SPECIALISTS-121 carry the red groups.
+Remaining quarantined: 41 files, all owned by SPECIALISTS-121 (`skill-paths.test.ts`
+restored under SPECIALISTS-4566); per-suite owner issues recorded on
+SPECIALISTS-121 carry the red groups.
 
 The lane does **not** hang. It completes inside the 480s bound. The 350 passing tests inside
 the quarantine are the measure of the harm: they are real coverage that CI does not run.
@@ -180,7 +181,7 @@ the files green would be exactly the loosening this bead exists to prevent.
 | `tests/unit/cli/doctor-drift.test.ts` | 1/4 | `expected false to be true` | `detectDriftForRepo` never emits `diverged-consider-migrating`. |
 | `tests/unit/cli/list.test.ts` | 1/23 | `expected false to be true` | One human-output row missing. |
 | `tests/unit/cli/list-rules.test.ts` | 2/5 | `expected '…27 sets, 27…' to match /5 sets, 2 specialists/` | Fixture counts a 5-set rule library; the repo ships 27. |
-| `tests/unit/specialist/skill-paths.test.ts` | 3/9 | `expected [ { …(2) } ] to deeply equal []` | |
+| `tests/unit/specialist/skill-paths.test.ts` | ~~3/9~~ **restored under SPECIALISTS-4566** | (was) `expected [ { …(2) } ] to deeply equal []` | Test premise obsolete after shipped specs migrated to bare logical skill names; fixed by classifying global skills by resolved location under the global root instead of the textual `~/.xtrm/skills/default/` prefix, with no assertion weakening. File removed from `vitest.config.ts` quarantine list. |
 | `tests/unit/specialist/runner.test.ts` | ~~2/54~~ **restored 2026-08-14** | (was) `expected "vi.fn()" to not be called at all, but actually been called 1 times` | Root cause was `classifyFallbackError` rate-limit branch not recognizing NIM `ResourceExhausted` / quota text (only the regex `/rate.?limit|429|too many requests/`), so `fallback_step` telemetry mislabeled rate-limit failures as `transient`. Fixed by routing the rate-limit branch through `isRateLimitError` (unitAI-ip5jz). File removed from `vitest.config.ts` quarantine list. |
 | `tests/unit/specialist/supervisor-waiting-auto-close.test.ts` | 2/2 | `expected "vi.fn()" to be called once, but got 0 times` | |
 | `tests/unit/tools/specialist/use_specialist.tool.test.ts` | 2/2 | `expected "vi.fn()" to be called with arguments: [ { name: 'code-review', …(5) } ]`; `promise resolved "{ status: 'error' }" instead of rejecting` | The MCP tool's call shape and its error contract both drifted from what the test pins. |
@@ -241,7 +242,7 @@ Track it separately from this bead.
 
 ## Index — every quarantined file, exactly once
 
-The 48 entries of the `quarantined` array in `vitest.config.ts`, each assigned to exactly one
+The 47 entries of the `quarantined` array in `vitest.config.ts`, each assigned to exactly one
 cluster. This table is the authoritative assignment; a file named elsewhere in this document
 is a cross-reference, not a second home. Adding or removing an array entry means editing this
 table in the same commit.
@@ -290,14 +291,13 @@ table in the same commit.
 | 40 | `tests/unit/specialist/node-supervisor-recovery.test.ts` | 3 node coordinator contract |
 | 41 | `tests/unit/specialist/runner.test.ts` | 10 individually-owned |
 | 42 | `tests/unit/specialist/script-runner.test.ts` | 10 individually-owned |
-| 43 | `tests/unit/specialist/skill-paths.test.ts` | 10 individually-owned |
-| 44 | `tests/unit/specialist/supervisor-sigterm-append.test.ts` | 6 unbounded child processes |
-| 45 | `tests/unit/specialist/supervisor-waiting-auto-close.test.ts` | 10 individually-owned |
-| 46 | `tests/unit/specialist/worktree.test.ts` | 6 unbounded child processes |
-| 47 | `tests/unit/tools/specialist/use_specialist.tool.test.ts` | 10 individually-owned |
-| 48 | `tests/unit/xtrm/beads-commit-gate.test.ts` | 4 missing / renamed runtime functions |
+| 43 | `tests/unit/specialist/supervisor-sigterm-append.test.ts` | 6 unbounded child processes |
+| 44 | `tests/unit/specialist/supervisor-waiting-auto-close.test.ts` | 10 individually-owned |
+| 45 | `tests/unit/specialist/worktree.test.ts` | 6 unbounded child processes |
+| 46 | `tests/unit/tools/specialist/use_specialist.tool.test.ts` | 10 individually-owned |
+| 47 | `tests/unit/xtrm/beads-commit-gate.test.ts` | 4 missing / renamed runtime functions |
 
-Cluster totals: 1→4, 2→4, 3→5, 4→3, 5→1, 6→6, 7→7, 8→4, 9→2, 10→12. Sum 48.
+Cluster totals: 1→4, 2→4, 3→5, 4→3, 5→1, 6→6, 7→7, 8→4, 9→2, 10→11. Sum 47.
 
 ## Rules for changing the quarantine array
 
