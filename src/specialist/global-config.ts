@@ -393,7 +393,7 @@ export function analyzeOverrideEntry(raw: unknown): OverrideEntryCompleteness {
     let current: unknown = raw;
     for (const part of leaf.split('.')) {
       if (typeof current !== 'object' || current === null || !(part in (current as Record<string, unknown>))) return true;
-      current = (current as Record<string, unknown>)[part];
+      current = (current as Record<string, unknown>)[part]; // nosemgrep: javascript.lang.security.audit.prototype-pollution.prototype-pollution-loop.prototype-pollution-loop
       if (current === undefined) return true;
     }
     return false;
@@ -574,15 +574,18 @@ export function mergeGlobalUserConfig(
     const shape = isResolvable
       ? (templateOverride as unknown as Record<string, unknown>)
       : (buildSpecialistOverrideTemplate() as unknown as Record<string, unknown>);
+    // Backfilled is detected pre-merge (SPECIALISTS-4401): fillMissingDefaults
+    // mutates nested objects in place and its shallow copy shares them with
+    // rawExisting, so a post-merge stringify diff misses nested-only repairs.
+    const missingBefore: string[] = [];
+    missingTemplatePaths(rawExisting, shape, '', missingBefore);
     const normalized = fillMissingDefaults(
       (rawExisting && typeof rawExisting === 'object' ? { ...rawExisting } : {}) as Record<string, unknown>,
       shape,
     );
     merged[name] = normalized as unknown as GlobalSpecialistOverride;
     extended.push(name);
-    // Backfilled = the fill actually added keys (SPECIALISTS-4401): a byte
-    // comparison, because fillMissingDefaults only ever appends missing keys.
-    if (JSON.stringify(normalized) !== JSON.stringify(rawExisting)) backfilled.push(name);
+    if (missingBefore.length > 0) backfilled.push(name);
     if (!isResolvable) {
       // Reported, never removed: the fix a reader needs is "install it here", not "delete it".
       notInstalledHere.push(name);

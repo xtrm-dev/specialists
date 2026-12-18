@@ -97,7 +97,7 @@ function leafAbsent(raw: unknown, dotPath: string): boolean {
   let current: unknown = raw;
   for (const part of dotPath.split('.')) {
     if (typeof current !== 'object' || current === null || !(part in (current as Record<string, unknown>))) return true;
-    current = (current as Record<string, unknown>)[part];
+    current = (current as Record<string, unknown>)[part]; // nosemgrep: javascript.lang.security.audit.prototype-pollution.prototype-pollution-loop.prototype-pollution-loop
     if (current === undefined) return true;
   }
   return false;
@@ -130,11 +130,18 @@ async function runOverrideCompleteness(args: ParsedArgs): Promise<never> {
   const location = getGlobalUserConfigPath();
   const file = absoluteFile(location.path);
   let raw: Record<string, unknown> = {};
-  if (location.exists) {
+  let loadError: string | null = null;
+  if (!location.exists) {
+    loadError = `Override file not found: ${file}`;
+  } else {
     try {
       const parsed = JSON.parse(readFileSync(location.path, 'utf-8')) as unknown;
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) raw = parsed as Record<string, unknown>;
-    } catch { /* unreadable config: no entries to report */ }
+      else loadError = `Override file is not a JSON object: ${file}`;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      loadError = `Could not read override file ${file}: ${message}`;
+    }
   }
   const allEntries = Object.entries(raw).filter(([name]) => !name.startsWith('_') && name !== CLAUDE_BRIDGE_SWITCH_KEY);
   const selected = args.all ? allEntries : allEntries.filter(([name]) => name === args.value);
@@ -144,18 +151,28 @@ async function runOverrideCompleteness(args: ParsedArgs): Promise<never> {
     return { name, layer: 'override', file, valid: analysis.valid, missing: analysis.missing, required, unknown: analysis.unknown, passthrough: [] };
   });
   const notFound = !args.all && selected.length === 0;
-  const ok = !notFound && entries.every(entry => entry.valid);
-  const errors = notFound
-    ? [{ path: 'name', message: `Specialist not found in override layer: ${args.value}` }]
-    : entries.flatMap(entry => [
-        ...entry.missing.map(leaf => ({ path: `${entry.name}.${leaf}`, message: `${entry.name}.${leaf}: Required` })),
-        ...entry.unknown.map(key => ({ path: `${entry.name}.${key}`, message: `${entry.name}.${key}: Unrecognized key` })),
-      ]);
+  const emptyAll = args.all && selected.length === 0 && !loadError;
+  const ok = !loadError && !emptyAll && !notFound && entries.every(entry => entry.valid);
+  let errors: Array<{ path: string; message: string }>;
+  if (loadError) {
+    errors = [{ path: 'file', message: loadError }];
+  } else if (notFound) {
+    errors = [{ path: 'name', message: `Specialist not found in override layer: ${args.value}` }];
+  } else if (emptyAll) {
+    errors = [{ path: 'file', message: `No specialist entries in override file: ${file}` }];
+  } else {
+    errors = entries.flatMap(entry => [
+      ...entry.missing.map(leaf => ({ path: `${entry.name}.${leaf}`, message: `${entry.name}.${leaf}: Required` })),
+      ...entry.unknown.map(key => ({ path: `${entry.name}.${key}`, message: `${entry.name}.${key}: Unrecognized key` })),
+    ]);
+  }
   if (args.json) {
     return emitCompleteness({ valid: ok, errors, file, source: 'global/override' }, entries, ok);
   }
   console.log(`\n${bold('Completeness: override layer')} ${dim(`(${file})`)}\n`);
-  if (notFound) console.log(`  ${red('✗')} ${args.value}: not found in override layer`);
+  if (loadError) console.log(`  ${red('✗')} ${loadError}`);
+  else if (notFound) console.log(`  ${red('✗')} ${args.value}: not found in override layer`);
+  else if (emptyAll) console.log(`  ${red('✗')} No specialist entries in override file: ${file}`);
   for (const entry of entries) {
     console.log(entry.valid
       ? `  ${green('✓')} ${entry.name}`

@@ -30,7 +30,7 @@ describe('analyzeGlobalUserConfigDrift', () => {
     const existing = { 'frontend-auditor': { execution: { timeout_ms: 900_000 } } };
     const report = analyzeGlobalUserConfigDrift(existing, template);
     expect(report.missingFields['frontend-auditor']).toEqual(
-      expect.arrayContaining(['execution.model', 'beads_write_notes', 'skills']),
+      expect.arrayContaining(['execution.model', 'notes_mode', 'skills']),
     );
     // The value the operator set is not reported as missing.
     expect(report.missingFields['frontend-auditor']).not.toContain('execution.timeout_ms');
