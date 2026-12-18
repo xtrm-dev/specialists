@@ -174,6 +174,7 @@ describe('mergeGlobalUserConfig — idempotent merge', () => {
 
   it('preserves user-filled values on re-run', () => {
     const first = mergeGlobalUserConfig({}, template()).config;
+    expect(mergeGlobalUserConfig(first, template()).backfilled).toEqual([]);
     first.executor.execution.model = 'anthropic/claude-opus-4-6';
     first.executor.beads_write_notes = false;
 
@@ -191,6 +192,8 @@ describe('mergeGlobalUserConfig — idempotent merge', () => {
       },
     };
     const result = mergeGlobalUserConfig(partial, template());
+    // SPECIALISTS-4401: the merge reports which existing entries it backfilled.
+    expect(result.backfilled).toEqual(['executor']);
     expect(result.config.executor.execution.model).toBe('anthropic/claude-opus-4-6');
     expect(result.config.executor.execution.fallback_model).toBeNull();
     expect(result.config.executor.execution.timeout_ms).toBeNull();

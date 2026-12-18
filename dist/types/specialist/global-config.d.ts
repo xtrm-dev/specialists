@@ -308,8 +308,16 @@ export declare const GlobalSpecialistOverrideSchema: z.ZodObject<{
     }, {
         waiting_auto_close_ms?: number | null | undefined;
     }>>;
-    /** Legacy sp CLI only: native activations ignore it (SPECIALISTS-52). */
-    beads_write_notes: z.ZodNullable<z.ZodBoolean>;
+    /**
+     * Legacy sp CLI only: native activations ignore it (SPECIALISTS-52).
+     * OPTIONAL since SPECIALISTS-4400: requiring a legacy-only field in the
+     * override layer made every whole-document global write fail on entries
+     * that omit it. Still accepted under `.strict()` (existing entries keep
+     * validating); an absent key inherits the base default via the loader's
+     * skip-if-absent merge. Removal from the base schema follows the
+     * convergence ADR once no consumer survives.
+     */
+    beads_write_notes: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
     notes_mode: z.ZodOptional<z.ZodNullable<z.ZodEnum<["full-trail", "final-only"]>>>;
     output_file: z.ZodOptional<z.ZodNullable<z.ZodString>>;
     skills: z.ZodObject<{
@@ -351,7 +359,6 @@ export declare const GlobalSpecialistOverrideSchema: z.ZodObject<{
     skills: {
         paths: string[];
     };
-    beads_write_notes: boolean | null;
     prompt?: {
         system_prompt_mode: "replace" | "append" | null;
     } | undefined;
@@ -363,6 +370,7 @@ export declare const GlobalSpecialistOverrideSchema: z.ZodObject<{
     } | undefined;
     output_file?: string | null | undefined;
     notes_mode?: "full-trail" | "final-only" | null | undefined;
+    beads_write_notes?: boolean | null | undefined;
 }, {
     execution: {
         model: string | null;
@@ -388,7 +396,6 @@ export declare const GlobalSpecialistOverrideSchema: z.ZodObject<{
     skills: {
         paths: string[];
     };
-    beads_write_notes: boolean | null;
     prompt?: {
         system_prompt_mode: "replace" | "append" | null;
     } | undefined;
@@ -400,8 +407,31 @@ export declare const GlobalSpecialistOverrideSchema: z.ZodObject<{
     } | undefined;
     output_file?: string | null | undefined;
     notes_mode?: "full-trail" | "final-only" | null | undefined;
+    beads_write_notes?: boolean | null | undefined;
 }>;
 export type GlobalSpecialistOverride = z.infer<typeof GlobalSpecialistOverrideSchema>;
+/** Every required leaf dot-path of `schema` (optional subtrees contribute none). */
+export declare function requiredLeafPaths(schema: z.ZodTypeAny, prefix?: string): string[];
+/**
+ * Dot-paths present in `value` but not declared by `schema`, recursing through
+ * declared object keys. Record-typed subtrees (e.g. `execution.extensions`)
+ * accept free keys and contribute none. Used for strict `unknown` keys on the
+ * override layer and informational `passthrough` keys on specialist files.
+ */
+export declare function unknownKeyPaths(schema: z.ZodTypeAny, value: unknown, prefix?: string, out?: string[]): string[];
+/** The override layer's full required-leaf manifest, derived from the schema. */
+export declare const GLOBAL_OVERRIDE_REQUIRED_LEAVES: readonly string[];
+export interface OverrideEntryCompleteness {
+    valid: boolean;
+    missing: string[];
+    unknown: string[];
+}
+/**
+ * Completeness of one override entry in one pass (SPECIALISTS-4401): every
+ * missing required leaf (not just the first parse error), every strict-schema
+ * key the entry does not allow, and whether the entry parses at all.
+ */
+export declare function analyzeOverrideEntry(raw: unknown): OverrideEntryCompleteness;
 export declare function getGlobalSpecialistOverrideLeafPaths(): readonly string[];
 /** Top-level shape: { "<specialist-name>": GlobalSpecialistOverride }. Underscore keys are metadata sentinels. */
 export declare const GlobalUserConfigSchema: z.ZodEffects<z.ZodRecord<z.ZodString, z.ZodObject<{
@@ -502,8 +532,16 @@ export declare const GlobalUserConfigSchema: z.ZodEffects<z.ZodRecord<z.ZodStrin
     }, {
         waiting_auto_close_ms?: number | null | undefined;
     }>>;
-    /** Legacy sp CLI only: native activations ignore it (SPECIALISTS-52). */
-    beads_write_notes: z.ZodNullable<z.ZodBoolean>;
+    /**
+     * Legacy sp CLI only: native activations ignore it (SPECIALISTS-52).
+     * OPTIONAL since SPECIALISTS-4400: requiring a legacy-only field in the
+     * override layer made every whole-document global write fail on entries
+     * that omit it. Still accepted under `.strict()` (existing entries keep
+     * validating); an absent key inherits the base default via the loader's
+     * skip-if-absent merge. Removal from the base schema follows the
+     * convergence ADR once no consumer survives.
+     */
+    beads_write_notes: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
     notes_mode: z.ZodOptional<z.ZodNullable<z.ZodEnum<["full-trail", "final-only"]>>>;
     output_file: z.ZodOptional<z.ZodNullable<z.ZodString>>;
     skills: z.ZodObject<{
@@ -545,7 +583,6 @@ export declare const GlobalUserConfigSchema: z.ZodEffects<z.ZodRecord<z.ZodStrin
     skills: {
         paths: string[];
     };
-    beads_write_notes: boolean | null;
     prompt?: {
         system_prompt_mode: "replace" | "append" | null;
     } | undefined;
@@ -557,6 +594,7 @@ export declare const GlobalUserConfigSchema: z.ZodEffects<z.ZodRecord<z.ZodStrin
     } | undefined;
     output_file?: string | null | undefined;
     notes_mode?: "full-trail" | "final-only" | null | undefined;
+    beads_write_notes?: boolean | null | undefined;
 }, {
     execution: {
         model: string | null;
@@ -582,7 +620,6 @@ export declare const GlobalUserConfigSchema: z.ZodEffects<z.ZodRecord<z.ZodStrin
     skills: {
         paths: string[];
     };
-    beads_write_notes: boolean | null;
     prompt?: {
         system_prompt_mode: "replace" | "append" | null;
     } | undefined;
@@ -594,6 +631,7 @@ export declare const GlobalUserConfigSchema: z.ZodEffects<z.ZodRecord<z.ZodStrin
     } | undefined;
     output_file?: string | null | undefined;
     notes_mode?: "full-trail" | "final-only" | null | undefined;
+    beads_write_notes?: boolean | null | undefined;
 }>>, Record<string, {
     execution: {
         model: string | null;
@@ -619,7 +657,6 @@ export declare const GlobalUserConfigSchema: z.ZodEffects<z.ZodRecord<z.ZodStrin
     skills: {
         paths: string[];
     };
-    beads_write_notes: boolean | null;
     prompt?: {
         system_prompt_mode: "replace" | "append" | null;
     } | undefined;
@@ -631,6 +668,7 @@ export declare const GlobalUserConfigSchema: z.ZodEffects<z.ZodRecord<z.ZodStrin
     } | undefined;
     output_file?: string | null | undefined;
     notes_mode?: "full-trail" | "final-only" | null | undefined;
+    beads_write_notes?: boolean | null | undefined;
 }>, unknown>;
 export type GlobalUserConfig = Record<string, GlobalSpecialistOverride | string> & {
     _doc?: string;
@@ -658,6 +696,8 @@ export interface GlobalConfigMergeResult {
     extended: string[];
     /** Entries whose definition cannot be resolved on this machine. Kept, and backfilled. */
     notInstalledHere: string[];
+    /** Existing entries that gained missing override fields during the merge (SPECIALISTS-4401). */
+    backfilled: string[];
     /**
      * @deprecated Always empty now: an unresolvable entry is backfilled and kept, never treated as
      * removed (SPECIALISTS-4448). Retained so callers compiling against the old shape keep working.

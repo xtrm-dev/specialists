@@ -308,6 +308,103 @@ export const GlobalSpecialistOverrideSchema = z.object({
 
 export type GlobalSpecialistOverride = z.infer<typeof GlobalSpecialistOverrideSchema>;
 
+/**
+ * Schema-derived completeness (SPECIALISTS-4401): the required-leaf manifest
+ * and strict-schema unknown keys for an override entry, derived from
+ * `GlobalSpecialistOverrideSchema` at runtime so the schema stays the single
+ * authority — no second declaration to drift.
+ */
+
+type ZodSchemaLike = { _def: { typeName?: string; innerType?: ZodSchemaLike; shape?: Record<string, ZodSchemaLike> } };
+
+function unwrapSchema(schema: ZodSchemaLike): { inner: ZodSchemaLike; optional: boolean } {
+  let inner = schema;
+  let optional = false;
+  for (;;) {
+    const typeName = inner._def.typeName;
+    if (typeName === 'ZodOptional' || typeName === 'ZodDefault') {
+      optional = true;
+      inner = inner._def.innerType as ZodSchemaLike;
+    } else if (typeName === 'ZodNullable') {
+      inner = inner._def.innerType as ZodSchemaLike;
+    } else {
+      return { inner, optional };
+    }
+  }
+}
+
+function schemaShape(schema: ZodSchemaLike): Record<string, ZodSchemaLike> | undefined {
+  const { inner } = unwrapSchema(schema);
+  if (inner._def.typeName !== 'ZodObject') return undefined;
+  const shape = inner._def.shape;
+  return typeof shape === 'function' ? (shape as () => Record<string, ZodSchemaLike>)() : shape;
+}
+
+/** Every required leaf dot-path of `schema` (optional subtrees contribute none). */
+export function requiredLeafPaths(schema: z.ZodTypeAny, prefix = ''): string[] {
+  const { inner, optional } = unwrapSchema(schema as unknown as ZodSchemaLike);
+  if (optional) return [];
+  const shape = schemaShape(schema);
+  if (!shape) return prefix ? [prefix] : [];
+  const leaves: string[] = [];
+  for (const [key, child] of Object.entries(shape)) {
+    leaves.push(...requiredLeafPaths(child as unknown as z.ZodTypeAny, prefix ? `${prefix}.${key}` : key));
+  }
+  return leaves;
+}
+
+/**
+ * Dot-paths present in `value` but not declared by `schema`, recursing through
+ * declared object keys. Record-typed subtrees (e.g. `execution.extensions`)
+ * accept free keys and contribute none. Used for strict `unknown` keys on the
+ * override layer and informational `passthrough` keys on specialist files.
+ */
+export function unknownKeyPaths(schema: z.ZodTypeAny, value: unknown, prefix = '', out: string[] = []): string[] {
+  const shape = schemaShape(schema as unknown as ZodSchemaLike);
+  if (!shape || typeof value !== 'object' || value === null || Array.isArray(value)) return out;
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    const childSchema = shape[key];
+    if (!childSchema) {
+      out.push(path);
+    } else {
+      unknownKeyPaths(childSchema as unknown as z.ZodTypeAny, child, path, out);
+    }
+  }
+  return out;
+}
+
+/** The override layer's full required-leaf manifest, derived from the schema. */
+export const GLOBAL_OVERRIDE_REQUIRED_LEAVES: readonly string[] = requiredLeafPaths(GlobalSpecialistOverrideSchema);
+
+export interface OverrideEntryCompleteness {
+  valid: boolean;
+  missing: string[];
+  unknown: string[];
+}
+
+/**
+ * Completeness of one override entry in one pass (SPECIALISTS-4401): every
+ * missing required leaf (not just the first parse error), every strict-schema
+ * key the entry does not allow, and whether the entry parses at all.
+ */
+export function analyzeOverrideEntry(raw: unknown): OverrideEntryCompleteness {
+  const missing = GLOBAL_OVERRIDE_REQUIRED_LEAVES.filter((leaf) => {
+    let current: unknown = raw;
+    for (const part of leaf.split('.')) {
+      if (typeof current !== 'object' || current === null || !(part in (current as Record<string, unknown>))) return true;
+      current = (current as Record<string, unknown>)[part];
+      if (current === undefined) return true;
+    }
+    return false;
+  });
+  return {
+    valid: GlobalSpecialistOverrideSchema.safeParse(raw).success,
+    missing,
+    unknown: unknownKeyPaths(GlobalSpecialistOverrideSchema, raw),
+  };
+}
+
 export function getGlobalSpecialistOverrideLeafPaths(): readonly string[] {
   return [
     ...OVERRIDE_ALLOWED_EXECUTION_FIELDS.map(field => `execution.${field}`),
@@ -430,6 +527,8 @@ export interface GlobalConfigMergeResult {
   extended: string[];
   /** Entries whose definition cannot be resolved on this machine. Kept, and backfilled. */
   notInstalledHere: string[];
+  /** Existing entries that gained missing override fields during the merge (SPECIALISTS-4401). */
+  backfilled: string[];
   /**
    * @deprecated Always empty now: an unresolvable entry is backfilled and kept, never treated as
    * removed (SPECIALISTS-4448). Retained so callers compiling against the old shape keep working.
@@ -452,6 +551,7 @@ export function mergeGlobalUserConfig(
   const merged: GlobalUserConfig = { _doc: GLOBAL_USER_CONFIG_DOC };
   const added: string[] = [];
   const extended: string[] = [];
+  const backfilled: string[] = [];
   const notInstalledHere: string[] = [];
   const removed: string[] = [];
 
@@ -480,6 +580,9 @@ export function mergeGlobalUserConfig(
     );
     merged[name] = normalized as unknown as GlobalSpecialistOverride;
     extended.push(name);
+    // Backfilled = the fill actually added keys (SPECIALISTS-4401): a byte
+    // comparison, because fillMissingDefaults only ever appends missing keys.
+    if (JSON.stringify(normalized) !== JSON.stringify(rawExisting)) backfilled.push(name);
     if (!isResolvable) {
       // Reported, never removed: the fix a reader needs is "install it here", not "delete it".
       notInstalledHere.push(name);
@@ -495,7 +598,7 @@ export function mergeGlobalUserConfig(
     }
   }
 
-  return { config: merged, added, extended, notInstalledHere, removed };
+  return { config: merged, added, extended, notInstalledHere, backfilled, removed };
 }
 
 export interface GlobalConfigDriftReport {
