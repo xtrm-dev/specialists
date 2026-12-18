@@ -275,6 +275,7 @@ export interface GlobalNodeModulesDeps {
     execPath?: string;
     exists?: (path: string) => boolean;
     readDir?: (path: string) => string[];
+    readFile?: (path: string) => string;
 }
 /**
  * Every `lib/node_modules` / global-modules root this runtime could legitimately resolve from.
@@ -285,7 +286,9 @@ export interface GlobalNodeModulesDeps {
  * Claude plugin spawns its MCP server with `bun` — failed to find `@jaggerxtrm/substrate` that was
  * installed under Node, while the identical code found it when run under `node`.
  *
- * Order is precedence: explicit environment overrides first, then the running interpreter's own
+ * Order is precedence: explicit environment overrides first, then pi's own managed install
+ * (xt-launched sessions run a pi that lives under `$PI_MANAGED_INSTALL_ROOT/releases/<version>/`,
+ * never under an npm/nvm/bun global root — SPECIALISTS-4548), then the running interpreter's own
  * prefix, then package-manager globals (npm/bun), then every nvm Node version on the box, newest
  * first. The nvm scan is the durable fallback — it does not depend on which interpreter is asking.
  */

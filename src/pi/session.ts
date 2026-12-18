@@ -823,6 +823,7 @@ export interface GlobalNodeModulesDeps {
   execPath?: string;
   exists?: (path: string) => boolean;
   readDir?: (path: string) => string[];
+  readFile?: (path: string) => string;
 }
 
 /**
@@ -834,7 +835,9 @@ export interface GlobalNodeModulesDeps {
  * Claude plugin spawns its MCP server with `bun` — failed to find `@jaggerxtrm/substrate` that was
  * installed under Node, while the identical code found it when run under `node`.
  *
- * Order is precedence: explicit environment overrides first, then the running interpreter's own
+ * Order is precedence: explicit environment overrides first, then pi's own managed install
+ * (xt-launched sessions run a pi that lives under `$PI_MANAGED_INSTALL_ROOT/releases/<version>/`,
+ * never under an npm/nvm/bun global root — SPECIALISTS-4548), then the running interpreter's own
  * prefix, then package-manager globals (npm/bun), then every nvm Node version on the box, newest
  * first. The nvm scan is the durable fallback — it does not depend on which interpreter is asking.
  */
@@ -844,9 +847,14 @@ export function resolveGlobalNodeModulesDirs(deps: GlobalNodeModulesDeps = {}): 
   const execPath = deps.execPath ?? process.execPath;
   const exists = deps.exists ?? existsSync;
   const readDir = deps.readDir ?? ((path: string) => readdirSync(path));
+  const readFile = deps.readFile ?? ((path: string) => readFileSync(path, 'utf-8'));
 
   const candidates = [
     env.PI_NPM_GLOBAL_DIR,
+    // The running pi's own managed install (SPECIALISTS-4548): an xt-managed session's pi SDK
+    // exists only under this root, so without it every native dispatch from such a session
+    // refuses before any worktree provisioning happens.
+    ...managedPiNodeModulesDirs(env, home, readDir, readFile),
     env.NPM_CONFIG_PREFIX ? join(env.NPM_CONFIG_PREFIX, 'lib', 'node_modules') : undefined,
     env.npm_config_prefix ? join(env.npm_config_prefix, 'lib', 'node_modules') : undefined,
     env.NVM_BIN ? join(dirname(env.NVM_BIN), 'lib', 'node_modules') : undefined,
@@ -1112,6 +1120,55 @@ function exportedExtensionEntry(exportsField: unknown): string | undefined {
 }
 
 /** `~/.nvm/versions/node/<version>/lib/node_modules`, newest version first. */
+function isSafeInstallVersionSegment(version: string): boolean {
+  // Mirrors the managed-pi launcher's validation of install/current-version: a single path
+  // segment of plain version characters, never a dot segment or a separator-bearing string.
+  return version.length > 0 && version !== '.' && version !== '..' && /^[A-Za-z0-9._+-]+$/.test(version);
+}
+
+function compareInstallVersionsDescending(a: string, b: string): number {
+  const pa = a.split('.');
+  const pb = b.split('.');
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const na = Number.parseInt(pa[i] ?? '', 10);
+    const nb = Number.parseInt(pb[i] ?? '', 10);
+    if (Number.isNaN(na) || Number.isNaN(nb)) return b.localeCompare(a);
+    if (na !== nb) return nb - na;
+  }
+  return b.localeCompare(a);
+}
+
+/**
+ * Global-modules roots of pi's managed install: `$PI_MANAGED_INSTALL_ROOT` (or the default
+ * `~/.pi/agent/install`), current release first (named by `install/current-version`), then every
+ * other release newest-first as a fallback. Any unreadable or malformed piece degrades to skipping
+ * that candidate — a resolver must never throw over an absent managed tree.
+ */
+function managedPiNodeModulesDirs(
+  env: NodeJS.ProcessEnv,
+  home: string,
+  readDir: (path: string) => string[],
+  readFile: (path: string) => string,
+): string[] {
+  const root = env.PI_MANAGED_INSTALL_ROOT?.trim() ? env.PI_MANAGED_INSTALL_ROOT : join(home, '.pi', 'agent', 'install');
+  const dirs: string[] = [];
+  try {
+    const current = readFile(join(root, 'current-version')).trim();
+    if (isSafeInstallVersionSegment(current)) dirs.push(join(root, 'releases', current, 'node_modules'));
+  } catch {
+    // No current-version file: fall through to the releases scan below.
+  }
+  try {
+    const releases = readDir(join(root, 'releases'))
+      .filter(isSafeInstallVersionSegment)
+      .sort(compareInstallVersionsDescending);
+    for (const release of releases) dirs.push(join(root, 'releases', release, 'node_modules'));
+  } catch {
+    // No managed install on this host: an ordinary state, not an error to surface from a resolver.
+  }
+  return dirs;
+}
+
 function nvmNodeModulesDirs(home: string, readDir: (path: string) => string[]): string[] {
   const root = join(home, '.nvm', 'versions', 'node');
   try {

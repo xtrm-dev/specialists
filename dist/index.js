@@ -22872,8 +22872,10 @@ function resolveGlobalNodeModulesDirs(deps = {}) {
   const execPath = deps.execPath ?? process.execPath;
   const exists = deps.exists ?? existsSync17;
   const readDir = deps.readDir ?? ((path) => readdirSync5(path));
+  const readFile = deps.readFile ?? ((path) => readFileSync12(path, "utf-8"));
   const candidates = [
     env.PI_NPM_GLOBAL_DIR,
+    ...managedPiNodeModulesDirs(env, home, readDir, readFile),
     env.NPM_CONFIG_PREFIX ? join19(env.NPM_CONFIG_PREFIX, "lib", "node_modules") : undefined,
     env.npm_config_prefix ? join19(env.npm_config_prefix, "lib", "node_modules") : undefined,
     env.NVM_BIN ? join19(dirname12(env.NVM_BIN), "lib", "node_modules") : undefined,
@@ -23011,6 +23013,37 @@ function exportedExtensionEntry(exportsField) {
     }
   }
   return;
+}
+function isSafeInstallVersionSegment(version) {
+  return version.length > 0 && version !== "." && version !== ".." && /^[A-Za-z0-9._+-]+$/.test(version);
+}
+function compareInstallVersionsDescending(a, b) {
+  const pa = a.split(".");
+  const pb = b.split(".");
+  for (let i = 0;i < Math.max(pa.length, pb.length); i++) {
+    const na = Number.parseInt(pa[i] ?? "", 10);
+    const nb = Number.parseInt(pb[i] ?? "", 10);
+    if (Number.isNaN(na) || Number.isNaN(nb))
+      return b.localeCompare(a);
+    if (na !== nb)
+      return nb - na;
+  }
+  return b.localeCompare(a);
+}
+function managedPiNodeModulesDirs(env, home, readDir, readFile) {
+  const root = env.PI_MANAGED_INSTALL_ROOT?.trim() ? env.PI_MANAGED_INSTALL_ROOT : join19(home, ".pi", "agent", "install");
+  const dirs = [];
+  try {
+    const current = readFile(join19(root, "current-version")).trim();
+    if (isSafeInstallVersionSegment(current))
+      dirs.push(join19(root, "releases", current, "node_modules"));
+  } catch {}
+  try {
+    const releases = readDir(join19(root, "releases")).filter(isSafeInstallVersionSegment).sort(compareInstallVersionsDescending);
+    for (const release of releases)
+      dirs.push(join19(root, "releases", release, "node_modules"));
+  } catch {}
+  return dirs;
 }
 function nvmNodeModulesDirs(home, readDir) {
   const root = join19(home, ".nvm", "versions", "node");
