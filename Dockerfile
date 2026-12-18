@@ -23,7 +23,7 @@ FROM docker.io/oven/bun:1.4.2-slim AS runtime
 # container's `pi` CLI cannot start. That is dormant, not harmless: the service loads pi as a bun
 # library (src/activation/pi-sdk.ts) and pi-compat runs the CLI smoke on the runner, never in-image.
 ARG PI_PACKAGE=@earendil-works/pi-coding-agent
-ARG PI_VERSION=1.5.2
+ARG PI_VERSION=1.9.1
 WORKDIR /app
 
 ENV NODE_ENV=production
