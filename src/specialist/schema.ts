@@ -39,7 +39,7 @@ export const FixRoundSchema = z.object({
 export const ExecutionSchema = z.object({
   mode: z.enum(['tool', 'skill', 'auto']).default('auto'),
   model: z.string().nullable(),
-  surface_models: z.record(z.string()).optional(),
+  surface_models: z.record(z.string(), z.unknown()).optional(),
   /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
    *  names an Issue takes the model for that revision's level, an explicit override still wins,
    *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the
@@ -105,7 +105,7 @@ const PromptSchema = z.object({
   system: z.string().optional(),
   system_prompt_mode: z.enum(['append', 'replace']).optional(),
   task_template: z.string(),
-  output_schema: z.record(z.unknown()).optional(),
+  output_schema: z.record(z.string(), z.unknown()).optional(),
   skill_inherit: z.string().optional(),         // declared via pi --skill (force-loaded at turn-1)
 }).passthrough();
 
@@ -299,8 +299,8 @@ export interface ValidationResult {
 }
 
 /** Format a Zod error path array into a dot-notation string */
-function formatPath(path: (string | number)[]): string {
-  return path.map(p => (typeof p === 'number' ? `[${p}]` : p)).join('.');
+function formatPath(path: readonly PropertyKey[]): string {
+  return path.map(p => (typeof p === 'number' ? `[${p}]` : String(p))).join('.');
 }
 
 /** Convert Zod error codes to user-friendly messages */
@@ -308,7 +308,7 @@ function getFriendlyMessage(issue: z.ZodIssue): string {
   const path = formatPath(issue.path);
   
   // Custom messages for specific validation rules
-  if (issue.code === 'invalid_string' && issue.validation === 'regex') {
+  if (issue.code === 'invalid_format' && issue.format === 'regex') {
     if (path.includes('name')) {
       return `Invalid specialist name: must be kebab-case (lowercase letters, numbers, hyphens). Got: "${issue.path.at(-1) === 'name' ? 'invalid value' : 'see schema'}"`;
     }
@@ -317,8 +317,9 @@ function getFriendlyMessage(issue: z.ZodIssue): string {
     }
   }
   
-  if (issue.code === 'invalid_enum_value') {
-    const allowed = issue.options.map(o => `"${o}"`).join(', ');
+  if (issue.code === 'invalid_value') {
+    const values = (issue as unknown as { values?: unknown[] }).values ?? [];
+    const allowed = values.map(o => `"${String(o)}"`).join(', ');
     if (path.includes('permission_required')) {
       return `Invalid permission_required: must be one of ${allowed}. This controls which pi tools are available.`;
     }
@@ -328,15 +329,15 @@ function getFriendlyMessage(issue: z.ZodIssue): string {
     if (path.includes('beads_integration')) {
       return `Invalid beads_integration: must be one of ${allowed}.`;
     }
-    return `Invalid value at "${path}": expected one of ${allowed}, got "${issue.received}"`;
+    if (values.length === 1) {
+      return `Invalid value at "${path}": expected "${String(values[0])}"`;
+    }
+    return `Invalid value at "${path}": expected one of ${allowed}`;
   }
   
   if (issue.code === 'invalid_type') {
-    return `Invalid type at "${path}": expected ${issue.expected}, got ${issue.received}`;
-  }
-  
-  if (issue.code === 'invalid_literal') {
-    return `Invalid value at "${path}": expected "${issue.expected}"`;
+    // Zod v4 dropped `received`; its own message already names both sides.
+    return `Invalid type at "${path}": ${issue.message}`;
   }
   
   // Fallback to Zod's message

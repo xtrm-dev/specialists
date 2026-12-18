@@ -2,27 +2,22 @@ import * as z from 'zod';
 /** Bound for every collection in every payload (unitAI-aiwva.8 lesson). */
 export declare const MAX_PROVENANCE_ENTRIES = 50;
 export declare const substrateProvenanceSchema: z.ZodObject<{
-    op: z.ZodEnum<["trace", "bindings", "receipts", "find_by_commit", "find_by_pr", "artifacts", "bind_commit", "bundle"]>;
+    op: z.ZodEnum<{
+        trace: "trace";
+        artifacts: "artifacts";
+        bindings: "bindings";
+        receipts: "receipts";
+        find_by_commit: "find_by_commit";
+        find_by_pr: "find_by_pr";
+        bind_commit: "bind_commit";
+        bundle: "bundle";
+    }>;
     issue_id: z.ZodOptional<z.ZodString>;
     receipt_id: z.ZodOptional<z.ZodString>;
     sha: z.ZodOptional<z.ZodString>;
     pr: z.ZodOptional<z.ZodString>;
     live_only: z.ZodOptional<z.ZodBoolean>;
-}, "strip", z.ZodTypeAny, {
-    op: "trace" | "artifacts" | "bindings" | "receipts" | "find_by_commit" | "find_by_pr" | "bind_commit" | "bundle";
-    pr?: string | undefined;
-    issue_id?: string | undefined;
-    sha?: string | undefined;
-    receipt_id?: string | undefined;
-    live_only?: boolean | undefined;
-}, {
-    op: "trace" | "artifacts" | "bindings" | "receipts" | "find_by_commit" | "find_by_pr" | "bind_commit" | "bundle";
-    pr?: string | undefined;
-    issue_id?: string | undefined;
-    sha?: string | undefined;
-    receipt_id?: string | undefined;
-    live_only?: boolean | undefined;
-}>;
+}, z.core.$strip>;
 export type SubstrateProvenanceInput = z.infer<typeof substrateProvenanceSchema>;
 /**
  * Structural mirror of the ProvenanceService methods this tool calls.
@@ -55,27 +50,22 @@ export declare function createSubstrateProvenanceTool(getProvenance: () => Prove
     name: "substrate_provenance";
     description: string;
     inputSchema: z.ZodObject<{
-        op: z.ZodEnum<["trace", "bindings", "receipts", "find_by_commit", "find_by_pr", "artifacts", "bind_commit", "bundle"]>;
+        op: z.ZodEnum<{
+            trace: "trace";
+            artifacts: "artifacts";
+            bindings: "bindings";
+            receipts: "receipts";
+            find_by_commit: "find_by_commit";
+            find_by_pr: "find_by_pr";
+            bind_commit: "bind_commit";
+            bundle: "bundle";
+        }>;
         issue_id: z.ZodOptional<z.ZodString>;
         receipt_id: z.ZodOptional<z.ZodString>;
         sha: z.ZodOptional<z.ZodString>;
         pr: z.ZodOptional<z.ZodString>;
         live_only: z.ZodOptional<z.ZodBoolean>;
-    }, "strip", z.ZodTypeAny, {
-        op: "trace" | "artifacts" | "bindings" | "receipts" | "find_by_commit" | "find_by_pr" | "bind_commit" | "bundle";
-        pr?: string | undefined;
-        issue_id?: string | undefined;
-        sha?: string | undefined;
-        receipt_id?: string | undefined;
-        live_only?: boolean | undefined;
-    }, {
-        op: "trace" | "artifacts" | "bindings" | "receipts" | "find_by_commit" | "find_by_pr" | "bind_commit" | "bundle";
-        pr?: string | undefined;
-        issue_id?: string | undefined;
-        sha?: string | undefined;
-        receipt_id?: string | undefined;
-        live_only?: boolean | undefined;
-    }>;
+    }, z.core.$strip>;
     execute(input: SubstrateProvenanceInput): Promise<{
         bindings: unknown[];
         bindingsTotal: number;

@@ -316,26 +316,24 @@ function parseArgs(argv: string[]): ParsedArgs {
 }
 
 function unwrapSchema(schema: z.ZodTypeAny): z.ZodTypeAny {
-  let current = schema;
-  while (
-    current instanceof z.ZodOptional ||
-    current instanceof z.ZodNullable ||
-    current instanceof z.ZodDefault ||
-    current instanceof z.ZodEffects
-  ) {
-    if (current instanceof z.ZodEffects) {
-      current = current.innerType();
+  // Zod v4-native walk (SPECIALISTS-4559): v4 has no ZodEffects wrapper —
+  // refinements live on the base schema (`def.checks`), transforms/preprocess
+  // are `pipe` schemas (`def.out`). Optional/nullable/default unwrap via
+  // `def.innerType`; anything else is the concrete schema.
+  let current: any = schema;
+  for (;;) {
+    const def = current?.def;
+    if (!def) return current as z.ZodTypeAny;
+    if (def.type === 'optional' || def.type === 'nullable' || def.type === 'default') {
+      current = def.innerType;
       continue;
     }
-
-    if (current instanceof z.ZodDefault) {
-      current = current._def.innerType;
+    if (def.type === 'pipe') {
+      current = def.out;
       continue;
     }
-
-    current = current.unwrap();
+    return current as z.ZodTypeAny;
   }
-  return current;
 }
 
 function resolvePath(path: string): ResolvedPath {
@@ -436,7 +434,7 @@ function coerceValue(schema: z.ZodTypeAny, rawValue: string): unknown {
   }
 
   if (unwrapped instanceof z.ZodArray) {
-    return parseArray(rawValue, unwrapped.element);
+    return parseArray(rawValue, unwrapped.element as z.ZodTypeAny);
   }
 
   if (unwrapped instanceof z.ZodUnion) {
@@ -463,7 +461,7 @@ function normalizeArrayValues(schema: z.ZodTypeAny, rawValue: string): unknown[]
   if (!(unwrapped instanceof z.ZodArray)) {
     fail('Error: --append/--remove can only be used with array fields');
   }
-  return parseArray(rawValue, unwrapped.element);
+  return parseArray(rawValue, unwrapped.element as z.ZodTypeAny);
 }
 
 function deepEqual(left: unknown, right: unknown): boolean {
@@ -697,7 +695,7 @@ function resolveClaudeBridgePath(rawPath: string, fieldSegments: string[]): Reso
       if (index !== fieldSegments.length - 1) {
         fail(`Error: invalid global path "${rawPath}" ("${segment}" is a map key, not a nested object field)`);
       }
-      schema = unwrapped.valueSchema;
+      schema = (unwrapped as unknown as { def: { valueType: z.ZodTypeAny } }).def.valueType;
       continue;
     }
     if (!(unwrapped instanceof z.ZodObject)) {
@@ -750,7 +748,7 @@ export function coerceGlobalValue(schema: z.ZodTypeAny, rawValue: string): unkno
   }
 
   if (unwrapped instanceof z.ZodArray) {
-    return parseArray(rawValue, unwrapped.element);
+    return parseArray(rawValue, unwrapped.element as z.ZodTypeAny);
   }
 
   if (unwrapped instanceof z.ZodString) {

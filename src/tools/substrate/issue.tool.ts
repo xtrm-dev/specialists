@@ -31,7 +31,7 @@ export const substrateIssueSchema = z.object({
     .describe('Which IssueService operation to run.'),
   ref: z.string().optional().describe('Issue ref for "resolve" (e.g. a prefix-numbered id).'),
   issue_id: z.string().optional().describe('Issue id for "get" and "update_contract".'),
-  contract: z.record(z.unknown()).optional().describe('Contract object for "create" and "update_contract".'),
+  contract: z.record(z.string(), z.unknown()).optional().describe('Contract object for "create" and "update_contract".'),
   title: z.string().optional().describe('Title for "create".'),
   project_id: z.string().optional().describe('Project id for "create", "project_resolve" and "link_checkout".'),
   prefix: z.string().optional().describe('Project prefix for "project_create".'),

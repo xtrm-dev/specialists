@@ -31,86 +31,31 @@ export declare function getGlobalUserConfigPath(): GlobalUserConfigPath;
 export declare const OverrideExecutionSchema: z.ZodObject<{
     model: z.ZodNullable<z.ZodString>;
     fallback_model: z.ZodNullable<z.ZodString>;
-    fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
-    /**
-     * Model per Issue SCRUTINY level (SPECIALISTS-4542). Listed in `OVERRIDE_ALLOWED_EXECUTION_FIELDS`
-     * (a model-selection field, like `model` and `fallback_models`), so it is settable here too.
-     * Not in the seeded template: a table is opt-in, and a null placeholder in every entry would only
-     * add churn to `sp init --global` and `sp doctor`.
-     */
+    fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString>>>;
     model_by_scrutiny: z.ZodOptional<z.ZodNullable<z.ZodObject<{
         LOW: z.ZodOptional<z.ZodString>;
         MEDIUM: z.ZodOptional<z.ZodString>;
         HIGH: z.ZodOptional<z.ZodString>;
         CRITICAL: z.ZodOptional<z.ZodString>;
-    }, "strict", z.ZodTypeAny, {
-        LOW?: string | undefined;
-        MEDIUM?: string | undefined;
-        HIGH?: string | undefined;
-        CRITICAL?: string | undefined;
-    }, {
-        LOW?: string | undefined;
-        MEDIUM?: string | undefined;
-        HIGH?: string | undefined;
-        CRITICAL?: string | undefined;
-    }>>>;
+    }, z.core.$strict>>>;
     timeout_ms: z.ZodNullable<z.ZodNumber>;
     stall_timeout_ms: z.ZodNullable<z.ZodNumber>;
     interactive: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
-    thinking_level: z.ZodNullable<z.ZodEnum<["off", "minimal", "low", "medium", "high", "xhigh"]>>;
+    thinking_level: z.ZodNullable<z.ZodEnum<{
+        off: "off";
+        minimal: "minimal";
+        low: "low";
+        medium: "medium";
+        high: "high";
+        xhigh: "xhigh";
+    }>>;
     max_retries: z.ZodNullable<z.ZodNumber>;
-    /** Workspace-lease waiver for read-tier observers (mirrors specialist `execution.lease_waiver`). */
     lease_waiver: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
-    /**
-     * Opt-in Claude Code route (SPECIALISTS-4405). Listed in
-     * `OVERRIDE_ALLOWED_EXECUTION_FIELDS`, so it belongs here too: a field the allowlist advertises
-     * must be settable, or the CLI rejects a route the docs say is configurable.
-     */
     claude_bridge: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
     prompt_limit_bytes: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
     stdout_limit_bytes: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
     extensions: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodNullable<z.ZodBoolean>>>;
-}, "strict", z.ZodTypeAny, {
-    model: string | null;
-    fallback_model: string | null;
-    timeout_ms: number | null;
-    stall_timeout_ms: number | null;
-    max_retries: number | null;
-    thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
-    model_by_scrutiny?: {
-        LOW?: string | undefined;
-        MEDIUM?: string | undefined;
-        HIGH?: string | undefined;
-        CRITICAL?: string | undefined;
-    } | null | undefined;
-    fallback_models?: string[] | null | undefined;
-    interactive?: boolean | null | undefined;
-    stdout_limit_bytes?: number | null | undefined;
-    prompt_limit_bytes?: number | null | undefined;
-    lease_waiver?: boolean | null | undefined;
-    claude_bridge?: boolean | null | undefined;
-    extensions?: Record<string, boolean | null> | undefined;
-}, {
-    model: string | null;
-    fallback_model: string | null;
-    timeout_ms: number | null;
-    stall_timeout_ms: number | null;
-    max_retries: number | null;
-    thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
-    model_by_scrutiny?: {
-        LOW?: string | undefined;
-        MEDIUM?: string | undefined;
-        HIGH?: string | undefined;
-        CRITICAL?: string | undefined;
-    } | null | undefined;
-    fallback_models?: string[] | null | undefined;
-    interactive?: boolean | null | undefined;
-    stdout_limit_bytes?: number | null | undefined;
-    prompt_limit_bytes?: number | null | undefined;
-    lease_waiver?: boolean | null | undefined;
-    claude_bridge?: boolean | null | undefined;
-    extensions?: Record<string, boolean | null> | undefined;
-}>;
+}, z.core.$strict>;
 /**
  * Reserved top-level key in `~/.config/specialists/user.json` for switches that apply to the
  * operator's machine rather than to one Specialist (SPECIALISTS-4405).
@@ -122,7 +67,7 @@ export declare const CLAUDE_BRIDGE_SWITCH_KEY = "claude_bridge";
 /** The provider prefix every selectable bridge model must carry. */
 export declare const CLAUDE_BRIDGE_MODEL_PREFIX = "claude-bridge/";
 /** A model the bridge route can serve. A non-bridged string is refused at write time. */
-export declare const ClaudeBridgeModelSchema: z.ZodEffects<z.ZodString, string, string>;
+export declare const ClaudeBridgeModelSchema: z.ZodString;
 /**
  * The operator's whole Claude Code route selection (SPECIALISTS-4442, Option A).
  *
@@ -135,60 +80,20 @@ export declare const ClaudeBridgeModelSchema: z.ZodEffects<z.ZodString, string, 
  * Absent `specialists` keeps the legacy rule (the merged definition flag decides) so the change
  * is a rollout, not a flag day. `specialists: []` means "no Specialist", never "all".
  */
-export declare const ClaudeBridgeBlockSchema: z.ZodEffects<z.ZodObject<{
+export declare const ClaudeBridgeBlockSchema: z.ZodObject<{
     enabled: z.ZodDefault<z.ZodBoolean>;
-    default_model: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
-    specialists: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-    models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodEffects<z.ZodString, string, string>>>;
-}, "strict", z.ZodTypeAny, {
-    enabled: boolean;
-    specialists?: string[] | undefined;
-    default_model?: string | undefined;
-    models?: Record<string, string> | undefined;
-}, {
-    specialists?: string[] | undefined;
-    enabled?: boolean | undefined;
-    default_model?: string | undefined;
-    models?: Record<string, string> | undefined;
-}>, {
-    enabled: boolean;
-    specialists?: string[] | undefined;
-    default_model?: string | undefined;
-    models?: Record<string, string> | undefined;
-}, {
-    specialists?: string[] | undefined;
-    enabled?: boolean | undefined;
-    default_model?: string | undefined;
-    models?: Record<string, string> | undefined;
-}>;
+    default_model: z.ZodOptional<z.ZodString>;
+    specialists: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+}, z.core.$strict>;
 export type ClaudeBridgeBlock = z.infer<typeof ClaudeBridgeBlockSchema>;
 /** @deprecated Use {@link ClaudeBridgeBlockSchema}: the switch is now the whole route selection. */
-export declare const ClaudeBridgeSwitchSchema: z.ZodEffects<z.ZodObject<{
+export declare const ClaudeBridgeSwitchSchema: z.ZodObject<{
     enabled: z.ZodDefault<z.ZodBoolean>;
-    default_model: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
-    specialists: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-    models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodEffects<z.ZodString, string, string>>>;
-}, "strict", z.ZodTypeAny, {
-    enabled: boolean;
-    specialists?: string[] | undefined;
-    default_model?: string | undefined;
-    models?: Record<string, string> | undefined;
-}, {
-    specialists?: string[] | undefined;
-    enabled?: boolean | undefined;
-    default_model?: string | undefined;
-    models?: Record<string, string> | undefined;
-}>, {
-    enabled: boolean;
-    specialists?: string[] | undefined;
-    default_model?: string | undefined;
-    models?: Record<string, string> | undefined;
-}, {
-    specialists?: string[] | undefined;
-    enabled?: boolean | undefined;
-    default_model?: string | undefined;
-    models?: Record<string, string> | undefined;
-}>;
+    default_model: z.ZodOptional<z.ZodString>;
+    specialists: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+}, z.core.$strict>;
 export interface ClaudeBridgeBlockRead {
     /** The file holds a `claude_bridge` key. */
     present: boolean;
@@ -214,201 +119,53 @@ export declare const GlobalSpecialistOverrideSchema: z.ZodObject<{
     execution: z.ZodObject<{
         model: z.ZodNullable<z.ZodString>;
         fallback_model: z.ZodNullable<z.ZodString>;
-        fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
-        /**
-         * Model per Issue SCRUTINY level (SPECIALISTS-4542). Listed in `OVERRIDE_ALLOWED_EXECUTION_FIELDS`
-         * (a model-selection field, like `model` and `fallback_models`), so it is settable here too.
-         * Not in the seeded template: a table is opt-in, and a null placeholder in every entry would only
-         * add churn to `sp init --global` and `sp doctor`.
-         */
+        fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString>>>;
         model_by_scrutiny: z.ZodOptional<z.ZodNullable<z.ZodObject<{
             LOW: z.ZodOptional<z.ZodString>;
             MEDIUM: z.ZodOptional<z.ZodString>;
             HIGH: z.ZodOptional<z.ZodString>;
             CRITICAL: z.ZodOptional<z.ZodString>;
-        }, "strict", z.ZodTypeAny, {
-            LOW?: string | undefined;
-            MEDIUM?: string | undefined;
-            HIGH?: string | undefined;
-            CRITICAL?: string | undefined;
-        }, {
-            LOW?: string | undefined;
-            MEDIUM?: string | undefined;
-            HIGH?: string | undefined;
-            CRITICAL?: string | undefined;
-        }>>>;
+        }, z.core.$strict>>>;
         timeout_ms: z.ZodNullable<z.ZodNumber>;
         stall_timeout_ms: z.ZodNullable<z.ZodNumber>;
         interactive: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
-        thinking_level: z.ZodNullable<z.ZodEnum<["off", "minimal", "low", "medium", "high", "xhigh"]>>;
+        thinking_level: z.ZodNullable<z.ZodEnum<{
+            off: "off";
+            minimal: "minimal";
+            low: "low";
+            medium: "medium";
+            high: "high";
+            xhigh: "xhigh";
+        }>>;
         max_retries: z.ZodNullable<z.ZodNumber>;
-        /** Workspace-lease waiver for read-tier observers (mirrors specialist `execution.lease_waiver`). */
         lease_waiver: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
-        /**
-         * Opt-in Claude Code route (SPECIALISTS-4405). Listed in
-         * `OVERRIDE_ALLOWED_EXECUTION_FIELDS`, so it belongs here too: a field the allowlist advertises
-         * must be settable, or the CLI rejects a route the docs say is configurable.
-         */
         claude_bridge: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
         prompt_limit_bytes: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
         stdout_limit_bytes: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
         extensions: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodNullable<z.ZodBoolean>>>;
-    }, "strict", z.ZodTypeAny, {
-        model: string | null;
-        fallback_model: string | null;
-        timeout_ms: number | null;
-        stall_timeout_ms: number | null;
-        max_retries: number | null;
-        thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
-        model_by_scrutiny?: {
-            LOW?: string | undefined;
-            MEDIUM?: string | undefined;
-            HIGH?: string | undefined;
-            CRITICAL?: string | undefined;
-        } | null | undefined;
-        fallback_models?: string[] | null | undefined;
-        interactive?: boolean | null | undefined;
-        stdout_limit_bytes?: number | null | undefined;
-        prompt_limit_bytes?: number | null | undefined;
-        lease_waiver?: boolean | null | undefined;
-        claude_bridge?: boolean | null | undefined;
-        extensions?: Record<string, boolean | null> | undefined;
-    }, {
-        model: string | null;
-        fallback_model: string | null;
-        timeout_ms: number | null;
-        stall_timeout_ms: number | null;
-        max_retries: number | null;
-        thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
-        model_by_scrutiny?: {
-            LOW?: string | undefined;
-            MEDIUM?: string | undefined;
-            HIGH?: string | undefined;
-            CRITICAL?: string | undefined;
-        } | null | undefined;
-        fallback_models?: string[] | null | undefined;
-        interactive?: boolean | null | undefined;
-        stdout_limit_bytes?: number | null | undefined;
-        prompt_limit_bytes?: number | null | undefined;
-        lease_waiver?: boolean | null | undefined;
-        claude_bridge?: boolean | null | undefined;
-        extensions?: Record<string, boolean | null> | undefined;
-    }>;
+    }, z.core.$strict>;
     prompt: z.ZodOptional<z.ZodObject<{
-        system_prompt_mode: z.ZodNullable<z.ZodEnum<["append", "replace"]>>;
-    }, "strict", z.ZodTypeAny, {
-        system_prompt_mode: "replace" | "append" | null;
-    }, {
-        system_prompt_mode: "replace" | "append" | null;
-    }>>;
+        system_prompt_mode: z.ZodNullable<z.ZodEnum<{
+            replace: "replace";
+            append: "append";
+        }>>;
+    }, z.core.$strict>>;
     stall_detection: z.ZodOptional<z.ZodObject<{
         waiting_auto_close_ms: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
-    }, "strict", z.ZodTypeAny, {
-        waiting_auto_close_ms?: number | null | undefined;
-    }, {
-        waiting_auto_close_ms?: number | null | undefined;
-    }>>;
-    /**
-     * Legacy sp CLI only: native activations ignore it (SPECIALISTS-52).
-     * OPTIONAL since SPECIALISTS-4400: requiring a legacy-only field in the
-     * override layer made every whole-document global write fail on entries
-     * that omit it. Still accepted under `.strict()` (existing entries keep
-     * validating); an absent key inherits the base default via the loader's
-     * skip-if-absent merge. Removal from the base schema follows the
-     * convergence ADR once no consumer survives.
-     */
+    }, z.core.$strict>>;
     beads_write_notes: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
-    notes_mode: z.ZodOptional<z.ZodNullable<z.ZodEnum<["full-trail", "final-only"]>>>;
+    notes_mode: z.ZodOptional<z.ZodNullable<z.ZodEnum<{
+        "full-trail": "full-trail";
+        "final-only": "final-only";
+    }>>>;
     output_file: z.ZodOptional<z.ZodNullable<z.ZodString>>;
     skills: z.ZodObject<{
-        paths: z.ZodArray<z.ZodString, "many">;
-    }, "strict", z.ZodTypeAny, {
-        paths: string[];
-    }, {
-        paths: string[];
-    }>;
+        paths: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>;
     mandatory_rules: z.ZodOptional<z.ZodObject<{
-        template_sets: z.ZodNullable<z.ZodArray<z.ZodString, "many">>;
-    }, "strict", z.ZodTypeAny, {
-        template_sets: string[] | null;
-    }, {
-        template_sets: string[] | null;
-    }>>;
-}, "strict", z.ZodTypeAny, {
-    execution: {
-        model: string | null;
-        fallback_model: string | null;
-        timeout_ms: number | null;
-        stall_timeout_ms: number | null;
-        max_retries: number | null;
-        thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
-        model_by_scrutiny?: {
-            LOW?: string | undefined;
-            MEDIUM?: string | undefined;
-            HIGH?: string | undefined;
-            CRITICAL?: string | undefined;
-        } | null | undefined;
-        fallback_models?: string[] | null | undefined;
-        interactive?: boolean | null | undefined;
-        stdout_limit_bytes?: number | null | undefined;
-        prompt_limit_bytes?: number | null | undefined;
-        lease_waiver?: boolean | null | undefined;
-        claude_bridge?: boolean | null | undefined;
-        extensions?: Record<string, boolean | null> | undefined;
-    };
-    skills: {
-        paths: string[];
-    };
-    prompt?: {
-        system_prompt_mode: "replace" | "append" | null;
-    } | undefined;
-    stall_detection?: {
-        waiting_auto_close_ms?: number | null | undefined;
-    } | undefined;
-    mandatory_rules?: {
-        template_sets: string[] | null;
-    } | undefined;
-    output_file?: string | null | undefined;
-    notes_mode?: "full-trail" | "final-only" | null | undefined;
-    beads_write_notes?: boolean | null | undefined;
-}, {
-    execution: {
-        model: string | null;
-        fallback_model: string | null;
-        timeout_ms: number | null;
-        stall_timeout_ms: number | null;
-        max_retries: number | null;
-        thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
-        model_by_scrutiny?: {
-            LOW?: string | undefined;
-            MEDIUM?: string | undefined;
-            HIGH?: string | undefined;
-            CRITICAL?: string | undefined;
-        } | null | undefined;
-        fallback_models?: string[] | null | undefined;
-        interactive?: boolean | null | undefined;
-        stdout_limit_bytes?: number | null | undefined;
-        prompt_limit_bytes?: number | null | undefined;
-        lease_waiver?: boolean | null | undefined;
-        claude_bridge?: boolean | null | undefined;
-        extensions?: Record<string, boolean | null> | undefined;
-    };
-    skills: {
-        paths: string[];
-    };
-    prompt?: {
-        system_prompt_mode: "replace" | "append" | null;
-    } | undefined;
-    stall_detection?: {
-        waiting_auto_close_ms?: number | null | undefined;
-    } | undefined;
-    mandatory_rules?: {
-        template_sets: string[] | null;
-    } | undefined;
-    output_file?: string | null | undefined;
-    notes_mode?: "full-trail" | "final-only" | null | undefined;
-    beads_write_notes?: boolean | null | undefined;
-}>;
+        template_sets: z.ZodNullable<z.ZodArray<z.ZodString>>;
+    }, z.core.$strict>>;
+}, z.core.$strict>;
 export type GlobalSpecialistOverride = z.infer<typeof GlobalSpecialistOverrideSchema>;
 /** Every required leaf dot-path of `schema` (optional subtrees contribute none). */
 export declare function requiredLeafPaths(schema: z.ZodTypeAny, prefix?: string): string[];
@@ -434,242 +191,57 @@ export interface OverrideEntryCompleteness {
 export declare function analyzeOverrideEntry(raw: unknown): OverrideEntryCompleteness;
 export declare function getGlobalSpecialistOverrideLeafPaths(): readonly string[];
 /** Top-level shape: { "<specialist-name>": GlobalSpecialistOverride }. Underscore keys are metadata sentinels. */
-export declare const GlobalUserConfigSchema: z.ZodEffects<z.ZodRecord<z.ZodString, z.ZodObject<{
+export declare const GlobalUserConfigSchema: z.ZodPreprocess<z.ZodRecord<z.ZodString, z.ZodObject<{
     execution: z.ZodObject<{
         model: z.ZodNullable<z.ZodString>;
         fallback_model: z.ZodNullable<z.ZodString>;
-        fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString, "many">>>;
-        /**
-         * Model per Issue SCRUTINY level (SPECIALISTS-4542). Listed in `OVERRIDE_ALLOWED_EXECUTION_FIELDS`
-         * (a model-selection field, like `model` and `fallback_models`), so it is settable here too.
-         * Not in the seeded template: a table is opt-in, and a null placeholder in every entry would only
-         * add churn to `sp init --global` and `sp doctor`.
-         */
+        fallback_models: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodString>>>;
         model_by_scrutiny: z.ZodOptional<z.ZodNullable<z.ZodObject<{
             LOW: z.ZodOptional<z.ZodString>;
             MEDIUM: z.ZodOptional<z.ZodString>;
             HIGH: z.ZodOptional<z.ZodString>;
             CRITICAL: z.ZodOptional<z.ZodString>;
-        }, "strict", z.ZodTypeAny, {
-            LOW?: string | undefined;
-            MEDIUM?: string | undefined;
-            HIGH?: string | undefined;
-            CRITICAL?: string | undefined;
-        }, {
-            LOW?: string | undefined;
-            MEDIUM?: string | undefined;
-            HIGH?: string | undefined;
-            CRITICAL?: string | undefined;
-        }>>>;
+        }, z.core.$strict>>>;
         timeout_ms: z.ZodNullable<z.ZodNumber>;
         stall_timeout_ms: z.ZodNullable<z.ZodNumber>;
         interactive: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
-        thinking_level: z.ZodNullable<z.ZodEnum<["off", "minimal", "low", "medium", "high", "xhigh"]>>;
+        thinking_level: z.ZodNullable<z.ZodEnum<{
+            off: "off";
+            minimal: "minimal";
+            low: "low";
+            medium: "medium";
+            high: "high";
+            xhigh: "xhigh";
+        }>>;
         max_retries: z.ZodNullable<z.ZodNumber>;
-        /** Workspace-lease waiver for read-tier observers (mirrors specialist `execution.lease_waiver`). */
         lease_waiver: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
-        /**
-         * Opt-in Claude Code route (SPECIALISTS-4405). Listed in
-         * `OVERRIDE_ALLOWED_EXECUTION_FIELDS`, so it belongs here too: a field the allowlist advertises
-         * must be settable, or the CLI rejects a route the docs say is configurable.
-         */
         claude_bridge: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
         prompt_limit_bytes: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
         stdout_limit_bytes: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
         extensions: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodNullable<z.ZodBoolean>>>;
-    }, "strict", z.ZodTypeAny, {
-        model: string | null;
-        fallback_model: string | null;
-        timeout_ms: number | null;
-        stall_timeout_ms: number | null;
-        max_retries: number | null;
-        thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
-        model_by_scrutiny?: {
-            LOW?: string | undefined;
-            MEDIUM?: string | undefined;
-            HIGH?: string | undefined;
-            CRITICAL?: string | undefined;
-        } | null | undefined;
-        fallback_models?: string[] | null | undefined;
-        interactive?: boolean | null | undefined;
-        stdout_limit_bytes?: number | null | undefined;
-        prompt_limit_bytes?: number | null | undefined;
-        lease_waiver?: boolean | null | undefined;
-        claude_bridge?: boolean | null | undefined;
-        extensions?: Record<string, boolean | null> | undefined;
-    }, {
-        model: string | null;
-        fallback_model: string | null;
-        timeout_ms: number | null;
-        stall_timeout_ms: number | null;
-        max_retries: number | null;
-        thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
-        model_by_scrutiny?: {
-            LOW?: string | undefined;
-            MEDIUM?: string | undefined;
-            HIGH?: string | undefined;
-            CRITICAL?: string | undefined;
-        } | null | undefined;
-        fallback_models?: string[] | null | undefined;
-        interactive?: boolean | null | undefined;
-        stdout_limit_bytes?: number | null | undefined;
-        prompt_limit_bytes?: number | null | undefined;
-        lease_waiver?: boolean | null | undefined;
-        claude_bridge?: boolean | null | undefined;
-        extensions?: Record<string, boolean | null> | undefined;
-    }>;
+    }, z.core.$strict>;
     prompt: z.ZodOptional<z.ZodObject<{
-        system_prompt_mode: z.ZodNullable<z.ZodEnum<["append", "replace"]>>;
-    }, "strict", z.ZodTypeAny, {
-        system_prompt_mode: "replace" | "append" | null;
-    }, {
-        system_prompt_mode: "replace" | "append" | null;
-    }>>;
+        system_prompt_mode: z.ZodNullable<z.ZodEnum<{
+            replace: "replace";
+            append: "append";
+        }>>;
+    }, z.core.$strict>>;
     stall_detection: z.ZodOptional<z.ZodObject<{
         waiting_auto_close_ms: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
-    }, "strict", z.ZodTypeAny, {
-        waiting_auto_close_ms?: number | null | undefined;
-    }, {
-        waiting_auto_close_ms?: number | null | undefined;
-    }>>;
-    /**
-     * Legacy sp CLI only: native activations ignore it (SPECIALISTS-52).
-     * OPTIONAL since SPECIALISTS-4400: requiring a legacy-only field in the
-     * override layer made every whole-document global write fail on entries
-     * that omit it. Still accepted under `.strict()` (existing entries keep
-     * validating); an absent key inherits the base default via the loader's
-     * skip-if-absent merge. Removal from the base schema follows the
-     * convergence ADR once no consumer survives.
-     */
+    }, z.core.$strict>>;
     beads_write_notes: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
-    notes_mode: z.ZodOptional<z.ZodNullable<z.ZodEnum<["full-trail", "final-only"]>>>;
+    notes_mode: z.ZodOptional<z.ZodNullable<z.ZodEnum<{
+        "full-trail": "full-trail";
+        "final-only": "final-only";
+    }>>>;
     output_file: z.ZodOptional<z.ZodNullable<z.ZodString>>;
     skills: z.ZodObject<{
-        paths: z.ZodArray<z.ZodString, "many">;
-    }, "strict", z.ZodTypeAny, {
-        paths: string[];
-    }, {
-        paths: string[];
-    }>;
+        paths: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>;
     mandatory_rules: z.ZodOptional<z.ZodObject<{
-        template_sets: z.ZodNullable<z.ZodArray<z.ZodString, "many">>;
-    }, "strict", z.ZodTypeAny, {
-        template_sets: string[] | null;
-    }, {
-        template_sets: string[] | null;
-    }>>;
-}, "strict", z.ZodTypeAny, {
-    execution: {
-        model: string | null;
-        fallback_model: string | null;
-        timeout_ms: number | null;
-        stall_timeout_ms: number | null;
-        max_retries: number | null;
-        thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
-        model_by_scrutiny?: {
-            LOW?: string | undefined;
-            MEDIUM?: string | undefined;
-            HIGH?: string | undefined;
-            CRITICAL?: string | undefined;
-        } | null | undefined;
-        fallback_models?: string[] | null | undefined;
-        interactive?: boolean | null | undefined;
-        stdout_limit_bytes?: number | null | undefined;
-        prompt_limit_bytes?: number | null | undefined;
-        lease_waiver?: boolean | null | undefined;
-        claude_bridge?: boolean | null | undefined;
-        extensions?: Record<string, boolean | null> | undefined;
-    };
-    skills: {
-        paths: string[];
-    };
-    prompt?: {
-        system_prompt_mode: "replace" | "append" | null;
-    } | undefined;
-    stall_detection?: {
-        waiting_auto_close_ms?: number | null | undefined;
-    } | undefined;
-    mandatory_rules?: {
-        template_sets: string[] | null;
-    } | undefined;
-    output_file?: string | null | undefined;
-    notes_mode?: "full-trail" | "final-only" | null | undefined;
-    beads_write_notes?: boolean | null | undefined;
-}, {
-    execution: {
-        model: string | null;
-        fallback_model: string | null;
-        timeout_ms: number | null;
-        stall_timeout_ms: number | null;
-        max_retries: number | null;
-        thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
-        model_by_scrutiny?: {
-            LOW?: string | undefined;
-            MEDIUM?: string | undefined;
-            HIGH?: string | undefined;
-            CRITICAL?: string | undefined;
-        } | null | undefined;
-        fallback_models?: string[] | null | undefined;
-        interactive?: boolean | null | undefined;
-        stdout_limit_bytes?: number | null | undefined;
-        prompt_limit_bytes?: number | null | undefined;
-        lease_waiver?: boolean | null | undefined;
-        claude_bridge?: boolean | null | undefined;
-        extensions?: Record<string, boolean | null> | undefined;
-    };
-    skills: {
-        paths: string[];
-    };
-    prompt?: {
-        system_prompt_mode: "replace" | "append" | null;
-    } | undefined;
-    stall_detection?: {
-        waiting_auto_close_ms?: number | null | undefined;
-    } | undefined;
-    mandatory_rules?: {
-        template_sets: string[] | null;
-    } | undefined;
-    output_file?: string | null | undefined;
-    notes_mode?: "full-trail" | "final-only" | null | undefined;
-    beads_write_notes?: boolean | null | undefined;
-}>>, Record<string, {
-    execution: {
-        model: string | null;
-        fallback_model: string | null;
-        timeout_ms: number | null;
-        stall_timeout_ms: number | null;
-        max_retries: number | null;
-        thinking_level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
-        model_by_scrutiny?: {
-            LOW?: string | undefined;
-            MEDIUM?: string | undefined;
-            HIGH?: string | undefined;
-            CRITICAL?: string | undefined;
-        } | null | undefined;
-        fallback_models?: string[] | null | undefined;
-        interactive?: boolean | null | undefined;
-        stdout_limit_bytes?: number | null | undefined;
-        prompt_limit_bytes?: number | null | undefined;
-        lease_waiver?: boolean | null | undefined;
-        claude_bridge?: boolean | null | undefined;
-        extensions?: Record<string, boolean | null> | undefined;
-    };
-    skills: {
-        paths: string[];
-    };
-    prompt?: {
-        system_prompt_mode: "replace" | "append" | null;
-    } | undefined;
-    stall_detection?: {
-        waiting_auto_close_ms?: number | null | undefined;
-    } | undefined;
-    mandatory_rules?: {
-        template_sets: string[] | null;
-    } | undefined;
-    output_file?: string | null | undefined;
-    notes_mode?: "full-trail" | "final-only" | null | undefined;
-    beads_write_notes?: boolean | null | undefined;
-}>, unknown>;
+        template_sets: z.ZodNullable<z.ZodArray<z.ZodString>>;
+    }, z.core.$strict>>;
+}, z.core.$strict>>, unknown>;
 export type GlobalUserConfig = Record<string, GlobalSpecialistOverride | string> & {
     _doc?: string;
 };

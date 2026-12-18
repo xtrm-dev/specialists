@@ -3,283 +3,162 @@ export declare const BARRIER_TYPES: readonly ["all_members_terminal"];
 export declare const NODE_COMPLETION_STRATEGIES: readonly ["pr", "manual"];
 export declare const NODE_BASE_BRANCH_DEFAULT = "master";
 export declare const NODE_SUPERVISOR_MAX_RETRIES_DEFAULT = 3;
-export declare const phaseKindSchema: z.ZodEnum<["explore", "design", "impl", "review", "fix", "re_review", "custom"]>;
-export declare const PHASE_KINDS: z.Values<["explore", "design", "impl", "review", "fix", "re_review", "custom"]>;
-export declare const actionTypeSchema: z.ZodEnum<["spawn_member", "create_bead", "complete_node"]>;
+export declare const phaseKindSchema: z.ZodEnum<{
+    custom: "custom";
+    review: "review";
+    impl: "impl";
+    fix: "fix";
+    design: "design";
+    explore: "explore";
+    re_review: "re_review";
+}>;
+export declare const PHASE_KINDS: {
+    custom: "custom";
+    review: "review";
+    impl: "impl";
+    fix: "fix";
+    design: "design";
+    explore: "explore";
+    re_review: "re_review";
+};
+export declare const actionTypeSchema: z.ZodEnum<{
+    spawn_member: "spawn_member";
+    create_bead: "create_bead";
+    complete_node: "complete_node";
+}>;
 export declare const ACTION_TYPES: {
     readonly SPAWN_MEMBER: "spawn_member";
     readonly CREATE_BEAD: "create_bead";
     readonly COMPLETE_NODE: "complete_node";
 };
-export declare const completionStrategySchema: z.ZodEnum<["pr", "manual"]>;
+export declare const completionStrategySchema: z.ZodEnum<{
+    pr: "pr";
+    manual: "manual";
+}>;
 export declare const memberSpawnSchema: z.ZodObject<{
     member_key: z.ZodString;
     role: z.ZodString;
     bead_id: z.ZodString;
     scope: z.ZodObject<{
-        paths: z.ZodArray<z.ZodString, "many">;
+        paths: z.ZodArray<z.ZodString>;
         mutates: z.ZodBoolean;
-    }, "strip", z.ZodTypeAny, {
-        paths: string[];
-        mutates: boolean;
-    }, {
-        paths: string[];
-        mutates: boolean;
+    }, z.core.$strip>;
+    depends_on: z.ZodDefault<z.ZodArray<z.ZodString>>;
+    failure_policy: z.ZodEnum<{
+        blocking: "blocking";
+        non_blocking: "non_blocking";
     }>;
-    depends_on: z.ZodDefault<z.ZodArray<z.ZodString, "many">>;
-    failure_policy: z.ZodEnum<["blocking", "non_blocking"]>;
     isolated: z.ZodDefault<z.ZodBoolean>;
     retry_of: z.ZodDefault<z.ZodNullable<z.ZodString>>;
-}, "strip", z.ZodTypeAny, {
-    scope: {
-        paths: string[];
-        mutates: boolean;
-    };
-    bead_id: string;
-    role: string;
-    member_key: string;
-    depends_on: string[];
-    failure_policy: "blocking" | "non_blocking";
-    isolated: boolean;
-    retry_of: string | null;
-}, {
-    scope: {
-        paths: string[];
-        mutates: boolean;
-    };
-    bead_id: string;
-    role: string;
-    member_key: string;
-    failure_policy: "blocking" | "non_blocking";
-    depends_on?: string[] | undefined;
-    isolated?: boolean | undefined;
-    retry_of?: string | null | undefined;
-}>;
+}, z.core.$strip>;
 export declare const phaseSchema: z.ZodObject<{
     phase_id: z.ZodString;
-    phase_kind: z.ZodEnum<["explore", "design", "impl", "review", "fix", "re_review", "custom"]>;
+    phase_kind: z.ZodEnum<{
+        custom: "custom";
+        review: "review";
+        impl: "impl";
+        fix: "fix";
+        design: "design";
+        explore: "explore";
+        re_review: "re_review";
+    }>;
     barrier: z.ZodLiteral<"all_members_terminal">;
     members: z.ZodDefault<z.ZodArray<z.ZodObject<{
         member_key: z.ZodString;
         role: z.ZodString;
         bead_id: z.ZodString;
         scope: z.ZodObject<{
-            paths: z.ZodArray<z.ZodString, "many">;
+            paths: z.ZodArray<z.ZodString>;
             mutates: z.ZodBoolean;
-        }, "strip", z.ZodTypeAny, {
-            paths: string[];
-            mutates: boolean;
-        }, {
-            paths: string[];
-            mutates: boolean;
+        }, z.core.$strip>;
+        depends_on: z.ZodDefault<z.ZodArray<z.ZodString>>;
+        failure_policy: z.ZodEnum<{
+            blocking: "blocking";
+            non_blocking: "non_blocking";
         }>;
-        depends_on: z.ZodDefault<z.ZodArray<z.ZodString, "many">>;
-        failure_policy: z.ZodEnum<["blocking", "non_blocking"]>;
         isolated: z.ZodDefault<z.ZodBoolean>;
         retry_of: z.ZodDefault<z.ZodNullable<z.ZodString>>;
-    }, "strip", z.ZodTypeAny, {
-        scope: {
-            paths: string[];
-            mutates: boolean;
-        };
-        bead_id: string;
-        role: string;
-        member_key: string;
-        depends_on: string[];
-        failure_policy: "blocking" | "non_blocking";
-        isolated: boolean;
-        retry_of: string | null;
-    }, {
-        scope: {
-            paths: string[];
-            mutates: boolean;
-        };
-        bead_id: string;
-        role: string;
-        member_key: string;
-        failure_policy: "blocking" | "non_blocking";
-        depends_on?: string[] | undefined;
-        isolated?: boolean | undefined;
-        retry_of?: string | null | undefined;
-    }>, "many">>;
-}, "strip", z.ZodTypeAny, {
-    phase_id: string;
-    phase_kind: "review" | "custom" | "impl" | "fix" | "design" | "explore" | "re_review";
-    barrier: "all_members_terminal";
-    members: {
-        scope: {
-            paths: string[];
-            mutates: boolean;
-        };
-        bead_id: string;
-        role: string;
-        member_key: string;
-        depends_on: string[];
-        failure_policy: "blocking" | "non_blocking";
-        isolated: boolean;
-        retry_of: string | null;
-    }[];
-}, {
-    phase_id: string;
-    phase_kind: "review" | "custom" | "impl" | "fix" | "design" | "explore" | "re_review";
-    barrier: "all_members_terminal";
-    members?: {
-        scope: {
-            paths: string[];
-            mutates: boolean;
-        };
-        bead_id: string;
-        role: string;
-        member_key: string;
-        failure_policy: "blocking" | "non_blocking";
-        depends_on?: string[] | undefined;
-        isolated?: boolean | undefined;
-        retry_of?: string | null | undefined;
-    }[] | undefined;
-}>;
+    }, z.core.$strip>>>;
+}, z.core.$strip>;
 export declare const createBeadActionSchema: z.ZodObject<{
-    type: z.ZodEnum<["create_bead"]>;
+    type: z.ZodEnum<{
+        create_bead: "create_bead";
+    }>;
     title: z.ZodString;
     description: z.ZodString;
-    bead_type: z.ZodEnum<["task", "bug", "feature", "epic", "chore", "decision"]>;
+    bead_type: z.ZodEnum<{
+        task: "task";
+        decision: "decision";
+        bug: "bug";
+        epic: "epic";
+        feature: "feature";
+        chore: "chore";
+    }>;
     priority: z.ZodNumber;
     parent_bead_id: z.ZodOptional<z.ZodString>;
-    depends_on: z.ZodDefault<z.ZodArray<z.ZodString, "many">>;
-}, "strip", z.ZodTypeAny, {
-    priority: number;
-    description: string;
-    type: "create_bead";
-    title: string;
-    depends_on: string[];
-    bead_type: "task" | "decision" | "bug" | "epic" | "feature" | "chore";
-    parent_bead_id?: string | undefined;
-}, {
-    priority: number;
-    description: string;
-    type: "create_bead";
-    title: string;
-    bead_type: "task" | "decision" | "bug" | "epic" | "feature" | "chore";
-    depends_on?: string[] | undefined;
-    parent_bead_id?: string | undefined;
-}>;
+    depends_on: z.ZodDefault<z.ZodArray<z.ZodString>>;
+}, z.core.$strip>;
 export declare const completeNodeActionSchema: z.ZodObject<{
-    type: z.ZodEnum<["complete_node"]>;
+    type: z.ZodEnum<{
+        complete_node: "complete_node";
+    }>;
     gate_results: z.ZodDefault<z.ZodArray<z.ZodObject<{
         gate: z.ZodString;
-        status: z.ZodEnum<["pass", "fail", "skip"]>;
+        status: z.ZodEnum<{
+            pass: "pass";
+            fail: "fail";
+            skip: "skip";
+        }>;
         details: z.ZodOptional<z.ZodString>;
-    }, "strip", z.ZodTypeAny, {
-        status: "pass" | "fail" | "skip";
-        gate: string;
-        details?: string | undefined;
-    }, {
-        status: "pass" | "fail" | "skip";
-        gate: string;
-        details?: string | undefined;
-    }>, "many">>;
+    }, z.core.$strip>>>;
     report_payload_ref: z.ZodString;
     force_draft_pr: z.ZodOptional<z.ZodBoolean>;
-}, "strip", z.ZodTypeAny, {
-    type: "complete_node";
-    gate_results: {
-        status: "pass" | "fail" | "skip";
-        gate: string;
-        details?: string | undefined;
-    }[];
-    report_payload_ref: string;
-    force_draft_pr?: boolean | undefined;
-}, {
-    type: "complete_node";
-    report_payload_ref: string;
-    gate_results?: {
-        status: "pass" | "fail" | "skip";
-        gate: string;
-        details?: string | undefined;
-    }[] | undefined;
-    force_draft_pr?: boolean | undefined;
-}>;
-export declare const coordinatorActionSchema: z.ZodDiscriminatedUnion<"type", [z.ZodObject<{
-    type: z.ZodEnum<["create_bead"]>;
+}, z.core.$strip>;
+export declare const coordinatorActionSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
+    type: z.ZodEnum<{
+        create_bead: "create_bead";
+    }>;
     title: z.ZodString;
     description: z.ZodString;
-    bead_type: z.ZodEnum<["task", "bug", "feature", "epic", "chore", "decision"]>;
+    bead_type: z.ZodEnum<{
+        task: "task";
+        decision: "decision";
+        bug: "bug";
+        epic: "epic";
+        feature: "feature";
+        chore: "chore";
+    }>;
     priority: z.ZodNumber;
     parent_bead_id: z.ZodOptional<z.ZodString>;
-    depends_on: z.ZodDefault<z.ZodArray<z.ZodString, "many">>;
-}, "strip", z.ZodTypeAny, {
-    priority: number;
-    description: string;
-    type: "create_bead";
-    title: string;
-    depends_on: string[];
-    bead_type: "task" | "decision" | "bug" | "epic" | "feature" | "chore";
-    parent_bead_id?: string | undefined;
-}, {
-    priority: number;
-    description: string;
-    type: "create_bead";
-    title: string;
-    bead_type: "task" | "decision" | "bug" | "epic" | "feature" | "chore";
-    depends_on?: string[] | undefined;
-    parent_bead_id?: string | undefined;
-}>, z.ZodObject<{
-    type: z.ZodEnum<["complete_node"]>;
+    depends_on: z.ZodDefault<z.ZodArray<z.ZodString>>;
+}, z.core.$strip>, z.ZodObject<{
+    type: z.ZodEnum<{
+        complete_node: "complete_node";
+    }>;
     gate_results: z.ZodDefault<z.ZodArray<z.ZodObject<{
         gate: z.ZodString;
-        status: z.ZodEnum<["pass", "fail", "skip"]>;
+        status: z.ZodEnum<{
+            pass: "pass";
+            fail: "fail";
+            skip: "skip";
+        }>;
         details: z.ZodOptional<z.ZodString>;
-    }, "strip", z.ZodTypeAny, {
-        status: "pass" | "fail" | "skip";
-        gate: string;
-        details?: string | undefined;
-    }, {
-        status: "pass" | "fail" | "skip";
-        gate: string;
-        details?: string | undefined;
-    }>, "many">>;
+    }, z.core.$strip>>>;
     report_payload_ref: z.ZodString;
     force_draft_pr: z.ZodOptional<z.ZodBoolean>;
-}, "strip", z.ZodTypeAny, {
-    type: "complete_node";
-    gate_results: {
-        status: "pass" | "fail" | "skip";
-        gate: string;
-        details?: string | undefined;
-    }[];
-    report_payload_ref: string;
-    force_draft_pr?: boolean | undefined;
-}, {
-    type: "complete_node";
-    report_payload_ref: string;
-    gate_results?: {
-        status: "pass" | "fail" | "skip";
-        gate: string;
-        details?: string | undefined;
-    }[] | undefined;
-    force_draft_pr?: boolean | undefined;
-}>]>;
+}, z.core.$strip>], "type">;
 export declare const coordinatorMemoryPatchEntrySchema: z.ZodObject<{
-    entry_type: z.ZodEnum<["fact", "question", "decision"]>;
+    entry_type: z.ZodEnum<{
+        fact: "fact";
+        question: "question";
+        decision: "decision";
+    }>;
     entry_id: z.ZodOptional<z.ZodString>;
     summary: z.ZodString;
     source_member_id: z.ZodString;
     confidence: z.ZodNumber;
     provenance: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
-}, "strip", z.ZodTypeAny, {
-    summary: string;
-    entry_type: "fact" | "question" | "decision";
-    source_member_id: string;
-    confidence: number;
-    provenance?: Record<string, unknown> | undefined;
-    entry_id?: string | undefined;
-}, {
-    summary: string;
-    entry_type: "fact" | "question" | "decision";
-    source_member_id: string;
-    confidence: number;
-    provenance?: Record<string, unknown> | undefined;
-    entry_id?: string | undefined;
-}>;
+}, z.core.$strip>;
 export interface CoordinatorOutputContract {
     summary: string;
     node_status: 'in_progress' | 'complete' | 'blocked' | 'aborted';

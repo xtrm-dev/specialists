@@ -2,17 +2,12 @@ import * as z from 'zod';
 import type { SpecialistLoader, SpecialistSummary } from '../../specialist/loader.js';
 export declare const specialistListSchema: z.ZodObject<{
     name: z.ZodOptional<z.ZodString>;
-    detail: z.ZodOptional<z.ZodEnum<["compact", "full"]>>;
+    detail: z.ZodOptional<z.ZodEnum<{
+        full: "full";
+        compact: "compact";
+    }>>;
     full: z.ZodOptional<z.ZodBoolean>;
-}, "strip", z.ZodTypeAny, {
-    full?: boolean | undefined;
-    name?: string | undefined;
-    detail?: "full" | "compact" | undefined;
-}, {
-    full?: boolean | undefined;
-    name?: string | undefined;
-    detail?: "full" | "compact" | undefined;
-}>;
+}, z.core.$strip>;
 declare function specialistSummaryView(summary: SpecialistSummary): {
     lease_waiver?: true | undefined;
     name: string;
@@ -33,17 +28,12 @@ export declare function createSpecialistListTool(loader: SpecialistLoader): {
     description: string;
     inputSchema: z.ZodObject<{
         name: z.ZodOptional<z.ZodString>;
-        detail: z.ZodOptional<z.ZodEnum<["compact", "full"]>>;
+        detail: z.ZodOptional<z.ZodEnum<{
+            full: "full";
+            compact: "compact";
+        }>>;
         full: z.ZodOptional<z.ZodBoolean>;
-    }, "strip", z.ZodTypeAny, {
-        full?: boolean | undefined;
-        name?: string | undefined;
-        detail?: "full" | "compact" | undefined;
-    }, {
-        full?: boolean | undefined;
-        name?: string | undefined;
-        detail?: "full" | "compact" | undefined;
-    }>;
+    }, z.core.$strip>;
     execute(input: z.infer<typeof specialistListSchema>): Promise<{
         specialist: RegistryRow;
         note: string;

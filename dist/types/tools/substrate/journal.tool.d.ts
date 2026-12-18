@@ -1,38 +1,32 @@
 import * as z from 'zod';
 export declare const substrateJournalSchema: z.ZodObject<{
-    op: z.ZodEnum<["append", "get", "list", "since", "latest_checkpoint", "checkpoint"]>;
+    op: z.ZodEnum<{
+        append: "append";
+        list: "list";
+        checkpoint: "checkpoint";
+        get: "get";
+        since: "since";
+        latest_checkpoint: "latest_checkpoint";
+    }>;
     issue_id: z.ZodOptional<z.ZodString>;
     entry_id: z.ZodOptional<z.ZodString>;
-    kind: z.ZodOptional<z.ZodEnum<["checkpoint", "handoff", "milestone", "decision", "finding", "blocker", "compaction", "note"]>>;
+    kind: z.ZodOptional<z.ZodEnum<{
+        compaction: "compaction";
+        note: "note";
+        decision: "decision";
+        checkpoint: "checkpoint";
+        finding: "finding";
+        blocker: "blocker";
+        handoff: "handoff";
+        milestone: "milestone";
+    }>>;
     cursor: z.ZodOptional<z.ZodNumber>;
     limit: z.ZodOptional<z.ZodNumber>;
     summary: z.ZodOptional<z.ZodString>;
     run_id: z.ZodOptional<z.ZodString>;
     participant_id: z.ZodOptional<z.ZodString>;
     session_id: z.ZodOptional<z.ZodString>;
-}, "strip", z.ZodTypeAny, {
-    op: "append" | "list" | "checkpoint" | "get" | "since" | "latest_checkpoint";
-    summary?: string | undefined;
-    kind?: "compaction" | "note" | "decision" | "checkpoint" | "finding" | "blocker" | "handoff" | "milestone" | undefined;
-    participant_id?: string | undefined;
-    issue_id?: string | undefined;
-    session_id?: string | undefined;
-    limit?: number | undefined;
-    cursor?: number | undefined;
-    entry_id?: string | undefined;
-    run_id?: string | undefined;
-}, {
-    op: "append" | "list" | "checkpoint" | "get" | "since" | "latest_checkpoint";
-    summary?: string | undefined;
-    kind?: "compaction" | "note" | "decision" | "checkpoint" | "finding" | "blocker" | "handoff" | "milestone" | undefined;
-    participant_id?: string | undefined;
-    issue_id?: string | undefined;
-    session_id?: string | undefined;
-    limit?: number | undefined;
-    cursor?: number | undefined;
-    entry_id?: string | undefined;
-    run_id?: string | undefined;
-}>;
+}, z.core.$strip>;
 type JournalInput = z.infer<typeof substrateJournalSchema>;
 export interface JournalServiceLike {
     appendEntry(issue_id: string, input: Record<string, unknown>): unknown;
@@ -55,39 +49,33 @@ export declare function createSubstrateJournalTool(getJournal: GetJournal): {
     name: "substrate_journal";
     description: string;
     inputSchema: z.ZodObject<{
-        op: z.ZodEnum<["append", "get", "list", "since", "latest_checkpoint", "checkpoint"]>;
+        op: z.ZodEnum<{
+            append: "append";
+            list: "list";
+            checkpoint: "checkpoint";
+            get: "get";
+            since: "since";
+            latest_checkpoint: "latest_checkpoint";
+        }>;
         issue_id: z.ZodOptional<z.ZodString>;
         entry_id: z.ZodOptional<z.ZodString>;
-        kind: z.ZodOptional<z.ZodEnum<["checkpoint", "handoff", "milestone", "decision", "finding", "blocker", "compaction", "note"]>>;
+        kind: z.ZodOptional<z.ZodEnum<{
+            compaction: "compaction";
+            note: "note";
+            decision: "decision";
+            checkpoint: "checkpoint";
+            finding: "finding";
+            blocker: "blocker";
+            handoff: "handoff";
+            milestone: "milestone";
+        }>>;
         cursor: z.ZodOptional<z.ZodNumber>;
         limit: z.ZodOptional<z.ZodNumber>;
         summary: z.ZodOptional<z.ZodString>;
         run_id: z.ZodOptional<z.ZodString>;
         participant_id: z.ZodOptional<z.ZodString>;
         session_id: z.ZodOptional<z.ZodString>;
-    }, "strip", z.ZodTypeAny, {
-        op: "append" | "list" | "checkpoint" | "get" | "since" | "latest_checkpoint";
-        summary?: string | undefined;
-        kind?: "compaction" | "note" | "decision" | "checkpoint" | "finding" | "blocker" | "handoff" | "milestone" | undefined;
-        participant_id?: string | undefined;
-        issue_id?: string | undefined;
-        session_id?: string | undefined;
-        limit?: number | undefined;
-        cursor?: number | undefined;
-        entry_id?: string | undefined;
-        run_id?: string | undefined;
-    }, {
-        op: "append" | "list" | "checkpoint" | "get" | "since" | "latest_checkpoint";
-        summary?: string | undefined;
-        kind?: "compaction" | "note" | "decision" | "checkpoint" | "finding" | "blocker" | "handoff" | "milestone" | undefined;
-        participant_id?: string | undefined;
-        issue_id?: string | undefined;
-        session_id?: string | undefined;
-        limit?: number | undefined;
-        cursor?: number | undefined;
-        entry_id?: string | undefined;
-        run_id?: string | undefined;
-    }>;
+    }, z.core.$strip>;
     execute(input: JournalInput): Promise<{
         readonly status: "error";
         readonly error: string;

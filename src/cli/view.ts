@@ -262,13 +262,13 @@ export function resolveSurfaceModel(execution: SurfaceModelConfig, surface?: str
 }
 
 function withSurfaceModel(spec: Specialist, surface?: string): Specialist {
-  const model = resolveSurfaceModel(spec.specialist.execution, surface);
+  const model = resolveSurfaceModel(spec.specialist.execution as unknown as SurfaceModelConfig, surface);
   if (!surface || model === spec.specialist.execution.model) return spec;
   return {
     ...spec,
     specialist: {
       ...spec.specialist,
-      execution: { ...spec.specialist.execution, model },
+      execution: { ...spec.specialist.execution, model } as Specialist['specialist']['execution'],
     },
   };
 }

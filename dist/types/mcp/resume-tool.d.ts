@@ -5,15 +5,7 @@ export declare const specialistResumeSchema: z.ZodObject<{
     activation_id: z.ZodString;
     prompt: z.ZodString;
     full: z.ZodOptional<z.ZodBoolean>;
-}, "strip", z.ZodTypeAny, {
-    prompt: string;
-    activation_id: string;
-    full?: boolean | undefined;
-}, {
-    prompt: string;
-    activation_id: string;
-    full?: boolean | undefined;
-}>;
+}, z.core.$strip>;
 /**
  * Resume a settled or waiting activation in the SAME session.
  *
@@ -29,15 +21,7 @@ export declare function createSpecialistResumeTool(getHost: () => NativeActivati
         activation_id: z.ZodString;
         prompt: z.ZodString;
         full: z.ZodOptional<z.ZodBoolean>;
-    }, "strip", z.ZodTypeAny, {
-        prompt: string;
-        activation_id: string;
-        full?: boolean | undefined;
-    }, {
-        prompt: string;
-        activation_id: string;
-        full?: boolean | undefined;
-    }>;
+    }, z.core.$strip>;
     execute(input: z.infer<typeof specialistResumeSchema>): Promise<{
         build?: string | undefined;
         missing?: string[] | undefined;

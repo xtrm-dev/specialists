@@ -265,44 +265,57 @@ function introspectEnumForPath(path: string): string[] | undefined {
   }
 }
 
-function extractShape(node: z.ZodTypeAny): Record<string, z.ZodTypeAny> | undefined {
-  let current: z.ZodTypeAny | undefined = node;
+// Zod v4 introspection (SPECIALISTS-4559): discriminants live on `.def.type`
+// (`object` carries `shape`; optional/nullable/default carry `innerType`;
+// `pipe` carries `out`). The v3 `_def`/`typeName` surface is gone.
+function schemaDef(node: unknown): Record<string, unknown> | undefined {
+  return (node as { def?: Record<string, unknown> } | null | undefined)?.def;
+}
+
+function unwrapDefLayers(node: z.ZodTypeAny): z.ZodTypeAny {
+  let current: any = node;
   for (let i = 0; i < 6 && current; i += 1) {
-    const def = (current as unknown as { _def?: Record<string, unknown> })._def;
-    if (def) {
-      if (typeof def.shape === 'function') {
-        const got = (def.shape as () => Record<string, z.ZodTypeAny>)();
-        if (got) return got;
-      }
-      if (def.shape && typeof def.shape === 'object') return def.shape as Record<string, z.ZodTypeAny>;
-      const inner = (def.innerType ?? def.schema) as z.ZodTypeAny | undefined;
-      if (inner) {
-        current = inner;
-        continue;
-      }
+    const def = schemaDef(current);
+    if (!def) return current;
+    if (def.type === 'optional' || def.type === 'nullable' || def.type === 'default') {
+      current = def.innerType;
+      continue;
     }
-    const directShape = (current as unknown as { shape?: Record<string, z.ZodTypeAny> }).shape;
-    if (directShape) return directShape;
-    return undefined;
+    if (def.type === 'pipe') {
+      current = def.out;
+      continue;
+    }
+    return current;
   }
+  return current;
+}
+
+function extractShape(node: z.ZodTypeAny): Record<string, z.ZodTypeAny> | undefined {
+  const unwrapped = unwrapDefLayers(node);
+  const def = schemaDef(unwrapped);
+  if (def?.type !== 'object') return undefined;
+  const shape = def.shape;
+  if (typeof shape === 'function') return (shape as () => Record<string, z.ZodTypeAny>)();
+  if (shape && typeof shape === 'object') return shape as Record<string, z.ZodTypeAny>;
   return undefined;
 }
 
-function extractEnumValues(node: z.ZodTypeAny): string[] | undefined {
-  let current: z.ZodTypeAny | undefined = node;
-  for (let i = 0; i < 8 && current; i += 1) {
-    const def = (current as unknown as { _def?: Record<string, unknown> })._def;
-    if (!def) return undefined;
-    const values = def.values as unknown;
-    if (Array.isArray(values) && values.every((v) => typeof v === 'string')) return values as string[];
-    const entries = def.entries as Record<string, string> | undefined;
-    if (entries && typeof entries === 'object') {
-      const vals = Object.values(entries).filter((v): v is string => typeof v === 'string');
-      if (vals.length > 0) return vals;
-    }
-    current = (def.innerType ?? def.schema) as z.ZodTypeAny | undefined;
+function enumValuesFromDef(def: Record<string, unknown>): string[] {
+  // Zod v4 enum defs carry `entries` (name -> value); older shapes used
+  // `values`. Normalise both, plus the instance `.options` array.
+  const raw = (def.values ?? def.entries) as unknown;
+  if (Array.isArray(raw)) return raw.filter((v): v is string => typeof v === 'string');
+  if (raw && typeof raw === 'object') {
+    return Object.values(raw as Record<string, unknown>).filter((v): v is string => typeof v === 'string');
   }
-  return undefined;
+  return [];
+}
+
+function extractEnumValues(node: z.ZodTypeAny): string[] | undefined {
+  const def = schemaDef(unwrapDefLayers(node));
+  if (def?.type !== 'enum') return undefined;
+  const values = enumValuesFromDef(def);
+  return values.length > 0 ? values : undefined;
 }
 
 function describeError(error: unknown): string {
@@ -359,24 +372,21 @@ export function getLeafSchema(path: string): z.ZodTypeAny | undefined {
 }
 
 function isZodRecord(node: z.ZodTypeAny): boolean {
-  const def = (node as unknown as { _def?: Record<string, unknown> })._def;
-  return def?.typeName === 'ZodRecord';
+  return schemaDef(node)?.type === 'record';
 }
 
 function getZodRecordValueType(node: z.ZodTypeAny): z.ZodTypeAny | undefined {
-  const def = (node as unknown as { _def?: Record<string, unknown> })._def;
-  return def?.valueType as z.ZodTypeAny | undefined;
+  return schemaDef(node)?.valueType as z.ZodTypeAny | undefined;
 }
 
 function unwrapNullableOptional(node: z.ZodTypeAny): { inner: z.ZodTypeAny; nullable: boolean } {
   let current: z.ZodTypeAny = node;
   let nullable = false;
   for (let i = 0; i < 6; i += 1) {
-    const def = (current as unknown as { _def?: Record<string, unknown> })._def;
+    const def = schemaDef(current);
     if (!def) break;
-    const typeName = def.typeName as string | undefined;
-    if (typeName === 'ZodNullable' || typeName === 'ZodOptional') {
-      nullable = nullable || typeName === 'ZodNullable';
+    if (def.type === 'nullable' || def.type === 'optional') {
+      nullable = nullable || def.type === 'nullable';
       const inner = def.innerType as z.ZodTypeAny | undefined;
       if (!inner) break;
       current = inner;
@@ -398,27 +408,26 @@ export function coerceFieldValue(path: string, rawInput: string): CoerceResult {
     return { ok: false, error: 'field is not nullable' };
   }
 
-  const def = (inner as unknown as { _def?: Record<string, unknown> })._def ?? {};
-  const typeName = def.typeName as string | undefined;
+  const def = schemaDef(inner) ?? {};
+  const typeName = def.type as string | undefined;
 
   switch (typeName) {
-    case 'ZodBoolean': {
+    case 'boolean': {
       if (/^(true|false)$/i.test(trimmed)) return { ok: true, value: trimmed.toLowerCase() === 'true' };
       return { ok: false, error: 'expected true|false' };
     }
-    case 'ZodNumber': {
+    case 'number': {
       const parsed = trimmed.includes('.') ? Number.parseFloat(trimmed) : Number.parseInt(trimmed, 10);
       if (!Number.isFinite(parsed)) return { ok: false, error: 'expected a number' };
       return { ok: true, value: parsed };
     }
-    case 'ZodEnum':
-    case 'ZodNativeEnum': {
-      const values = (def.values as unknown[] | undefined) ?? Object.values(def.entries as Record<string, unknown> ?? {});
+    case 'enum': {
+      const values = enumValuesFromDef(def);
       const accepted = values.filter((v): v is string => typeof v === 'string');
       if (accepted.includes(trimmed)) return { ok: true, value: trimmed };
       return { ok: false, error: `expected one of: ${accepted.join('|')}` };
     }
-    case 'ZodArray': {
+    case 'array': {
       if (trimmed.startsWith('[')) {
         try {
           const arr = JSON.parse(trimmed) as unknown;
@@ -431,7 +440,7 @@ export function coerceFieldValue(path: string, rawInput: string): CoerceResult {
       const items = trimmed.split(',').map((s) => s.trim()).filter(Boolean);
       return { ok: true, value: items };
     }
-    case 'ZodString':
+    case 'string':
     default:
       return { ok: true, value: trimmed };
   }

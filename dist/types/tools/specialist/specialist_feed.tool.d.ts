@@ -8,20 +8,13 @@ export declare const FEED_MAX_LIMIT = 200;
 export declare const FEED_LINE_MAX = 200;
 export declare const specialistFeedSchema: z.ZodObject<{
     activation_id: z.ZodString;
-    view: z.ZodOptional<z.ZodEnum<["terminal", "forensic"]>>;
+    view: z.ZodOptional<z.ZodEnum<{
+        terminal: "terminal";
+        forensic: "forensic";
+    }>>;
     since_seq: z.ZodOptional<z.ZodNumber>;
     limit: z.ZodOptional<z.ZodNumber>;
-}, "strip", z.ZodTypeAny, {
-    activation_id: string;
-    view?: "terminal" | "forensic" | undefined;
-    limit?: number | undefined;
-    since_seq?: number | undefined;
-}, {
-    activation_id: string;
-    view?: "terminal" | "forensic" | undefined;
-    limit?: number | undefined;
-    since_seq?: number | undefined;
-}>;
+}, z.core.$strip>;
 type FeedInput = z.infer<typeof specialistFeedSchema>;
 /**
  * One terminal-view line for an event, or null for an event the terminal view hides.
@@ -44,20 +37,13 @@ export declare function createSpecialistFeedTool(getHost?: () => NativeActivatio
     description: string;
     inputSchema: z.ZodObject<{
         activation_id: z.ZodString;
-        view: z.ZodOptional<z.ZodEnum<["terminal", "forensic"]>>;
+        view: z.ZodOptional<z.ZodEnum<{
+            terminal: "terminal";
+            forensic: "forensic";
+        }>>;
         since_seq: z.ZodOptional<z.ZodNumber>;
         limit: z.ZodOptional<z.ZodNumber>;
-    }, "strip", z.ZodTypeAny, {
-        activation_id: string;
-        view?: "terminal" | "forensic" | undefined;
-        limit?: number | undefined;
-        since_seq?: number | undefined;
-    }, {
-        activation_id: string;
-        view?: "terminal" | "forensic" | undefined;
-        limit?: number | undefined;
-        since_seq?: number | undefined;
-    }>;
+    }, z.core.$strip>;
     execute(input: FeedInput): Promise<{
         status: "error";
         error: string;

@@ -3,26 +3,14 @@ import type { JobRegistry } from '../../specialist/jobRegistry.js';
 export declare const resumeSpecialistSchema: z.ZodObject<{
     job_id: z.ZodString;
     task: z.ZodString;
-}, "strip", z.ZodTypeAny, {
-    job_id: string;
-    task: string;
-}, {
-    job_id: string;
-    task: string;
-}>;
+}, z.core.$strip>;
 export declare function createResumeSpecialistTool(registry: JobRegistry): {
     name: "resume_specialist";
     description: string;
     inputSchema: z.ZodObject<{
         job_id: z.ZodString;
         task: z.ZodString;
-    }, "strip", z.ZodTypeAny, {
-        job_id: string;
-        task: string;
-    }, {
-        job_id: string;
-        task: string;
-    }>;
+    }, z.core.$strip>;
     execute(input: z.infer<typeof resumeSpecialistSchema>): Promise<{
         status: string;
         job_id: string;
