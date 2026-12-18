@@ -56,13 +56,21 @@ jobs:
         run: |
           pinned="${{ steps.pin.outputs.bun }}"
           echo "package.json pins bun ${pinned}"
+          # Fail closed (SPECIALISTS-4450 review): zero oven/bun tags, a non-numeric tag
+          # (latest, 1.4, an ARG or digest form), or any tag other than the pin (with or
+          # without the -slim suffix) must fail — extracting nothing must never pass.
+          versions=$(grep -oE 'oven/bun:[^[:space:]]+' Dockerfile | sed 's/^oven\/bun://' || true)
+          if [ -z "$versions" ]; then
+            echo "::error file=Dockerfile::no oven/bun:<version> line found, but package.json pins bun ${pinned}"
+            exit 1
+          fi
           status=0
           while read -r version; do
-            if [ -n "$version" ] && [ "$version" != "$pinned" ]; then
-              echo "::error file=Dockerfile::builds with bun ${version}, but package.json pins ${pinned}"
+            if [ "$version" != "$pinned" ] && [ "$version" != "${pinned}-slim" ]; then
+              echo "::error file=Dockerfile::builds with oven/bun:${version}, but package.json pins bun ${pinned}"
               status=1
             fi
-          done < <(grep -oE 'oven/bun:[0-9]+\.[0-9]+\.[0-9]+' Dockerfile | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | sort -u)
+          done <<< "$versions"
           exit "$status"
 
       - name: Report the local builder requirement
