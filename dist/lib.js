@@ -29159,9 +29159,9 @@ class NativeActivationHost {
       this.authority.record(snapshot);
     } catch {}
   }
-  forget(activationId) {
+  forget(activationId, specialist) {
     try {
-      this.authority.remove(activationId);
+      this.authority.remove(activationId, specialist);
     } catch {}
   }
   releaseIfWriter(snapshot, reason) {
@@ -29326,7 +29326,7 @@ class NativeActivationHost {
       record.unsubscribe();
       record.session.dispose();
       record.snapshot.state = "stopped";
-      this.forget(record.snapshot.activationId);
+      this.forget(record.snapshot.activationId, record.snapshot.specialist);
       if (abortTimedOut && (record.snapshot.access === "write" || record.snapshot.leaseWaiver)) {
         this.forensics.emit({
           activationId,

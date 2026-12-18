@@ -117,7 +117,7 @@ describe('authority writer — lifecycle transitions reflected', () => {
     expect(readRows(dbPath)).toHaveLength(1);
     expect(readRows(dbPath)[0]?.state).toBe('failed');
     // Disposal drops the row: SessionStart must never surface dead work as live.
-    writer.remove('act:1');
+    writer.remove('act:1', 'researcher');
     // Terminal-but-filtered states persist as rows (the hook filter exists because they do).
     writer.record({ ...snap, state: 'settled', lastActivityAt: 4 });
     expect(readRows(dbPath)).toHaveLength(0);
@@ -128,7 +128,7 @@ describe('authority writer — lifecycle transitions reflected', () => {
       db.close();
     }
     // Disposal drops the row.
-    writer.remove('act:1');
+    writer.remove('act:1', 'researcher');
     const after = openRead(dbPath);
     try {
       expect(after.prepare('SELECT state FROM activations').all()).toHaveLength(0);
@@ -373,3 +373,23 @@ function readOnlySpec() {
     },
   };
 }
+
+describe('authority writer — removal requires the owning specialist (SPECIALISTS-4399)', () => {
+  it('a removal naming a different specialist leaves the row; the owner removes it', () => {
+    const dbPath = join(tmpRoot(), 'owner.db');
+    const writer = createFileAuthorityWriter(dbPath);
+    writer.record({ activationId: 'act:9', specialist: 'researcher', state: 'running', issueRef: 'B-9', lastActivityAt: 1 });
+    writer.remove('act:9', 'executor');
+    expect(readRows(dbPath)).toHaveLength(1);
+    writer.remove('act:9', 'researcher');
+    expect(readRows(dbPath)).toHaveLength(0);
+  });
+
+  it('a removal without an owner is an error, never a silent id-only delete', () => {
+    const dbPath = join(tmpRoot(), 'ownerless.db');
+    const writer = createFileAuthorityWriter(dbPath);
+    writer.record({ activationId: 'act:9', specialist: 'researcher', state: 'running', issueRef: 'B-9', lastActivityAt: 1 });
+    expect(() => writer.remove('act:9', '')).toThrow(/owning specialist/);
+    expect(readRows(dbPath)).toHaveLength(1);
+  });
+});

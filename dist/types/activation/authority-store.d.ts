@@ -55,8 +55,13 @@ export interface AuthorityWriter {
      * the row must go with it — otherwise SessionStart would surface dead work as
      * live (its filter covers settled/disposed, and a stopped row is neither).
      * Settled rows stay: settled means waiting and resumable, never disposed.
+     *
+     * `specialist` is REQUIRED and must match the row's owning specialist
+     * (SPECIALISTS-4399; substrate XTRM-700 option A): removal by activationId
+     * alone let any caller holding the store delete another specialist's live
+     * row. There is no id-only fallback.
      */
-    remove(activationId: string): void;
+    remove(activationId: string, specialist: string): void;
 }
 /** Used where authority persistence is genuinely not wanted (unit tests). */
 export declare const NULL_AUTHORITY_WRITER: AuthorityWriter;
