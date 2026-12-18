@@ -834,6 +834,9 @@ export async function runGlobal(): Promise<void> {
     if (result.extended.length > 0) {
       ok(`preserved ${result.extended.length} existing specialist${result.extended.length === 1 ? '' : 's'} (user values kept)`);
     }
+    if (result.backfilled.length > 0) {
+      ok(`backfilled missing override fields in ${result.backfilled.length} existing entr${result.backfilled.length === 1 ? 'y' : 'ies'} (values kept): ${result.backfilled.join(', ')}`);
+    }
     for (const missingName of result.notInstalledHere) {
       // Kept and backfilled, never removed: deleting it would drop this machine's setting for a
       // specialist another machine installs (SPECIALISTS-4448).

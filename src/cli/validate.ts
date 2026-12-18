@@ -1,9 +1,18 @@
 import { readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { SpecialistLoader, type SpecialistSummary } from '../specialist/loader.js';
 import { SpecialistSchema, validateSpecialist } from '../specialist/schema.js';
 import { compatGuard } from '../specialist/script-runner.js';
+import {
+  CLAUDE_BRIDGE_SWITCH_KEY,
+  GLOBAL_OVERRIDE_REQUIRED_LEAVES,
+  analyzeOverrideEntry,
+  getGlobalUserConfigPath,
+  requiredLeafPaths,
+  unknownKeyPaths,
+} from '../specialist/global-config.js';
 
 const bold = (s: string) => `\x1b[1m${s}\x1b[0m`;
 const dim = (s: string) => `\x1b[2m${s}\x1b[0m`;
@@ -16,6 +25,10 @@ export interface ParsedArgs {
   value: string;
   json?: boolean;
   target?: 'script';
+  /** Completeness layer (SPECIALISTS-4401): override = global user.json entries, specialist = one definition file. */
+  layer?: 'override' | 'specialist';
+  /** Walk every entry of `--layer` in one pass (SPECIALISTS-4401). */
+  all?: boolean;
 }
 
 export class ArgParseError extends Error {
@@ -25,19 +38,189 @@ export class ArgParseError extends Error {
   }
 }
 
+const VALIDATE_USAGE = 'Usage: specialists validate <name|path> [--target=<surface>] [--json]';
+
 export function parseArgs(argv: string[]): ParsedArgs {
-  const value = argv[0];
-  if (!value || value.startsWith('--')) {
-    throw new ArgParseError('Usage: specialists validate <name|path> [--target=<surface>] [--json]');
-  }
-
-  const targetFlag = argv.find(arg => arg === '--target' || arg.startsWith('--target='));
-  const target = targetFlag ? (targetFlag.includes('=') ? targetFlag.split('=', 2)[1] : argv[argv.indexOf(targetFlag) + 1]) : undefined;
+  const flagValue = (name: string): string | undefined => {
+    const flag = argv.find(arg => arg === name || arg.startsWith(`${name}=`));
+    if (!flag) return undefined;
+    return flag.includes('=') ? flag.split('=', 2)[1] : argv[argv.indexOf(flag) + 1];
+  };
+  const target = flagValue('--target');
   if (target && target !== 'script') {
-    throw new ArgParseError('Usage: specialists validate <name|path> [--target=<surface>] [--json]');
+    throw new ArgParseError(VALIDATE_USAGE);
   }
+  const layerRaw = flagValue('--layer');
+  if (layerRaw && layerRaw !== 'override' && layerRaw !== 'specialist') {
+    throw new ArgParseError(`${VALIDATE_USAGE} [--layer override|specialist] [--all]`);
+  }
+  const layer = (layerRaw ?? undefined) as ParsedArgs['layer'];
+  const all = argv.includes('--all');
+  if (target === 'script' && (layer || all)) {
+    throw new ArgParseError(`${VALIDATE_USAGE} [--layer override|specialist] [--all]`);
+  }
+  if (all && !layer) {
+    throw new ArgParseError(`${VALIDATE_USAGE} [--layer override|specialist] [--all]`);
+  }
+  // The value is the first positional token; flag values are consumed.
+  let value: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i]!;
+    if (token === '--target' || token === '--layer') { i++; continue; }
+    if (token.startsWith('--')) continue;
+    value = token;
+    break;
+  }
+  if (!all && !value) {
+    throw new ArgParseError(VALIDATE_USAGE);
+  }
+  return { value: value ?? '', json: argv.includes('--json'), target: target === 'script' ? 'script' : undefined, layer, all: all || undefined };
+}
 
-  return { value, json: argv.includes('--json'), target: target === 'script' ? 'script' : undefined };
+export interface CompletenessEntry {
+  name: string;
+  layer: 'override' | 'specialist';
+  file: string;
+  valid: boolean;
+  missing: string[];
+  required: string[];
+  unknown: string[];
+  passthrough: string[];
+}
+
+function absoluteFile(path: string): string {
+  const resolved = resolve(path);
+  try { return realpathSync(resolved); } catch { return resolved; }
+}
+
+function leafAbsent(raw: unknown, dotPath: string): boolean {
+  let current: unknown = raw;
+  for (const part of dotPath.split('.')) {
+    if (typeof current !== 'object' || current === null || !(part in (current as Record<string, unknown>))) return true;
+    current = (current as Record<string, unknown>)[part]; // nosemgrep: javascript.lang.security.audit.prototype-pollution.prototype-pollution-loop.prototype-pollution-loop
+    if (current === undefined) return true;
+  }
+  return false;
+}
+
+/**
+ * Emit the completeness envelope (SPECIALISTS-4401): the legacy
+ * {valid, errors, warnings, file, source} keys stay intact and the versioned
+ * envelope is additive. JSON mode prints ONLY this document to stdout.
+ */
+function emitCompleteness(
+  base: { valid: boolean; errors: Array<{ path: string; message: string }>; file: string; source: string },
+  entries: CompletenessEntry[],
+  ok: boolean,
+): never {
+  console.log(JSON.stringify({
+    valid: base.valid,
+    errors: base.errors,
+    warnings: [],
+    file: base.file,
+    source: base.source,
+    schema: 'xtrm.specialists.completeness.v1',
+    ok,
+    entries,
+  }, null, 2));
+  process.exit(ok ? 0 : 1);
+}
+
+async function runOverrideCompleteness(args: ParsedArgs): Promise<never> {
+  const location = getGlobalUserConfigPath();
+  const file = absoluteFile(location.path);
+  let raw: Record<string, unknown> = {};
+  let loadError: string | null = null;
+  if (!location.exists) {
+    loadError = `Override file not found: ${file}`;
+  } else {
+    try {
+      const parsed = JSON.parse(readFileSync(location.path, 'utf-8')) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) raw = parsed as Record<string, unknown>;
+      else loadError = `Override file is not a JSON object: ${file}`;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      loadError = `Could not read override file ${file}: ${message}`;
+    }
+  }
+  const allEntries = Object.entries(raw).filter(([name]) => !name.startsWith('_') && name !== CLAUDE_BRIDGE_SWITCH_KEY);
+  const selected = args.all ? allEntries : allEntries.filter(([name]) => name === args.value);
+  const required = [...GLOBAL_OVERRIDE_REQUIRED_LEAVES];
+  const entries: CompletenessEntry[] = selected.map(([name, entry]) => {
+    const analysis = analyzeOverrideEntry(entry);
+    return { name, layer: 'override', file, valid: analysis.valid, missing: analysis.missing, required, unknown: analysis.unknown, passthrough: [] };
+  });
+  const notFound = !args.all && selected.length === 0;
+  const emptyAll = args.all && selected.length === 0 && !loadError;
+  const ok = !loadError && !emptyAll && !notFound && entries.every(entry => entry.valid);
+  let errors: Array<{ path: string; message: string }>;
+  if (loadError) {
+    errors = [{ path: 'file', message: loadError }];
+  } else if (notFound) {
+    errors = [{ path: 'name', message: `Specialist not found in override layer: ${args.value}` }];
+  } else if (emptyAll) {
+    errors = [{ path: 'file', message: `No specialist entries in override file: ${file}` }];
+  } else {
+    errors = entries.flatMap(entry => [
+      ...entry.missing.map(leaf => ({ path: `${entry.name}.${leaf}`, message: `${entry.name}.${leaf}: Required` })),
+      ...entry.unknown.map(key => ({ path: `${entry.name}.${key}`, message: `${entry.name}.${key}: Unrecognized key` })),
+    ]);
+  }
+  if (args.json) {
+    return emitCompleteness({ valid: ok, errors, file, source: 'global/override' }, entries, ok);
+  }
+  console.log(`\n${bold('Completeness: override layer')} ${dim(`(${file})`)}\n`);
+  if (loadError) console.log(`  ${red('✗')} ${loadError}`);
+  else if (notFound) console.log(`  ${red('✗')} ${args.value}: not found in override layer`);
+  else if (emptyAll) console.log(`  ${red('✗')} No specialist entries in override file: ${file}`);
+  for (const entry of entries) {
+    console.log(entry.valid
+      ? `  ${green('✓')} ${entry.name}`
+      : `  ${red('✗')} ${entry.name}: missing ${entry.missing.join(', ') || '(invalid)'}${entry.unknown.length ? `; unknown ${entry.unknown.join(', ')}` : ''}`);
+  }
+  console.log();
+  process.exit(ok ? 0 : 1);
+}
+
+async function runSpecialistCompleteness(args: ParsedArgs): Promise<never> {
+  const file = absoluteFile(args.value);
+  let raw: unknown;
+  try {
+    const content = readFileSync(file, 'utf-8');
+    raw = /\.ya?ml$/i.test(file) ? parseYaml(content) : JSON.parse(content);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (args.json) {
+      return emitCompleteness({ valid: false, errors: [{ path: 'file', message }], file, source: 'file/specialist' }, [], false);
+    }
+    console.error(`${red('✗')} ${message}`);
+    process.exit(1);
+  }
+  const parsed = SpecialistSchema.safeParse(raw);
+  const required = requiredLeafPaths(SpecialistSchema);
+  const name = (raw as { specialist?: { metadata?: { name?: unknown } } } | null)?.specialist?.metadata?.name;
+  const entry: CompletenessEntry = {
+    name: typeof name === 'string' && name ? name : basename(file),
+    layer: 'specialist',
+    file,
+    valid: parsed.success,
+    missing: required.filter(leaf => leafAbsent(raw, leaf)),
+    required,
+    unknown: [],
+    passthrough: unknownKeyPaths(SpecialistSchema, raw),
+  };
+  const errors = parsed.success
+    ? []
+    : parsed.error.issues.map(issue => ({ path: issue.path.join('.'), message: issue.message }));
+  if (args.json) {
+    return emitCompleteness({ valid: entry.valid, errors, file, source: 'file/specialist' }, [entry], entry.valid);
+  }
+  console.log(`\n${bold('Completeness: specialist')} ${cyan(entry.name)} ${dim(`(${file})`)}\n`);
+  console.log(entry.valid
+    ? `  ${green('✓')} schema validation passed`
+    : `  ${red('✗')} missing ${entry.missing.join(', ') || '(invalid)'}`);
+  console.log();
+  process.exit(entry.valid ? 0 : 1);
 }
 
 function getSourceLabel(summary: SpecialistSummary): string {
@@ -81,6 +264,13 @@ export async function run(): Promise<void> {
       process.exit(1);
     }
     throw err;
+  }
+
+  if (args.layer === 'override') {
+    return runOverrideCompleteness(args);
+  }
+  if (args.layer === 'specialist') {
+    return runSpecialistCompleteness(args);
   }
 
   if (args.target === 'script') {

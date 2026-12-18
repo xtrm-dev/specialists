@@ -11341,12 +11341,48 @@ var GlobalSpecialistOverrideSchema = objectType({
   execution: OverrideExecutionSchema,
   prompt: OverridePromptSchema.optional(),
   stall_detection: OverrideStallDetectionSchema.optional(),
-  beads_write_notes: booleanType().nullable(),
+  beads_write_notes: booleanType().nullable().optional(),
   notes_mode: enumType(["full-trail", "final-only"]).nullable().optional(),
   output_file: stringType().nullable().optional(),
   skills: OverrideSkillsSchema,
   mandatory_rules: OverrideMandatoryRulesSchema.optional()
 }).strict();
+function unwrapSchema(schema) {
+  let inner = schema;
+  let optional = false;
+  for (;; ) {
+    const typeName = inner._def.typeName;
+    if (typeName === "ZodOptional" || typeName === "ZodDefault") {
+      optional = true;
+      inner = inner._def.innerType;
+    } else if (typeName === "ZodNullable") {
+      inner = inner._def.innerType;
+    } else {
+      return { inner, optional };
+    }
+  }
+}
+function schemaShape(schema) {
+  const { inner } = unwrapSchema(schema);
+  if (inner._def.typeName !== "ZodObject")
+    return;
+  const shape = inner._def.shape;
+  return typeof shape === "function" ? shape() : shape;
+}
+function requiredLeafPaths(schema, prefix = "") {
+  const { inner, optional } = unwrapSchema(schema);
+  if (optional)
+    return [];
+  const shape = schemaShape(schema);
+  if (!shape)
+    return prefix ? [prefix] : [];
+  const leaves = [];
+  for (const [key, child] of Object.entries(shape)) {
+    leaves.push(...requiredLeafPaths(child, prefix ? `${prefix}.${key}` : key));
+  }
+  return leaves;
+}
+var GLOBAL_OVERRIDE_REQUIRED_LEAVES = requiredLeafPaths(GlobalSpecialistOverrideSchema);
 var GlobalUserConfigSchema = preprocessType((value) => {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     return value;

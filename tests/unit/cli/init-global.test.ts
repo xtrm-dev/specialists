@@ -97,7 +97,6 @@ describe('override template + schema', () => {
       stall_detection: {
         waiting_auto_close_ms: null,
       },
-      beads_write_notes: null,
       notes_mode: null,
       output_file: null,
       skills: { paths: [] },
@@ -175,6 +174,7 @@ describe('mergeGlobalUserConfig — idempotent merge', () => {
 
   it('preserves user-filled values on re-run', () => {
     const first = mergeGlobalUserConfig({}, template()).config;
+    expect(mergeGlobalUserConfig(first, template()).backfilled).toEqual([]);
     first.executor.execution.model = 'anthropic/claude-opus-4-6';
     first.executor.beads_write_notes = false;
 
@@ -192,11 +192,39 @@ describe('mergeGlobalUserConfig — idempotent merge', () => {
       },
     };
     const result = mergeGlobalUserConfig(partial, template());
+    // SPECIALISTS-4401: the merge reports which existing entries it backfilled.
+    expect(result.backfilled).toEqual(['executor']);
     expect(result.config.executor.execution.model).toBe('anthropic/claude-opus-4-6');
     expect(result.config.executor.execution.fallback_model).toBeNull();
     expect(result.config.executor.execution.timeout_ms).toBeNull();
-    expect(result.config.executor.beads_write_notes).toBeNull();
+    // SPECIALISTS-4400: legacy key no longer seeded into filled entries.
+    expect(result.config.executor.beads_write_notes).toBeUndefined();
     expect(result.config.executor.skills.paths).toEqual([]);
+  });
+
+  it('reports a nested-only repair in backfilled (missing execution leaves, skills present)', () => {
+    // SPECIALISTS-4401 finding 5 (round 2): detection must catch repairs that
+    // only fill nested leaves, not just missing top-level keys.
+    const partial = {
+      executor: {
+        execution: {
+          model: 'anthropic/claude-opus-4-6',
+          fallback_model: null,
+          fallback_models: null,
+          stall_timeout_ms: null,
+          thinking_level: null,
+          extensions: {},
+          // timeout_ms and max_retries intentionally absent (nested-only gap)
+        },
+        skills: { paths: ['x'] },
+      },
+    };
+    const result = mergeGlobalUserConfig(partial, template());
+    expect(result.backfilled).toEqual(['executor']);
+    expect(result.config.executor.execution.model).toBe('anthropic/claude-opus-4-6');
+    expect(result.config.executor.execution.timeout_ms).toBeNull();
+    expect(result.config.executor.execution.max_retries).toBeNull();
+    expect(result.config.executor.skills.paths).toEqual(['x']);
   });
 
   it('keeps a specialist the template no longer lists, backfilled and reported as not installed', () => {
