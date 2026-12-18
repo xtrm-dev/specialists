@@ -6941,7 +6941,7 @@ var init_schema = __esm(() => {
   ExecutionSchema = object({
     mode: _enum(["tool", "skill", "auto"]).default("auto"),
     model: string2().nullable(),
-    surface_models: record(string2(), unknown()).optional(),
+    surface_models: record(string2(), string2()).optional(),
     model_by_scrutiny: ModelByScrutinySchema.optional(),
     fallback_model: string2().nullable().optional(),
     fallback_models: array(string2()).nullable().optional(),

@@ -39,7 +39,7 @@ export const FixRoundSchema = z.object({
 export const ExecutionSchema = z.object({
   mode: z.enum(['tool', 'skill', 'auto']).default('auto'),
   model: z.string().nullable(),
-  surface_models: z.record(z.string(), z.unknown()).optional(),
+  surface_models: z.record(z.string(), z.string()).optional(),
   /** Model per Issue SCRUTINY level (SPECIALISTS-4542). Opt-in per Specialist: a dispatch that
    *  names an Issue takes the model for that revision's level, an explicit override still wins,
    *  and a missing table or unreadable scrutiny keeps `model`. `xt pi|claude --issue` reads the

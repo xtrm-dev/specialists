@@ -25,7 +25,7 @@ export declare const ExecutionSchema: z.ZodObject<{
         auto: "auto";
     }>>;
     model: z.ZodNullable<z.ZodString>;
-    surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
+    surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
     model_by_scrutiny: z.ZodOptional<z.ZodObject<{
         LOW: z.ZodOptional<z.ZodString>;
         MEDIUM: z.ZodOptional<z.ZodString>;
@@ -102,7 +102,7 @@ export declare const SpecialistSchema: z.ZodObject<{
                 auto: "auto";
             }>>;
             model: z.ZodNullable<z.ZodString>;
-            surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
+            surface_models: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
             model_by_scrutiny: z.ZodOptional<z.ZodObject<{
                 LOW: z.ZodOptional<z.ZodString>;
                 MEDIUM: z.ZodOptional<z.ZodString>;
