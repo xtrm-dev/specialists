@@ -33,8 +33,8 @@ stale `use_specialist.tool.test.ts` config entry (file deleted in #342).
 newest-first passes; 37 pre-existing failures remain) and stays quarantined —
 unquarantining it would red the default CI job. Its FIFO-hang fix is
 SPECIALISTS-479 (done); re-enablement is owned by SPECIALISTS-121.
-Remaining quarantined: 41 files, all owned by SPECIALISTS-121 (`skill-paths.test.ts`
-restored under SPECIALISTS-4566); per-suite owner issues recorded on
+Remaining quarantined: 40 files, all owned by SPECIALISTS-121 (`skill-paths.test.ts`
+restored under SPECIALISTS-4566, `edit.test.ts` under SPECIALISTS-4563); per-suite owner issues recorded on
 SPECIALISTS-121 carry the red groups.
 
 The lane does **not** hang. It completes inside the 480s bound. The 350 passing tests inside
@@ -93,11 +93,11 @@ SQLite bootstrap, which unblocks the other three files.
 | Owner surface | `config/specialists/node-coordinator.specialist.json`, `src/specialist/node-contract.ts`, `NodeSupervisor` |
 | Repro | `SPECIALISTS_TEST_QUARANTINED=1 bun --bun vitest run tests/unit/specialist/node-coordinator-contract.test.ts` |
 
-### 4. Missing / renamed runtime functions — 3 files, ~13 failures
+### 4. Missing / renamed runtime functions — 1 file remaining, ~4 failures (`edit.test.ts` restored under SPECIALISTS-4563; `beads-commit-gate.test.ts` deleted as obsolete in phase 2a)
 
 | | |
 | --- | --- |
-| Files | `tests/unit/cli/edit.test.ts` (6/10), `finalize.test.ts` (4/5), `tests/unit/xtrm/beads-commit-gate.test.ts` (3/4) |
+| Files | `finalize.test.ts` (4/5) remaining quarantined; `edit.test.ts` RESTORED to default lane under SPECIALISTS-4563, `beads-commit-gate.test.ts` deleted under phase 2a |
 | Representative errors | `Error: process.exit unexpectedly called with "1"` from `resolveTargets` (`src/cli/edit.ts:626` → `fail` at `:101`); `supervisor.emitTimelineEvent is not a function`; `clearReviewerClaimOwnerIfInactive is not a function` |
 | Owner surface | `src/cli/edit.ts`, `src/cli/finalize.ts`, Supervisor timeline API, beads commit gate |
 | Repro | `SPECIALISTS_TEST_QUARANTINED=1 bun --bun vitest run tests/unit/cli/edit.test.ts` |
@@ -277,7 +277,7 @@ table in the same commit.
 | 26 | `tests/unit/cli/console-view-model.test.ts` | 2 console / TUI drift |
 | 27 | `tests/unit/cli/doctor-drift.test.ts` | 10 individually-owned |
 | 28 | `tests/unit/cli/doctor.test.ts` | 6 unbounded child processes |
-| 29 | `tests/unit/cli/edit.test.ts` | 4 missing / renamed runtime functions |
+| 29 | `tests/unit/cli/edit.test.ts` | RESTORED to default lane (SPECIALISTS-4563; was: missing / renamed runtime functions) |
 | 30 | `tests/unit/cli/finalize.test.ts` | 4 missing / renamed runtime functions |
 | 31 | `tests/unit/cli/init.test.ts` | 10 individually-owned |
 | 32 | `tests/unit/cli/list-rules.test.ts` | 10 individually-owned |

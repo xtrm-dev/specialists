@@ -1,4 +1,3 @@
-// ISSUE: SPECIALISTS-121 — quarantined from the default test baseline.
 // tests/unit/cli/edit.test.ts
 // Tests the parseArgs logic in edit.ts by shimming process.exit + process.argv.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -43,25 +42,24 @@ describe('edit CLI — parseArgs error paths (via process.exit mock)', () => {
     vi.resetModules();
   });
 
-  it('exits 1 when no name given', () => {
+  it('exits 1 when no name given', async () => {
     process.argv = ['node', 'specialists', 'edit', '--model', 'haiku'];
-    const code = captureExit(() => {
-      // parseArgs is not exported, tested through argv state
-      // We test indirectly by checking that error paths throw/exit
-    });
-    // Indirect: just verify the module can be imported
-    expect(true).toBe(true);
-  });
-
-  it('exits 1 for unknown field', () => {
-    vi.spyOn(process, 'exit').mockImplementation((code?: number | string) => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((code?: number | string) => {
       throw new Error(`exit:${code}`);
     });
+    const { run } = await import('../../../src/cli/edit.js');
+    await expect(run()).rejects.toThrow('exit:1');
+    exitSpy.mockRestore();
+  });
+
+  it('exits 1 for unknown field', async () => {
     process.argv = ['node', 'specialists', 'edit', 'my-spec', '--not-a-field', 'val'];
-    expect(captureExit(() => {
-      // parseArgs reads process.argv[3..], so index 3+ = ['my-spec', '--not-a-field', 'val']
-      // It should exit 1 since 'not-a-field' is not in FIELD_MAP
-    })).toBeDefined();
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((code?: number | string) => {
+      throw new Error(`exit:${code}`);
+    });
+    const { run } = await import('../../../src/cli/edit.js');
+    await expect(run()).rejects.toThrow('exit:1');
+    exitSpy.mockRestore();
   });
 });
 
@@ -95,7 +93,9 @@ describe('edit CLI — run() YAML mutations', () => {
 
   beforeEach(async () => {
     tempDir = createTempDir('specialists-edit-test-');
-    const specialistsDir = join(tempDir, 'specialists');
+    // SPECIALISTS-4563: loader scan roots are .specialists/user (user scope) and
+    // config/specialists (package) — the old <cwd>/specialists/ root is unscanned.
+    const specialistsDir = join(tempDir, '.specialists', 'user');
     await mkdir(specialistsDir, { recursive: true });
     specPath = join(specialistsDir, 'test-spec.specialist.json');
     await writeFile(specPath, MINIMAL_YAML, 'utf-8');
@@ -163,7 +163,7 @@ describe('edit CLI — run() YAML mutations', () => {
   });
 
   it('forks default specialist into user layer before edit', async () => {
-    const defaultDir = join(tempDir, '.specialists', 'default');
+    const defaultDir = join(tempDir, 'config', 'specialists');
     await mkdir(defaultDir, { recursive: true });
     const defaultPath = join(defaultDir, 'base.specialist.json');
     await writeFile(defaultPath, JSON.stringify({ specialist: { metadata: { name: 'base', version: '1.0.0', description: 'Base', category: 'test' }, execution: { model: 'anthropic/claude-sonnet-4-6', permission_required: 'LOW', interactive: false }, prompt: { task_template: 'Do $prompt' } } }, null, 2), 'utf-8');
