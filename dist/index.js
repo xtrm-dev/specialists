@@ -34329,6 +34329,9 @@ ${usage()}`);
   if (action === "preset") {
     return { name, all, scope, dryRun, action, path, value, filePath, preset, forkFrom, global: global2 };
   }
+  if (forkFrom && !path && action !== "get") {
+    return { name, all, scope, dryRun, action: "fork", forkFrom, global: global2 };
+  }
   if (!path) {
     fail6(`Error: missing dot-path
 
@@ -34562,18 +34565,22 @@ function readJsonFile2(filePath) {
     fail6(`Error: failed to parse JSON in ${filePath}: ${message}`);
   }
 }
-function createUserFork(source, targetName) {
+function createUserFork(source, targetName, dryRun = false) {
   if (source.scope === "user")
     return source;
   const targetDir = join26(process.cwd(), ".specialists", "user");
-  mkdirSync13(targetDir, { recursive: true });
   const targetFile = join26(targetDir, `${targetName}.specialist.json`);
   const doc = readJsonFile2(source.filePath);
   doc.specialist = doc.specialist ?? {};
   doc.specialist.metadata = doc.specialist.metadata ?? {};
   doc.specialist.metadata.name = targetName;
-  writeFileSync10(targetFile, `${JSON.stringify(doc, null, 2)}
-`, "utf-8");
+  const content = `${JSON.stringify(doc, null, 2)}
+`;
+  if (dryRun) {
+    return { ...source, name: targetName, scope: "user", source: "user", filePath: targetFile, virtualContent: content };
+  }
+  mkdirSync13(targetDir, { recursive: true });
+  writeFileSync10(targetFile, content, "utf-8");
   return { ...source, name: targetName, scope: "user", source: "user", filePath: targetFile };
 }
 async function resolveTargets(args) {
@@ -34815,6 +34822,19 @@ async function run14() {
     }
     return;
   }
+  if (args.action === "fork") {
+    const sourceLoader = new SpecialistLoader;
+    const source = (await sourceLoader.list()).find((specialist) => specialist.name === args.forkFrom);
+    if (!source)
+      fail6(`Error: fork source not found: ${args.forkFrom}`);
+    const target = createUserFork(source, args.name, args.dryRun);
+    if (args.dryRun) {
+      printDryRun(target.filePath, "", target.virtualContent ?? readFileSync20(target.filePath, "utf-8"));
+      return;
+    }
+    console.log(`${green7("\u2713")} ${bold8(args.name)}: forked from ${bold8(args.forkFrom)}${dim7(` (${target.filePath})`)}`);
+    return;
+  }
   const resolvedPath = resolvePath3(args.path);
   let targets = args.forkFrom ? [] : await resolveTargets(args);
   if (args.forkFrom) {
@@ -34822,15 +34842,15 @@ async function run14() {
     const source = (await sourceLoader.list()).find((specialist) => specialist.name === args.forkFrom);
     if (!source)
       fail6(`Error: fork source not found: ${args.forkFrom}`);
-    targets = [createUserFork(source, args.name)];
+    targets = [createUserFork(source, args.name, args.dryRun)];
   } else if (targets.length === 1 && targets[0].scope !== "user") {
-    targets = [createUserFork(targets[0], args.name)];
+    targets = [createUserFork(targets[0], args.name, args.dryRun)];
   }
   if (targets.length === 0) {
     fail6("Error: no specialists found");
   }
   for (const target of targets) {
-    const raw = readFileSync20(target.filePath, "utf-8");
+    const raw = target.virtualContent ?? readFileSync20(target.filePath, "utf-8");
     let doc;
     try {
       const parsed = JSON.parse(raw);

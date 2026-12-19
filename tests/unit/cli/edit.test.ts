@@ -179,6 +179,54 @@ describe('edit CLI — run() YAML mutations', () => {
     expect(content).toContain('"name": "child"');
   });
 
+  it('fork --dry-run writes no file (SPECIALISTS-2319)', async () => {
+    const defaultDir = join(tempDir, 'config', 'specialists');
+    await mkdir(defaultDir, { recursive: true });
+    const defaultPath = join(defaultDir, 'base.specialist.json');
+    await writeFile(defaultPath, JSON.stringify({ specialist: { metadata: { name: 'base', version: '1.0.0', description: 'Base', category: 'test' }, execution: { model: 'anthropic/claude-sonnet-4-6', permission_required: 'LOW', interactive: false }, prompt: { task_template: 'Do $prompt' } } }, null, 2), 'utf-8');
+
+    process.argv = ['node', 'specialists', 'edit', 'child', '--fork-from', 'base', '--model', 'anthropic/claude-haiku-4-5-20251001', '--dry-run'];
+    vi.spyOn(process, 'cwd').mockReturnValue(tempDir);
+    const { run } = await import('../../../src/cli/edit.js');
+    await run();
+
+    const userPath = join(tempDir, '.specialists', 'user', 'child.specialist.json');
+    await expect(readFile(userPath, 'utf-8')).rejects.toThrow();
+  });
+
+  it('standalone fork (no dot-path) creates user copy (SPECIALISTS-2319)', async () => {
+    const defaultDir = join(tempDir, 'config', 'specialists');
+    await mkdir(defaultDir, { recursive: true });
+    const defaultPath = join(defaultDir, 'base.specialist.json');
+    await writeFile(defaultPath, JSON.stringify({ specialist: { metadata: { name: 'base', version: '1.0.0', description: 'Base', category: 'test' }, execution: { model: 'anthropic/claude-sonnet-4-6', permission_required: 'LOW', interactive: false }, prompt: { task_template: 'Do $prompt' } } }, null, 2), 'utf-8');
+
+    process.argv = ['node', 'specialists', 'edit', 'child', '--fork-from', 'base'];
+    vi.spyOn(process, 'cwd').mockReturnValue(tempDir);
+    const { run } = await import('../../../src/cli/edit.js');
+    await run();
+
+    const userPath = join(tempDir, '.specialists', 'user', 'child.specialist.json');
+    const content = await readFile(userPath, 'utf-8');
+    expect(content).toContain('"name": "child"');
+    expect(content).toContain('claude-sonnet-4-6');
+  });
+
+  it('standalone fork --dry-run writes no file (SPECIALISTS-2319)', async () => {
+    const defaultDir = join(tempDir, 'config', 'specialists');
+    await mkdir(defaultDir, { recursive: true });
+    const defaultPath = join(defaultDir, 'base.specialist.json');
+    await writeFile(defaultPath, JSON.stringify({ specialist: { metadata: { name: 'base', version: '1.0.0', description: 'Base', category: 'test' }, execution: { model: 'anthropic/claude-sonnet-4-6', permission_required: 'LOW', interactive: false }, prompt: { task_template: 'Do $prompt' } } }, null, 2), 'utf-8');
+
+    process.argv = ['node', 'specialists', 'edit', 'child', '--fork-from', 'base', '--dry-run'];
+    vi.spyOn(process, 'cwd').mockReturnValue(tempDir);
+    const { run } = await import('../../../src/cli/edit.js');
+    await run();
+
+    const userPath = join(tempDir, '.specialists', 'user', 'child.specialist.json');
+    await expect(readFile(userPath, 'utf-8')).rejects.toThrow();
+  });
+
+
   it('exits 1 for non-numeric timeout', async () => {
     process.argv = ['node', 'specialists', 'edit', 'test-spec', '--timeout', 'not-a-number'];
     vi.spyOn(process, 'cwd').mockReturnValue(tempDir);
