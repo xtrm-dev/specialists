@@ -473,6 +473,49 @@ describe('ps CLI — run()', () => {
     ]));
   }, TEST_TIMEOUT_MS);
 
+  it('ps --json carries additive completed_at/terminal_reason on terminal jobs only (SPECIALISTS-1870)', async () => {
+    const completedAtMs = 1_735_000_000_000;
+    mockSqlite.listStatuses.mockReturnValue([
+      {
+        id: 'db-done1',
+        specialist: 'executor',
+        status: 'done',
+        started_at_ms: completedAtMs - 60_000,
+        completed_at_ms: completedAtMs,
+        last_event_at_ms: completedAtMs,
+        elapsed_s: 60,
+        pid: process.pid,
+        metrics: { exit_reason: 'agent_end' },
+      },
+      {
+        id: 'db-wait1',
+        specialist: 'executor',
+        status: 'waiting',
+        started_at_ms: completedAtMs - 30_000,
+        last_event_at_ms: completedAtMs,
+        elapsed_s: 30,
+        pid: process.pid,
+      },
+    ]);
+
+    process.argv = ['node', 'specialists', 'ps', '--all', '--json'];
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      output.push(args.map(String).join(' '));
+    });
+    const { run } = await import('../../../src/cli/ps.js');
+    await run();
+
+    const parsed = JSON.parse(output.join('\n'));
+    const done = parsed.flat.find((j: any) => j.id === 'db-done1');
+    const waiting = parsed.flat.find((j: any) => j.id === 'db-wait1');
+    expect(done).toMatchObject({
+      completed_at: new Date(completedAtMs).toISOString(),
+      terminal_reason: 'agent_end',
+    });
+    expect(waiting).toMatchObject({ completed_at: null, terminal_reason: null });
+  }, TEST_TIMEOUT_MS);
+
   it('reconciles stale active DB rows when terminal run_complete exists', async () => {
     const startedAtMs = Date.now() - 120_000;
     const completeAtMs = Date.now() - 1_000;

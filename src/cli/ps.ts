@@ -65,6 +65,10 @@ interface JobNode {
   payload_kb?: string;
   payload_tokens?: string;
   pr_classification?: string;
+  /** ISO completion time; null until the job reaches a terminal status (SPECIALISTS-1870). */
+  completed_at: string | null;
+  /** exit_reason / error / terminal status; null while non-terminal (SPECIALISTS-1870). */
+  terminal_reason: string | null;
   children: JobNode[];
 }
 
@@ -234,8 +238,26 @@ function isVisibleStatus(status: JobState, all: boolean): boolean {
   return ACTIVE_STATES.includes(status);
 }
 
+const TERMINAL_JOB_STATES: ReadonlySet<string> = new Set(['done', 'error', 'cancelled']);
+
+/**
+ * Additive completion fields (SPECIALISTS-1870): null while non-terminal so
+ * watchers can rely on shape; terminal values come from the status record.
+ * Shared by toJobNode (trees) and the top-level flat[] mapper.
+ */
+function completionFields(job: SupervisorStatus): { completed_at: string | null; terminal_reason: string | null } {
+  const isTerminal = TERMINAL_JOB_STATES.has(job.status);
+  if (!isTerminal) return { completed_at: null, terminal_reason: null };
+  const completedMs = (job as SupervisorStatus & { completed_at_ms?: number }).completed_at_ms ?? job.last_event_at_ms;
+  return {
+    completed_at: completedMs !== undefined ? new Date(completedMs).toISOString() : null,
+    terminal_reason: job.metrics?.exit_reason ?? job.error ?? job.status,
+  };
+}
+
 function toJobNode(job: SupervisorStatus & { is_dead?: boolean }): JobNode {
   const beadAwareStatus = job as SupervisorStatus & { bead_title?: string };
+  const { completed_at, terminal_reason } = completionFields(job);
 
   return {
     kind: 'job',
@@ -259,6 +281,8 @@ function toJobNode(job: SupervisorStatus & { is_dead?: boolean }): JobNode {
     metrics: job.metrics,
     startup_payload_json: job.startup_payload_json ?? null,
     pr_classification: job.pr_classification,
+    completed_at,
+    terminal_reason,
     children: [],
   };
 }
@@ -1299,6 +1323,7 @@ function renderJson(
       elapsed_s: job.elapsed_s,
       context_pct: job.context_pct,
       context_health: job.context_health,
+      ...completionFields(job),
       startup_payload_json: job.startup_payload_json ?? null,
       payload_kb: formatPayloadStats(job.startup_payload_json).payload_kb,
       payload_tokens: formatPayloadStats(job.startup_payload_json).payload_tokens,

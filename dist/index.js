@@ -57224,8 +57224,19 @@ function isPsCleaned2(job) {
 function isDefaultActionableTerminal(job) {
   return job.status === "error" || job.status === "cancelled";
 }
+function completionFields(job) {
+  const isTerminal = TERMINAL_JOB_STATES.has(job.status);
+  if (!isTerminal)
+    return { completed_at: null, terminal_reason: null };
+  const completedMs = job.completed_at_ms ?? job.last_event_at_ms;
+  return {
+    completed_at: completedMs !== undefined ? new Date(completedMs).toISOString() : null,
+    terminal_reason: job.metrics?.exit_reason ?? job.error ?? job.status
+  };
+}
 function toJobNode(job) {
   const beadAwareStatus = job;
+  const { completed_at, terminal_reason } = completionFields(job);
   return {
     kind: "job",
     id: job.id,
@@ -57248,6 +57259,8 @@ function toJobNode(job) {
     metrics: job.metrics,
     startup_payload_json: job.startup_payload_json ?? null,
     pr_classification: job.pr_classification,
+    completed_at,
+    terminal_reason,
     children: []
   };
 }
@@ -58076,6 +58089,7 @@ function renderJson(jobs, nodes, trees, _all, epicReadiness, args, health, nativ
       elapsed_s: job.elapsed_s,
       context_pct: job.context_pct,
       context_health: job.context_health,
+      ...completionFields(job),
       startup_payload_json: job.startup_payload_json ?? null,
       payload_kb: formatPayloadStats2(job.startup_payload_json).payload_kb,
       payload_tokens: formatPayloadStats2(job.startup_payload_json).payload_tokens,
@@ -58250,7 +58264,7 @@ async function run21() {
     sqliteClient?.close();
   }
 }
-var ACTIVE_STATES2, TERMINAL_STATES2, BEAD_TITLE_CACHE, STATUS_PRIORITY, NATIVE_ACTIVATION_SELECTION_LIMIT = 20, NATIVE_ACTIVATION_DISPLAY_LIMIT = 10, ANSI_ENTER_ALT_SCREEN = "\x1B[?1049h", ANSI_EXIT_ALT_SCREEN = "\x1B[?1049l", ANSI_HIDE_CURSOR = "\x1B[?25l", ANSI_SHOW_CURSOR = "\x1B[?25h", ANSI_CURSOR_HOME = "\x1B[H", ANSI_ERASE_DOWN = "\x1B[J", ANSI_ESCAPE_SEQUENCE_PATTERN;
+var ACTIVE_STATES2, TERMINAL_STATES2, BEAD_TITLE_CACHE, STATUS_PRIORITY, TERMINAL_JOB_STATES, NATIVE_ACTIVATION_SELECTION_LIMIT = 20, NATIVE_ACTIVATION_DISPLAY_LIMIT = 10, ANSI_ENTER_ALT_SCREEN = "\x1B[?1049h", ANSI_EXIT_ALT_SCREEN = "\x1B[?1049l", ANSI_HIDE_CURSOR = "\x1B[?25l", ANSI_SHOW_CURSOR = "\x1B[?25h", ANSI_CURSOR_HOME = "\x1B[H", ANSI_ERASE_DOWN = "\x1B[J", ANSI_ESCAPE_SEQUENCE_PATTERN;
 var init_ps = __esm(() => {
   init_format_helpers();
   init_theme();
@@ -58272,6 +58286,7 @@ var init_ps = __esm(() => {
     error: 0,
     cancelled: 0
   };
+  TERMINAL_JOB_STATES = new Set(["done", "error", "cancelled"]);
   ANSI_ESCAPE_SEQUENCE_PATTERN = /\x1B\[[0-?]*[ -/]*[@-~]/g;
 });
 
@@ -106589,6 +106604,12 @@ async function run46() {
         "  bead         Bead ID + title (if bead-linked)",
         "  next         Suggested action (feed, resume, result, ...)",
         "",
+        'Completion detection: "waiting" means alive between turns for keep-alive',
+        "jobs \u2014 a finished keep-alive job also sits in waiting. NEVER treat waiting",
+        "as done. Reliable signals: `specialists log -f --json --job <id>` terminal",
+        "events (job.completed | job.failed | job.cancelled), or the ps --json",
+        "completed_at / terminal_reason fields (null until terminal).",
+        "",
         "Grouping:",
         "  Jobs sharing a worktree (via --job) appear as nested \u251C\u2500/\u2514\u2500 chains.",
         "  Node coordinator \u2192 member relationships are shown inline.",
@@ -106755,6 +106776,11 @@ async function run46() {
         "Unlike feed, it does not suppress",
         "control/lifecycle rows and every row includes timestamp, job, specialist,",
         "bead, compact worktree, status, pid, and runtime event detail.",
+        "",
+        "Completion detection: stream `specialists log -f --json --job <id>` and",
+        "watch for terminal event_names job.completed | job.failed | job.cancelled",
+        '(see --json ROW ENVELOPE below). ps status "waiting" is NOT terminal:',
+        "keep-alive specialists sit in waiting between turns and after finishing.",
         "",
         "Options:",
         "  --job <id>          Filter to one job id",
