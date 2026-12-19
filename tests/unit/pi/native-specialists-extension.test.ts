@@ -3446,5 +3446,14 @@ describe('/specialists overlay (SPECIALISTS-4325)', () => {
     expect(mod.formatWorkIdentity({ issue_ref: 'SPECIALISTS-1', resolved_model: 'm', thinking_level: 'high' }))
       .toBe('issue SPECIALISTS-1 · m · high');
     expect(mod.formatWorkIdentity({})).toBe('issue — · ?model');
+    // SPECIALISTS-93: detail identity begins with executor:<slug> when the
+    // view carries specialist + act:-prefixed activation_id; slug is the id
+    // minus the 'act:' prefix (same derivation as fleetRowLine).
+    expect(mod.formatWorkIdentity({ specialist: 'executor', activation_id: 'act:b4793c74-27a', issue_ref: 'SPECIALISTS-93', resolved_model: 'muse-ember-1.1' }))
+      .toBe('executor:b4793c74-27a · issue SPECIALISTS-93 · muse-ember-1.1');
+    expect(mod.formatWorkIdentity({ specialist: 'executor', issue_ref: 'SPECIALISTS-93', resolved_model: 'm' }))
+      .toBe('issue SPECIALISTS-93 · m');
+    expect(mod.formatWorkIdentity({ specialist: 'executor', activation_id: 'b4793c74-27a', resolved_model: 'm' }))
+      .toBe('issue — · m');
   });
 });
