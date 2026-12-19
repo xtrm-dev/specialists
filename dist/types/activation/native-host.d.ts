@@ -115,7 +115,7 @@ export interface ExtensionSourceResolutionEnv {
 export declare const defaultExtensionSourceResolutionEnv: ExtensionSourceResolutionEnv;
 export declare function resolveNpmExtensionSource(source: string, env?: ExtensionSourceResolutionEnv): string | null;
 /**
- * Resolve a declared `git:<spec>` source to pi's checkout cache.
+ * Resolve a declared `git:<spec>` or `github:<owner>/<repo>` source to pi's checkout cache.
  *
  * The mapping is the spec minus the scheme, joined under the agent directory pi itself
  * maintains: `git:github.com/alonw0/pi-claude-link` → `<agentDir>/git/github.com/alonw0/pi-claude-link`
@@ -129,6 +129,15 @@ export declare function resolveNpmExtensionSource(source: string, env?: Extensio
  * instead of reading the machine's real cache.
  */
 export declare function resolveGitExtensionSource(source: string, env?: ExtensionSourceResolutionEnv): string | null;
+/**
+ * Map a declared remote source to its pi checkout-cache spec (`<agentDir>/git/<spec>`),
+ * or null when the source has no cache form. `git:<spec>` maps verbatim; the `github:`
+ * shorthand (SPECIALISTS-3599) maps `github:<owner>/<repo>[@<ref>]` to
+ * `github.com/<owner>/<repo>` — pi's cache layout has no `@<ref>` directory component
+ * (the ref is reconciled inside the checkout), so the ref is stripped for the join.
+ * Malformed shorthand (not exactly owner/repo) and cache-escaping specs never resolve.
+ */
+export declare function gitCacheSpecForSource(source: string): string | null;
 /**
  * Registry labels expected for the remote sources that resolved (unitAI-1pqtl.3, A′).
  *
@@ -151,10 +160,10 @@ export declare function formatSkippedExtensionSourceMessage(source: string): str
 /**
  * Split declared `execution.extensions` sources into the ones the in-process resource
  * loader can take and the ones it cannot. Local paths pass through untouched; `npm:`
- * sources are resolved to their installed directory when possible; `git:` sources are
- * resolved to pi's checkout cache (`<agentDir>/git/<spec>`) when the checkout exists;
- * everything else non-local (`http:`, `https:`, `ssh:`, uninstalled `npm:`, `git:` with
- * no checkout) is skipped.
+ * sources are resolved to their installed directory when possible; `git:` sources and
+ * the `github:` shorthand are resolved to pi's checkout cache (`<agentDir>/git/<spec>`)
+ * when the checkout exists; everything else non-local (`http:`, `https:`, `ssh:`,
+ * uninstalled `npm:`, `git:`/`github:` with no checkout) is skipped.
  */
 export declare function resolveDeclaredExtensionSources(sources: readonly string[], env?: ExtensionSourceResolutionEnv): {
     local: string[];
