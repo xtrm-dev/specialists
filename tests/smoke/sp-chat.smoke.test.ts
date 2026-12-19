@@ -1,6 +1,6 @@
-// ISSUE: SPECIALISTS-121 — quarantined from the default test baseline.
-import { afterAll, expect, test } from 'vitest';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,10 +8,36 @@ import { tempDir } from '../utils/temp-dir.js';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const transcriptDir = tempDir('sp-chat-smoke-');
+
+// SPECIALISTS-4567: hermetic beads store + honest availability gate. The
+// suite drives the real bd CLI and a real chat launch (needs pi provider
+// auth): both were ambient machine state (a beads DB initialized in the
+// repo root, a populated auth.json), so every test died in setup wherever
+// that state was absent. Init a temp BEADS_DIR once per suite and skip
+// honestly where bd or auth is unavailable (CI runners) instead of failing.
+let smokeReady = false;
+let prevBeadsDir: string | undefined;
+
+beforeAll(() => {
+  prevBeadsDir = process.env.BEADS_DIR;
+  const bdOk = spawnSync('bd', ['--version'], { encoding: 'utf-8' }).status === 0;
+  const authPath = join(homedir(), '.pi', 'agent', 'auth.json');
+  const authOk = existsSync(authPath) && readFileSync(authPath, 'utf-8').trim().length > 2;
+  if (!bdOk || !authOk) return;
+  const dir = tempDir('sp-chat-beads-');
+  mkdirSync(dir, { recursive: true });
+  const beadsDir = join(dir, '.beads');
+  const init = spawnSync('bd', ['init', '--quiet'], { cwd: dir, encoding: 'utf-8', env: { ...process.env, BEADS_DIR: beadsDir } });
+  if (init.status !== 0) return;
+  process.env.BEADS_DIR = beadsDir;
+  smokeReady = true;
+});
 const createdBeads = new Set<string>();
 const createdJobs = new Set<string>();
 
 afterAll(() => {
+  if (prevBeadsDir === undefined) delete process.env.BEADS_DIR;
+  else process.env.BEADS_DIR = prevBeadsDir;
   for (const jobId of createdJobs) {
     try {
       spawnSync('bun', ['run', join(repoRoot, 'src/index.ts'), 'stop', jobId], {
@@ -207,7 +233,8 @@ async function runChatSmokeWithoutBead(prompt: string): Promise<{ exitCode: numb
   return { exitCode, output, transcript };
 }
 
-test('sp chat reviewer smoke', async () => {
+test('sp chat reviewer smoke', async (ctx) => {
+  if (!smokeReady) return ctx.skip();
   const beadId = createBead(`unitAI-smoke-${Date.now()}`);
   const result = await runChatSmoke({ beadId });
 
@@ -229,7 +256,8 @@ test('sp chat reviewer smoke', async () => {
   expect(bead.status).toBe(0);
 }, 30000);
 
-test('sp chat reviewer smoke without bead', async () => {
+test('sp chat reviewer smoke without bead', async (ctx) => {
+  if (!smokeReady) return ctx.skip();
   const prompt = 'test prompt for ephemeral bead';
   const expectedTitle = prompt.slice(0, 60);
   const result = await runChatSmokeWithoutBead(prompt);
@@ -239,7 +267,8 @@ test('sp chat reviewer smoke without bead', async () => {
   expect(result.output).not.toContain('chat: ephemeral bead');
 }, 30000);
 
-test('sp chat cleanup still fires on induced TUI crash', async () => {
+test('sp chat cleanup still fires on induced TUI crash', async (ctx) => {
+  if (!smokeReady) return ctx.skip();
   const beadId = createBead(`unitAI-smoke-crash-${Date.now()}`);
   const preloadPath = join(transcriptDir, 'chat-crash.preload.ts');
   writeFileSync(preloadPath, `

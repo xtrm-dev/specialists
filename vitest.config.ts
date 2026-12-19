@@ -28,7 +28,6 @@ const quarantined = [
   'tests/integration/node-actions.test.ts', // ISSUE: SPECIALISTS-121
   'tests/integration/node-bootstrap.test.ts', // ISSUE: SPECIALISTS-121
   'tests/integration/sp-script.test.ts', // ISSUE: SPECIALISTS-121
-  'tests/smoke/sp-chat.smoke.test.ts', // ISSUE: SPECIALISTS-121
   'tests/smoke/telemetry-readiness.smoke.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/cli/chat-feed.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/cli/console-bead-view.test.ts', // ISSUE: SPECIALISTS-121
