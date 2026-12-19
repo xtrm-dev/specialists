@@ -23666,8 +23666,7 @@ var init_list = __esm(() => {
     "changelog-keeper": "merge",
     "xt-merge": "merge",
     "memory-processor": "standalone",
-    "specialists-creator": "standalone",
-    "node-coordinator": "standalone"
+    "specialists-creator": "standalone"
   };
   INLINE_RULE_GLOBAL_SET_IDS = new Set([
     "workflow-quick-rules",
@@ -54206,67 +54205,6 @@ class NodeSupervisor {
       stderr: result.stderr ?? ""
     };
   }
-  extractCreatedBeadId(output) {
-    const trimmed = output.trim();
-    if (trimmed.startsWith("{")) {
-      const parsed = JSON.parse(trimmed);
-      if (parsed.id)
-        return parsed.id;
-    }
-    const matched = trimmed.match(/\b(?:bd-\d+|unitAI-[\w.-]+)\b/);
-    if (!matched) {
-      throw new Error(`Unable to parse created bead id from bd output: ${trimmed}`);
-    }
-    return matched[0];
-  }
-  executeCreateBeadAction(action, sourceActionId) {
-    if (action.type !== ACTION_TYPES.CREATE_BEAD)
-      return;
-    try {
-      const createResult = this.runCommand("bd", [
-        "create",
-        "--title",
-        action.title,
-        "--description",
-        action.description,
-        "--type",
-        action.bead_type,
-        "--priority",
-        String(action.priority),
-        "--json"
-      ]);
-      const createdBeadId = this.extractCreatedBeadId(createResult.stdout);
-      if (action.parent_bead_id) {
-        this.runCommand("bd", ["dep", "add", createdBeadId, action.parent_bead_id]);
-      }
-      for (const dependency of action.depends_on ?? []) {
-        this.runCommand("bd", ["dep", "add", createdBeadId, dependency]);
-      }
-      this.runCommand("bd", ["update", createdBeadId, "--append-notes", `node_id:${this.opts.nodeId} (created via Wave 2B autonomy action)`]);
-      this.persistNodeEvent("executeCreateBeadAction.bead_created", "bead_created", {
-        node_id: this.opts.nodeId,
-        action_id: sourceActionId,
-        source_action_id: sourceActionId,
-        created_bead_id: createdBeadId,
-        parent_bead_id: action.parent_bead_id ?? null,
-        depends_on: action.depends_on ?? [],
-        title: action.title
-      });
-    } catch (error) {
-      this.appendNodeEvent("action_dropped", {
-        node_id: this.opts.nodeId,
-        action_type: ACTION_TYPES.CREATE_BEAD,
-        action_id: sourceActionId,
-        reason: toErrorMessage(error)
-      });
-      this.persistNodeEvent("executeCreateBeadAction.action_failed", "action_failed", {
-        node_id: this.opts.nodeId,
-        action_type: ACTION_TYPES.CREATE_BEAD,
-        action_id: sourceActionId,
-        reason: toErrorMessage(error)
-      });
-    }
-  }
   async spawnDynamicMember(phaseId, memberSpawn, overrides) {
     const availableSpecialists = new Set(this.opts.availableSpecialists ?? []);
     if (availableSpecialists.size > 0 && !availableSpecialists.has(memberSpawn.role)) {
@@ -54400,86 +54338,6 @@ class NodeSupervisor {
       lint: lintPass ? "pass" : "fail",
       tsc: tscPass ? "pass" : "fail"
     };
-  }
-  async executeCompleteNodeAction(action) {
-    for (const member of this.members.values()) {
-      if (!member.jobId)
-        continue;
-      const controller = this.memberControllers.get(member.memberId);
-      if (!controller)
-        continue;
-      try {
-        await controller.stopJob(member.jobId);
-        await controller.waitForTerminal(member.jobId, 5000);
-      } catch {}
-    }
-    this.appendCompletionSummaryToBead({
-      reportPayloadRef: action.report_payload_ref
-    });
-    const gateResults = this.runFinalQualityGates(this.opts.runOptions?.workingDirectory ?? process.cwd());
-    const hasFailingGate = Object.values(gateResults).includes("fail");
-    const completionStrategy = this.opts.completionStrategy ?? "pr";
-    let prMetadata = {};
-    if (completionStrategy === "pr") {
-      if (hasFailingGate && !action.force_draft_pr) {
-        this.transition("failed", "complete_node_gate_failure");
-      } else {
-        const currentBranch = this.runCommand("git", ["rev-parse", "--abbrev-ref", "HEAD"]).stdout.trim();
-        const headSha = this.runCommand("git", ["rev-parse", "HEAD"]).stdout.trim();
-        const title = `${this.opts.nodeName}: ${action.report_payload_ref}`;
-        const body = this.buildCompletionSummary({ gateResults, reportPayloadRef: action.report_payload_ref });
-        const prArgs = ["pr", "create", "--base", this.opts.baseBranch ?? NODE_BASE_BRANCH_DEFAULT, "--head", currentBranch, "--title", title, "--body", body];
-        if (hasFailingGate && action.force_draft_pr) {
-          prArgs.splice(2, 0, "--draft");
-        }
-        const prOutput = this.runCommand("gh", prArgs).stdout.trim();
-        const prNumberMatch = prOutput.match(/\/(\d+)$|#(\d+)/);
-        prMetadata = {
-          pr_number: prNumberMatch ? Number(prNumberMatch[1] ?? prNumberMatch[2]) : undefined,
-          pr_url: prOutput,
-          pr_head_sha: headSha
-        };
-        this.persistNodeEvent("executeCompleteNodeAction.pr_created", "pr_created", {
-          node_id: this.opts.nodeId,
-          pr_id: prMetadata.pr_number ?? null,
-          pr_number: prMetadata.pr_number ?? null,
-          pr_url: prMetadata.pr_url ?? null,
-          pr_head_sha: prMetadata.pr_head_sha ?? null,
-          pr_state: hasFailingGate && action.force_draft_pr ? "draft" : "open",
-          base_branch: this.opts.baseBranch ?? NODE_BASE_BRANCH_DEFAULT,
-          head_branch: currentBranch,
-          draft: Boolean(hasFailingGate && action.force_draft_pr),
-          gate_results: gateResults
-        });
-        this.transition("awaiting_merge", "complete_node_pr_created");
-      }
-    } else if (!hasFailingGate) {
-      this.transition("done", "complete_node_manual");
-    } else {
-      this.transition("failed", "complete_node_gate_failure");
-    }
-    this.opts.sqliteClient.upsertNodeRun({
-      id: this.opts.nodeId,
-      node_name: this.opts.nodeName,
-      status: this.status,
-      coordinator_job_id: this.coordinatorJobId ?? undefined,
-      started_at_ms: Date.now(),
-      updated_at_ms: Date.now(),
-      memory_namespace: this.opts.memoryNamespace,
-      status_json: JSON.stringify({ status: this.status, reason: "complete_node" }),
-      completion_strategy: completionStrategy,
-      pr_number: prMetadata.pr_number,
-      pr_url: prMetadata.pr_url,
-      pr_head_sha: prMetadata.pr_head_sha,
-      gate_results: JSON.stringify(gateResults)
-    });
-    this.persistNodeEvent("executeCompleteNodeAction.node_completed", "node_completed", {
-      node_id: this.opts.nodeId,
-      final_state: this.status,
-      pr_metadata: { ...prMetadata, pr_state: hasFailingGate && action.force_draft_pr ? "draft" : "open" },
-      gate_results: gateResults,
-      summary_bead_id: this.opts.sourceBeadId ?? null
-    });
   }
   getNextPollIntervalMs(changesCount) {
     if (changesCount > 0 || this.dispatchQueue.length > 0) {

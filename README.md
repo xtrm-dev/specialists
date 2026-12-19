@@ -687,7 +687,7 @@ one operator, one login, not for unattended fleet use.
 | QA | `test-engineer`, `test-runner`, `obligations-scanner` | create tests, run exact commands, track TODO/FIXME obligations |
 | Research | `researcher`, `transcriber` | gather current docs, papers, and video transcripts |
 | Documentation/release | `sync-docs`, `service-knowledge-sync`, `changelog-keeper`, `changelog-drafter` | keep docs and release notes current |
-| Operations | `xt-merge`, `memory-processor`, `node-coordinator` | merge queues, curate memory, coordinate node workers |
+| Operations | `xt-merge`, `memory-processor` | merge queues, curate memory, coordinate node workers |
 | Domain specialists | `quant-researcher`, `quant-methodologist` | market-data and quantitative-method evidence/methodology |
 
 Run `sp list --compact` for the exact installed catalog and versions.

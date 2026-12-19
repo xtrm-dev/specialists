@@ -163,7 +163,7 @@ describe('node bootstrap single-flow integration', () => {
       '--inline',
       JSON.stringify({
         name: 'wave1-bootstrap',
-        coordinator: 'node-coordinator',
+        coordinator: 'chain-coordinator',
         members: [
           { memberId: 'member-a', specialist: 'explorer', role: 'explorer' },
           { memberId: 'member-b', specialist: 'reviewer', role: 'reviewer' },

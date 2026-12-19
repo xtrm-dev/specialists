@@ -58,10 +58,10 @@ describe('node actions integration', () => {
     const supervisor = new NodeSupervisor({
       nodeId: 'node-int-1',
       nodeName: 'integration-node',
-      coordinatorSpecialist: 'node-coordinator',
+      coordinatorSpecialist: 'chain-coordinator',
       members: [],
       sqliteClient: client,
-      runOptions: { name: 'node-coordinator', prompt: 'run', keepAlive: true, contextDepth: 1 },
+      runOptions: { name: 'chain-coordinator', prompt: 'run', keepAlive: true, contextDepth: 1 },
       runner: { run: vi.fn() },
       availableSpecialists: ['explorer'],
       completionStrategy: 'manual',

@@ -119,7 +119,7 @@ describe('init CLI — run()', () => {
     const yamlFiles = files.filter(f => f.endsWith('.specialist.json'));
     expect(yamlFiles.length).toBe(0);
   });
-  it('copies canonical specialists, mandatory-rules, and nodes to .specialists/default/ when --sync-defaults', async () => {
+  it('copies canonical specialists and mandatory-rules to .specialists/default/ when --sync-defaults (node presets retired, SPECIALISTS-4391)', async () => {
     await runInit(tempDir, { syncDefaults: true });
 
     const specialistsDir = join(tempDir, '.specialists', 'default');
@@ -138,7 +138,7 @@ describe('init CLI — run()', () => {
     expect(yamlFiles).toContain('overthinker.specialist.json');
     expect(mandatoryRuleFiles).toContain('core-session-boundary.md');
     expect(mandatoryRuleFiles).toContain('git-workflow-safe.md');
-    expect(nodeFiles).toContain('research.node.json');
+    expect(nodeFiles).not.toContain('research.node.json'); // canonical node presets retired (SPECIALISTS-4391)
   });
   it('migrates legacy nested specialists directories to flattened layout', async () => {
     const legacyDefaultDir = join(tempDir, '.specialists', 'default', 'specialists');
@@ -180,7 +180,7 @@ describe('init CLI — run()', () => {
     expect(content).toContain('"name": "debugger"');
   });
 
-  it('re-syncs existing canonical mandatory-rules and node config files when --sync-defaults', async () => {
+  it('re-syncs existing canonical mandatory-rules files when --sync-defaults (retired node presets are not re-synced)', async () => {
     const mandatoryRulesDir = join(tempDir, '.specialists', 'default', 'mandatory-rules');
     const nodesDir = join(tempDir, '.specialists', 'default', 'nodes');
     await mkdir(mandatoryRulesDir, { recursive: true });
@@ -194,8 +194,8 @@ describe('init CLI — run()', () => {
     const nodeContent = await readFile(join(nodesDir, 'research.node.json'), 'utf-8');
     expect(ruleContent).not.toContain('stale rule');
     expect(ruleContent).toContain('core-session-boundary');
-    expect(nodeContent).not.toContain('"stale":true');
-    expect(nodeContent).toContain('"name"');
+    // Canonical node presets were retired (SPECIALISTS-4391): a stale mirror copy is left untouched.
+    expect(nodeContent).toContain('"stale":true');
   });
   it('plain init never touches .specialists/default/ even when PI_SESSION_ID is set', async () => {
     const specialistsDir = join(tempDir, '.specialists', 'default');

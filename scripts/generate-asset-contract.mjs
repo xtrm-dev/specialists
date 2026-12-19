@@ -74,7 +74,13 @@ async function collectMandatoryRules() {
 
 async function* walk(relativeDir) {
   const absoluteDir = path.join(ROOT, relativeDir);
-  const entries = await readdir(absoluteDir, { withFileTypes: true });
+  let entries;
+  try {
+    entries = await readdir(absoluteDir, { withFileTypes: true });
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return; // asset dir retired (e.g. config/nodes, SPECIALISTS-4391)
+    throw error;
+  }
   entries.sort((left, right) => left.name.localeCompare(right.name));
   for (const entry of entries) {
     const relativePath = path.posix.join(relativeDir, entry.name);

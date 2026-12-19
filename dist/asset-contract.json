@@ -90,9 +90,6 @@
       "path": "config/specialists/explorer.specialist.json"
     },
     {
-      "path": "config/specialists/node-coordinator.specialist.json"
-    },
-    {
       "path": "config/specialists/obligations-scanner.specialist.json"
     },
     {
@@ -247,14 +244,7 @@
       "path": "config/catalog/service-knowledge.json"
     }
   ],
-  "shipped_nodes": [
-    {
-      "path": "config/nodes/research-multi.node.json"
-    },
-    {
-      "path": "config/nodes/research.node.json"
-    }
-  ],
+  "shipped_nodes": [],
   "shipped_hooks": [],
   "notes": [
     "Cross-repo expectation: xtrm-tools validates this manifest against shipped assets on fresh install.",
