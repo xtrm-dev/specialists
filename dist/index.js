@@ -16017,20 +16017,20 @@ function deploymentEnvironment() {
 function redactForensicValue(value, path = "body") {
   const fields = new Set;
   const rules = new Set;
-  function visit(input, currentPath) {
+  function visit(input, currentPath, inUsage = false) {
     if (Array.isArray(input))
-      return input.map((item, index) => visit(item, `${currentPath}[${index}]`));
+      return input.map((item, index) => visit(item, `${currentPath}[${index}]`, inUsage));
     if (input && typeof input === "object") {
       const output = {};
       for (const [key, nested] of Object.entries(input)) {
         const nextPath = `${currentPath}.${key}`;
-        if (isSensitiveField(key)) {
+        if (isSensitiveField(key, nested, inUsage)) {
           output[key] = REDACTED;
           fields.add(nextPath);
           rules.add(REDACTION_RULES.sensitiveField);
           continue;
         }
-        output[key] = visit(nested, nextPath);
+        output[key] = visit(nested, nextPath, inUsage || USAGE_ANCESTOR_KEYS.has(key));
       }
       return output;
     }
@@ -16047,8 +16047,10 @@ function redactForensicValue(value, path = "body") {
     rules: Array.from(rules).sort()
   };
 }
-function isSensitiveField(key) {
+function isSensitiveField(key, value, inUsage = false) {
   if (NON_SENSITIVE_TELEMETRY_BODY_FIELDS.has(key))
+    return false;
+  if (inUsage && typeof value !== "string" && WEAK_USAGE_FIELD_RE.test(key))
     return false;
   return SENSITIVE_FIELD_RE.test(key);
 }
@@ -16602,7 +16604,7 @@ function redactionStatusForTimelineEvent(event) {
     return "redacted";
   return "clean";
 }
-var FORENSIC_SCHEMA_VERSION = "xtrm.forensic.v1", NODE_ENV_KEY, FORBIDDEN_PROMETHEUS_LABELS, DEFAULT_LABEL_ALLOWLIST, ALLOWED_TOP_LEVEL_FIELDS, REDACTED = "[REDACTED]", REDACTION_RULES, SENSITIVE_FIELD_RE, SECRET_VALUE_RE, NON_SENSITIVE_TELEMETRY_BODY_FIELDS;
+var FORENSIC_SCHEMA_VERSION = "xtrm.forensic.v1", NODE_ENV_KEY, FORBIDDEN_PROMETHEUS_LABELS, DEFAULT_LABEL_ALLOWLIST, ALLOWED_TOP_LEVEL_FIELDS, REDACTED = "[REDACTED]", REDACTION_RULES, SENSITIVE_FIELD_RE, SECRET_VALUE_RE, NON_SENSITIVE_TELEMETRY_BODY_FIELDS, USAGE_ANCESTOR_KEYS, WEAK_USAGE_FIELD_RE;
 var init_forensic_events = __esm(() => {
   NODE_ENV_KEY = ["NODE", "ENV"].join("_");
   FORBIDDEN_PROMETHEUS_LABELS = new Set([
@@ -16736,6 +16738,8 @@ var init_forensic_events = __esm(() => {
     "reason_code",
     "mismatch_kind"
   ]);
+  USAGE_ANCESTOR_KEYS = new Set(["token_usage", "pi_usage", "summed", "session_stats", "cost", "reconciliation"]);
+  WEAK_USAGE_FIELD_RE = /^(input|output)$/i;
 });
 
 // src/specialist/observability-sqlite.ts

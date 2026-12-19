@@ -277,19 +277,19 @@ export function redactForensicValue<T>(value: T, path = 'body'): RedactionResult
   const fields = new Set<string>();
   const rules = new Set<string>();
 
-  function visit(input: unknown, currentPath: string): unknown {
-    if (Array.isArray(input)) return input.map((item, index) => visit(item, `${currentPath}[${index}]`));
+  function visit(input: unknown, currentPath: string, inUsage = false): unknown {
+    if (Array.isArray(input)) return input.map((item, index) => visit(item, `${currentPath}[${index}]`, inUsage));
     if (input && typeof input === 'object') {
       const output: Record<string, unknown> = {};
       for (const [key, nested] of Object.entries(input)) {
         const nextPath = `${currentPath}.${key}`;
-        if (isSensitiveField(key)) {
+        if (isSensitiveField(key, nested, inUsage)) {
           output[key] = REDACTED;
           fields.add(nextPath);
           rules.add(REDACTION_RULES.sensitiveField);
           continue;
         }
-        output[key] = visit(nested, nextPath);
+        output[key] = visit(nested, nextPath, inUsage || USAGE_ANCESTOR_KEYS.has(key));
       }
       return output;
     }
@@ -336,8 +336,24 @@ const NON_SENSITIVE_TELEMETRY_BODY_FIELDS = new Set([
   'mismatch_kind',
 ]);
 
-function isSensitiveField(key: string): boolean {
+// SPECIALISTS-3596: verbatim Pi usage telemetry (SPECIALISTS-120) carries
+// numeric input/output counts and costs whose bare key names collide with
+// the sensitive-field regex. Inside a usage subtree the WEAK alternatives
+// (exact input/output keys only) are counts, not conversation content, so
+// field-name redaction skips them when the value is not a string (numbers,
+// objects and arrays recurse as usual); string-valued input/output still
+// redacts. Strong keys (prompt, password, api_key, model_output, content,
+// ...) and the secret-pattern string scan still apply everywhere. Bare
+// cost/reconciliation are ancestors too: getMetrics() emits them as siblings
+// of token_usage under metrics (metrics.cost{input,...},
+// metrics.reconciliation.fields.input), not nested under it. The non-string
+// gate keeps string-valued input under a bare cost key redacted.
+const USAGE_ANCESTOR_KEYS = new Set(['token_usage', 'pi_usage', 'summed', 'session_stats', 'cost', 'reconciliation']);
+const WEAK_USAGE_FIELD_RE = /^(input|output)$/i;
+
+function isSensitiveField(key: string, value: unknown, inUsage = false): boolean {
   if (NON_SENSITIVE_TELEMETRY_BODY_FIELDS.has(key)) return false;
+  if (inUsage && typeof value !== 'string' && WEAK_USAGE_FIELD_RE.test(key)) return false;
   return SENSITIVE_FIELD_RE.test(key);
 }
 
