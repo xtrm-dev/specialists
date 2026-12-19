@@ -11,7 +11,7 @@ Install dependencies with `bun install --frozen-lockfile` before running tests.
 | `npm run test:bun` | `bun:sqlite` tests unsupported by Vitest's Node environment | Green |
 | `npm run test:supervisor` | FIFO-heavy Supervisor suite isolated from worktree runs | FIFO hang tracked by SPECIALISTS-479 (done), quarantine owned by SPECIALISTS-121; run outside nested specialist sessions |
 
-The initial inventory found 57 failing/noisy files; a bounded rerun added `chat/launch.test.ts`, so 58 files were tracked under `SPECIALISTS-121`. `attach.integration.test.ts` was quarantined separately under `xtrm-wiy5n.4.10` and is back in the default baseline. 39 files remain quarantined, all under SPECIALISTS-121 (`supervisor.test.ts` FIFO fix SPECIALISTS-479 done, re-enablement owned by SPECIALISTS-121).
+The initial inventory found 57 failing/noisy files; a bounded rerun added `chat/launch.test.ts`, so 58 files were tracked under `SPECIALISTS-121`. `attach.integration.test.ts` was quarantined separately under `xtrm-wiy5n.4.10` and is back in the default baseline. 40 files remain quarantined, all under SPECIALISTS-121 (`supervisor.test.ts` FIFO fix SPECIALISTS-479 done, re-enablement owned by SPECIALISTS-121).
 
 `vitest.config.ts` is the source of truth for *which* files are out; [`docs/testing-quarantine-map.md`](testing-quarantine-map.md) is the source of truth for *why*. Every quarantined file belongs to exactly one cluster there, with a root cause, an owner surface, a reproduction command, and a restoration order — plus the list of real defects the quarantine is currently hiding. Do not add an exclusion without an `// ISSUE: ...` link and a cluster entry, and do not remove one by relaxing an assertion. Quarantine is routing, not a pass claim.
 
