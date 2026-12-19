@@ -21,6 +21,7 @@ const quarantined = [
   'tests/integration/cli/init.integration.test.ts', // ISSUE: SPECIALISTS-121
   'tests/integration/cli/merge.integration.test.ts', // ISSUE: SPECIALISTS-121
   'tests/integration/cli/node.integration.test.ts', // ISSUE: SPECIALISTS-121
+  'tests/integration/cli/run.integration.test.ts', // ISSUE: SPECIALISTS-4564 — CI full-lane tmux-cleanup determinism: 10s and 30s cleanup waits both expired in consecutive CI runs (b79f59b1, run 50423027178). Exit condition: root cause of the >30s cleanup lag under full-suite load fixed, then two green CI full-lane runs before removing this entry.
   'tests/integration/cli/validate.integration.test.ts', // ISSUE: SPECIALISTS-121
   'tests/integration/cli/worktree.integration.test.ts', // ISSUE: SPECIALISTS-121
   'tests/integration/docs/ownership-guidance.integration.test.ts', // ISSUE: SPECIALISTS-121
