@@ -137,15 +137,17 @@ jobs:
               for (const f of vacuous) console.error(`  vacuous: ${f}`);
             }
             // Trigger-coverage (SPECIALISTS-126): STRUCTURAL and BIDIRECTIONAL.
-            // Entries are parsed as whole anchored lines (`- '<path>'` with
-            // optional trailing comment), never substring-matched: a needle
+            // Entries are parsed as whole anchored lines (dash, quoted path,
+            // with optional trailing comment), never substring-matched: a needle
             // embedded inside a comment line must not satisfy coverage (R1).
             // Decision recorded here: (a) every TEST-FILE trigger
             // (tests/**.test.ts) must be a declared executed surface (vitest
-            // or bun list combined in DECLARED_ALL — keep that env value in
-            // lockstep with BUN_FILES below; drift fails RED naming the file,
-            // i.e. fail-closed), and every declared file must be a trigger in
-            // BOTH sections (R2). src/** and workflow-self entries are
+            // or bun list combined in DECLARED_ALL, asserted below to equal
+            // the union of the vitest declared set and the BUN_FILES set
+            // parsed from this workflow file; drift in either direction
+            // fails RED naming the drift file, fail-closed), and every
+            // declared file must be a trigger in BOTH sections (R2).
+            // src/** and workflow-self entries are
             // layer-definition triggers (see header comment): they fire the
             // gate without being executed files and are exempt by class.
             // The workflow file is itself a trigger, so the PR that
@@ -161,7 +163,30 @@ jobs:
             }
             const q = process.env.Q;
             const declaredAll = (process.env.DECLARED_ALL || declared.join(" ")).split(" ").filter(Boolean);
-            const ENTRY_RE = /^\s*-\s*(['"])([^'"]+)\1\s*(?:#.*)?$/;
+            const SQ = String.fromCharCode(39);
+            const DQ = String.fromCharCode(34);
+            const ENTRY_RE = new RegExp("^\\s*-\\s*([" + SQ + DQ + "])([^" + SQ + DQ + "]+)\\1\\s*(?:#.*)?$");
+            const bunMatch = /BUN_FILES=\(([^)]*)\)/.exec(wf);
+            const bunFiles = bunMatch ? bunMatch[1].split(/\s+/).filter(Boolean) : [];
+            if (bunFiles.length === 0) {
+              red = true;
+              console.error(`telemetry-contract RED: could not parse BUN_FILES from ${process.env.WORKFLOW}; DECLARED_ALL equality cannot be verified`);
+            }
+            const expectedAll = [...new Set([...declared, ...bunFiles])];
+            const expectedSet = new Set(expectedAll);
+            const declaredAllSet = new Set(declaredAll);
+            for (const f of expectedAll.filter((p) => !declaredAllSet.has(p))) {
+              red = true;
+              console.error(`telemetry-contract RED: DECLARED_ALL drift: ${f} is in the vitest/BUN_FILES union but missing from DECLARED_ALL`);
+            }
+            for (const f of declaredAll.filter((p) => !expectedSet.has(p))) {
+              red = true;
+              console.error(`telemetry-contract RED: DECLARED_ALL drift: ${f} is in DECLARED_ALL but not in the vitest/BUN_FILES union (never executed by this gate)`);
+            }
+            for (const f of declaredAll.filter((p, i) => declaredAll.indexOf(p) !== i)) {
+              red = true;
+              console.error(`telemetry-contract RED: DECLARED_ALL drift: duplicate entry ${f}`);
+            }
             const entriesOf = (body) => new Set(body.split("\n").map((l) => ENTRY_RE.exec(l)?.[2]).filter(Boolean));
             for (const [section, body] of Object.entries(regions)) {
               const entries = entriesOf(body);
