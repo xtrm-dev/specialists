@@ -451,10 +451,15 @@ describe('forensic-events', () => {
       body: {
         prompt: 'the secret user prompt text',
         api_key: 'sk-abcdefghijklmnopqrstuv',
+        // Bare cost is not a usage ancestor outside token_usage/session_stats.
+        cost: { input: 'content under bare cost key' },
         legacy_timeline_event: {
           type: 'token_usage',
           token_usage: {
             pi_usage: { input: 42, output: 7, total: 49, note: 'sk-abcdefghijklmnopqrstuv' },
+            // String-valued weak keys and *_output strong keys stay sensitive
+            // even inside a usage subtree; only non-string exact input/output skip.
+            summed: { input: 'user message content', model_output: 'model reply content' },
             // Strong keys stay sensitive even inside a usage subtree.
             prompt: 'nested prompt must not survive',
           },
@@ -465,16 +470,21 @@ describe('forensic-events', () => {
     expect(event.body).toMatchObject({
       prompt: '[REDACTED]',
       api_key: '[REDACTED]',
+      cost: { input: '[REDACTED]' },
       legacy_timeline_event: {
         token_usage: {
           pi_usage: { input: 42, output: 7, total: 49, note: '[REDACTED]' },
+          summed: { input: '[REDACTED]', model_output: '[REDACTED]' },
           prompt: '[REDACTED]',
         },
       },
     });
     expect(event.redaction.status).toBe('redacted');
     expect(event.redaction.fields).toContain('body.prompt');
+    expect(event.redaction.fields).toContain('body.cost.input');
     expect(event.redaction.fields).toContain('body.legacy_timeline_event.token_usage.pi_usage.note');
+    expect(event.redaction.fields).toContain('body.legacy_timeline_event.token_usage.summed.input');
+    expect(event.redaction.fields).toContain('body.legacy_timeline_event.token_usage.summed.model_output');
   });
 
   it('still redacts bare input/output outside usage subtrees (SPECIALISTS-3596)', () => {

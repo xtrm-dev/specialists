@@ -16108,7 +16108,7 @@ function redactForensicValue(value, path = "body") {
       const output = {};
       for (const [key, nested] of Object.entries(input)) {
         const nextPath = `${currentPath}.${key}`;
-        if (isSensitiveField(key, inUsage)) {
+        if (isSensitiveField(key, nested, inUsage)) {
           output[key] = REDACTED;
           fields.add(nextPath);
           rules.add(REDACTION_RULES.sensitiveField);
@@ -16158,12 +16158,12 @@ var NON_SENSITIVE_TELEMETRY_BODY_FIELDS = new Set([
   "reason_code",
   "mismatch_kind"
 ]);
-var USAGE_ANCESTOR_KEYS = new Set(["token_usage", "pi_usage", "summed", "session_stats", "cost", "reconciliation"]);
-var WEAK_USAGE_FIELD_RE = /(^|_)(input|output)$/i;
-function isSensitiveField(key, inUsage = false) {
+var USAGE_ANCESTOR_KEYS = new Set(["token_usage", "pi_usage", "summed", "session_stats"]);
+var WEAK_USAGE_FIELD_RE = /^(input|output)$/i;
+function isSensitiveField(key, value, inUsage = false) {
   if (NON_SENSITIVE_TELEMETRY_BODY_FIELDS.has(key))
     return false;
-  if (inUsage && WEAK_USAGE_FIELD_RE.test(key))
+  if (inUsage && typeof value !== "string" && WEAK_USAGE_FIELD_RE.test(key))
     return false;
   return SENSITIVE_FIELD_RE.test(key);
 }

@@ -283,7 +283,7 @@ export function redactForensicValue<T>(value: T, path = 'body'): RedactionResult
       const output: Record<string, unknown> = {};
       for (const [key, nested] of Object.entries(input)) {
         const nextPath = `${currentPath}.${key}`;
-        if (isSensitiveField(key, inUsage)) {
+        if (isSensitiveField(key, nested, inUsage)) {
           output[key] = REDACTED;
           fields.add(nextPath);
           rules.add(REDACTION_RULES.sensitiveField);
@@ -339,15 +339,19 @@ const NON_SENSITIVE_TELEMETRY_BODY_FIELDS = new Set([
 // SPECIALISTS-3596: verbatim Pi usage telemetry (SPECIALISTS-120) carries
 // numeric input/output counts and costs whose bare key names collide with
 // the sensitive-field regex. Inside a usage subtree the WEAK alternatives
-// (input/output) are counts, not conversation content, so field-name
-// redaction skips them; strong keys (prompt, password, api_key, content,
-// ...) and the secret-pattern string scan still apply everywhere.
-const USAGE_ANCESTOR_KEYS = new Set(['token_usage', 'pi_usage', 'summed', 'session_stats', 'cost', 'reconciliation']);
-const WEAK_USAGE_FIELD_RE = /(^|_)(input|output)$/i;
+// (exact input/output keys only) are counts, not conversation content, so
+// field-name redaction skips them when the value is not a string (numbers,
+// objects and arrays recurse as usual); string-valued input/output still
+// redacts. Strong keys (prompt, password, api_key, model_output, content,
+// ...) and the secret-pattern string scan still apply everywhere. Bare
+// cost/reconciliation are not ancestors: real records nest them under
+// token_usage/session_stats, which are.
+const USAGE_ANCESTOR_KEYS = new Set(['token_usage', 'pi_usage', 'summed', 'session_stats']);
+const WEAK_USAGE_FIELD_RE = /^(input|output)$/i;
 
-function isSensitiveField(key: string, inUsage = false): boolean {
+function isSensitiveField(key: string, value: unknown, inUsage = false): boolean {
   if (NON_SENSITIVE_TELEMETRY_BODY_FIELDS.has(key)) return false;
-  if (inUsage && WEAK_USAGE_FIELD_RE.test(key)) return false;
+  if (inUsage && typeof value !== 'string' && WEAK_USAGE_FIELD_RE.test(key)) return false;
   return SENSITIVE_FIELD_RE.test(key);
 }
 
