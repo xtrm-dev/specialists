@@ -255,6 +255,8 @@ async function run() {
         '  specialists view --surface <name>  Prefer execution.surface_models[name]',
         '                         (pi, claude, or codex — codex experimental until K5 promotion)',
         '  specialists view --raw          Print raw source config for piping',
+        '  specialists view <name> --json  Machine-readable resolved config + per-field provenance (docs/resolved-config-contract.md)',
+        '  specialists view --all --json   Machine-readable catalog (same envelope family)',
         '  specialists view --all          Show detailed catalog for all specialists',
         '  specialists view                Show catalog, then prompt to pick a specialist',
         '',

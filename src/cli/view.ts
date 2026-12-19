@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import { SpecialistLoader, SpecialistMissingModelError, type SpecialistSummary } from '../specialist/loader.js';
+import { buildCatalogView, buildResolvedConfigView } from './resolved-config.js';
 import type { Specialist } from '../specialist/schema.js';
 
 const ANSI_RESET = '\x1b[0m';
@@ -37,6 +38,7 @@ interface ParsedArgs {
   surface?: string;
   raw: boolean;
   all: boolean;
+  json: boolean;
 }
 
 class ArgParseError extends Error {
@@ -54,7 +56,7 @@ function permissionBadge(permission: SpecialistSummary['permission_required']): 
 }
 
 export function parseArgs(argv: string[]): ParsedArgs {
-  const parsed: ParsedArgs = { raw: false, all: false };
+  const parsed: ParsedArgs = { raw: false, all: false, json: false };
 
   for (let index = 0; index < argv.length; index++) {
     const token = argv[index];
@@ -66,6 +68,11 @@ export function parseArgs(argv: string[]): ParsedArgs {
 
     if (token === '--all') {
       parsed.all = true;
+      continue;
+    }
+
+    if (token === '--json') {
+      parsed.json = true;
       continue;
     }
 
@@ -107,6 +114,16 @@ export function parseArgs(argv: string[]): ParsedArgs {
 
   if (parsed.all && parsed.name) {
     throw new ArgParseError('--all cannot be combined with a specialist name');
+  }
+
+  if (parsed.json && parsed.raw) {
+    throw new ArgParseError('--raw cannot be combined with --json');
+  }
+  if (parsed.json && parsed.section) {
+    throw new ArgParseError('--section cannot be combined with --json');
+  }
+  if (parsed.json && parsed.surface) {
+    throw new ArgParseError('--surface cannot be combined with --json');
   }
 
   return parsed;
@@ -331,6 +348,24 @@ export async function run(): Promise<void> {
 
   const loader = new SpecialistLoader();
   const summaries = await loader.list();
+
+  if (args.json) {
+    if (args.all) {
+      console.log(JSON.stringify(buildCatalogView(summaries), null, 2));
+      return;
+    }
+    if (!args.name) {
+      console.error('Error: --json requires a specialist name or --all');
+      process.exit(1);
+    }
+    const view = await buildResolvedConfigView(loader, args.name);
+    if (!view) {
+      console.error(`Specialist not found: ${args.name}`);
+      process.exit(1);
+    }
+    console.log(JSON.stringify(view, null, 2));
+    return;
+  }
 
   if (args.all) {
     printCatalog(summaries);

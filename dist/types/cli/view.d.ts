@@ -5,6 +5,7 @@ interface ParsedArgs {
     surface?: string;
     raw: boolean;
     all: boolean;
+    json: boolean;
 }
 export declare function parseArgs(argv: string[]): ParsedArgs;
 type SurfaceModelConfig = Pick<Specialist['specialist']['execution'], 'model'> & {
