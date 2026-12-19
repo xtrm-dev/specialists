@@ -51,7 +51,7 @@
     "sp": "dist/index.js"
   },
   "scripts": {
-    "build": "bun run generate:contract && bun build src/index.ts --target=bun --outfile=dist/index.js && bun build src/lib.ts --target=node --format=esm --outfile=dist/lib.js && bun build src/postinstall.ts --target=node --format=esm --outfile=dist/postinstall.js && tsc --emitDeclarationOnly --declaration --outDir dist/types && node scripts/postprocess-build.mjs",
+    "build": "bun run generate:contract && bun build src/index.ts --target=bun --outfile=dist/index.js && bun build src/lib.ts --target=node --format=esm --outfile=dist/lib.js && bun build src/postinstall.ts --target=node --format=esm --outfile=dist/postinstall.js && rm -rf dist/types && tsc --emitDeclarationOnly --declaration --outDir dist/types && node scripts/postprocess-build.mjs",
     "dev": "bun run src/index.ts",
     "start": "bun dist/index.js",
     "postinstall": "node -e \"import('./dist/postinstall.js').catch(() => {})\"",
