@@ -12,10 +12,14 @@ const supervisorState = {
 // Hermetic liveness: isProcessAlive must not consult the host /proc for the mocked
 // PID — on CI runners a real PID 1234 can exist with a start time that differs from
 // the mocked started_at_ms, flipping the reap branch off (unitAI-t1d79).
-const livenessState = vi.hoisted(() => ({ dead: new Set<number>() }));
+const livenessState = vi.hoisted(() => ({ dead: new Set<number>(), startMismatch: new Set<number>() }));
 
 vi.mock('../../../src/specialist/process-liveness.js', () => ({
-  isProcessAlive: (pid: number) => !livenessState.dead.has(pid),
+  // Honors the optional startTimeMs arg like production: a pid in startMismatch
+  // models a REUSED pid (alive, but its /proc start time differs from the
+  // recorded started_at_ms) — the PID-reuse guard must answer "not ours".
+  isProcessAlive: (pid: number, startTimeMs?: number) =>
+    !livenessState.dead.has(pid) && !(startTimeMs !== undefined && livenessState.startMismatch.has(pid)),
 }));
 
 const beadsState = {
@@ -82,6 +86,7 @@ describe('stop CLI', () => {
     supervisorState.finalizeCalls = [];
     supervisorState.constructorOpts = [];
     livenessState.dead.clear();
+    livenessState.startMismatch.clear();
   });
 
   afterEach(() => {
@@ -178,6 +183,37 @@ describe('stop CLI', () => {
     expect(killCalls.some(call => call.pid === -1234 && call.signal === 'SIGTERM')).toBe(true);
     // A stop_terminal_alive_reaped control event should be emitted for observability.
     expect(supervisorState.controlEvents.some(event => event.action === 'stop_terminal_alive_reaped')).toBe(true);
+  });
+
+  it('does not reap reused PID whose start time mismatches terminal registry (SPECIALISTS-1851)', async () => {
+    supervisorState.status = { status: 'done', pid: 1234, bead_id: 'bead-x', tmux_session: undefined, started_at_ms: Date.now() - 1000 };
+
+    const stdoutWrites: string[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk: any) => {
+      stdoutWrites.push(String(chunk));
+      return true;
+    });
+    const stderrWrites: string[] = [];
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk: any) => {
+      stderrWrites.push(String(chunk));
+      return true;
+    });
+    // PID 1234 is alive on the host but belongs to a different process (start
+    // time mismatch): the production PID-reuse guard must treat it as not ours.
+    livenessState.startMismatch.add(1234);
+    const killCalls: Array<{ pid: number; signal: string | number | undefined }> = [];
+    vi.spyOn(process, 'kill').mockImplementation((pid: number, signal?: string | number) => {
+      killCalls.push({ pid, signal });
+      return true as never;
+    });
+
+    const { run } = await import('../../../src/cli/stop.js');
+    await run();
+
+    expect(stdoutWrites.join('')).not.toContain('Reaped orphaned PID 1234');
+    expect(stderrWrites.join('')).toContain('already finalized');
+    expect(killCalls.some(call => call.pid === -1234)).toBe(false);
+    expect(supervisorState.controlEvents.some(event => event.action === 'stop_terminal_alive_reaped')).toBe(false);
   });
 
   it('finalizes waiting keep-alive before stop bead auto-close path', async () => {
