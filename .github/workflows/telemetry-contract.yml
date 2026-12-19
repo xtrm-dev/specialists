@@ -107,7 +107,7 @@ jobs:
           # testResults entry per collected file with status "passed" even when
           # every test in it was skipped, so assertionResults[].status is checked
           # for at least one "passed" — a fully-skipped declared suite is RED.
-          REPORT="$REPORT" DECLARED="${VITEST_FILES[*]}" WORKFLOW=".github/workflows/telemetry-contract.yml" Q="'" bun -e '
+          REPORT="$REPORT" DECLARED="${VITEST_FILES[*]}" DECLARED_ALL="${VITEST_FILES[*]} tests/unit/specialist/observability-sqlite.test.ts" WORKFLOW=".github/workflows/telemetry-contract.yml" Q="'" bun -e '
             import { readFileSync } from "node:fs";
             import { resolve } from "node:path";
             const report = JSON.parse(readFileSync(process.env.REPORT, "utf8"));
@@ -136,11 +136,20 @@ jobs:
               console.error("telemetry-contract RED: declared vitest files executed but asserted nothing (zero passed assertions — fully skipped?):");
               for (const f of vacuous) console.error(`  vacuous: ${f}`);
             }
-            // Trigger-coverage: every declared test file must appear in the
-            // paths: triggers of this workflow file for both pull_request and push, or
-            // changes to it would not fire the gate. The workflow file is itself
-            // a trigger, so the PR that introduces the drift runs the gate that
-            // rejects it.
+            // Trigger-coverage (SPECIALISTS-126): STRUCTURAL and BIDIRECTIONAL.
+            // Entries are parsed as whole anchored lines (`- '<path>'` with
+            // optional trailing comment), never substring-matched: a needle
+            // embedded inside a comment line must not satisfy coverage (R1).
+            // Decision recorded here: (a) every TEST-FILE trigger
+            // (tests/**.test.ts) must be a declared executed surface (vitest
+            // or bun list combined in DECLARED_ALL — keep that env value in
+            // lockstep with BUN_FILES below; drift fails RED naming the file,
+            // i.e. fail-closed), and every declared file must be a trigger in
+            // BOTH sections (R2). src/** and workflow-self entries are
+            // layer-definition triggers (see header comment): they fire the
+            // gate without being executed files and are exempt by class.
+            // The workflow file is itself a trigger, so the PR that
+            // introduces drift runs the gate that rejects it.
             const wf = readFileSync(process.env.WORKFLOW, "utf8");
             const prStart = wf.indexOf("\n  pull_request:");
             const pushStart = wf.indexOf("\n  push:");
@@ -151,12 +160,22 @@ jobs:
               regions.push = wf.slice(pushStart, dispStart);
             }
             const q = process.env.Q;
+            const declaredAll = (process.env.DECLARED_ALL || declared.join(" ")).split(" ").filter(Boolean);
+            const ENTRY_RE = /^\s*-\s*(['"])([^'"]+)\1\s*(?:#.*)?$/;
+            const entriesOf = (body) => new Set(body.split("\n").map((l) => ENTRY_RE.exec(l)?.[2]).filter(Boolean));
             for (const [section, body] of Object.entries(regions)) {
-              const uncovered = body === "" ? declared : declared.filter((f) => !body.includes(`      - ${q}${f}${q}`));
+              const entries = entriesOf(body);
+              const uncovered = declared.filter((f) => !entries.has(f));
               if (uncovered.length > 0) {
                 red = true;
                 console.error(`telemetry-contract RED: declared vitest files missing from ${q}${section}${q} paths: trigger in ${process.env.WORKFLOW}:`);
                 for (const f of uncovered) console.error(`  uncovered: ${f} (section: ${section})`);
+              }
+              const undeclared = [...entries].filter((p) => p.startsWith("tests/") && p.endsWith(".test.ts") && !declaredAll.includes(p));
+              if (undeclared.length > 0) {
+                red = true;
+                console.error(`telemetry-contract RED: test-file triggers in ${q}${section}${q} paths: are not declared executed surfaces (never run by this gate):`);
+                for (const f of undeclared) console.error(`  triggered but not declared: ${f} (section: ${section})`);
               }
             }
             if (red) process.exit(1);
@@ -182,9 +201,10 @@ jobs:
             [ -f "$f" ] || { echo "telemetry-contract RED: declared bun-test file missing from disk (renamed/deleted?): $f"; exit 1; }
           done
           # Trigger-coverage (bun-side companion to the vitest-step check): every
-          # declared bun-test file must appear in the paths: triggers of this
-          # workflow file for both pull_request and push, or changes to it would
-          # not fire the gate.
+          # declared bun-test file must appear as a whole anchored paths: entry
+          # in this workflow file for both pull_request and push, or changes to
+          # it would not fire the gate. Anchored whole-line match only
+          # (SPECIALISTS-126 R1): a needle inside a comment never matches.
           WORKFLOW_FILE=".github/workflows/telemetry-contract.yml"
           for section in pull_request push; do
             case "$section" in
@@ -196,7 +216,8 @@ jobs:
               exit 1
             fi
             for f in "${BUN_FILES[@]}"; do
-              printf '%s\n' "$region" | grep -qF "      - '$f'" || { echo "telemetry-contract RED: declared bun-test file missing from '$section' paths: trigger in $WORKFLOW_FILE: $f"; exit 1; }
+              esc="$(printf '%s' "$f" | sed 's/\./\\./g')"
+              printf '%s\n' "$region" | grep -qE "^[[:space:]]*- '${esc}'[[:space:]]*(#.*)?$" || { echo "telemetry-contract RED: declared bun-test file missing from '$section' paths: trigger in $WORKFLOW_FILE: $f"; exit 1; }
             done
           done
           for f in "${BUN_FILES[@]}"; do
