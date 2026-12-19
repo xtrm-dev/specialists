@@ -359,6 +359,20 @@ describe('output contract injection', () => {
   });
 });
 
+  it('forwards model_override to loader.get (SPECIALISTS-1867 sibling gate)', async () => {
+    const child = createSpawnMock();
+    const loader = makeLoader();
+    const resultPromise = runScriptSpecialist(
+      { specialist: 'changelog-keeper', template: 'summarize article', model_override: 'cli/model-x' },
+      { loader: loader as never, projectDir: '.' },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    child.stdout.emit('data', Buffer.from(`${JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } })}\n`));
+    child.emit('close', 0);
+    await expect(resultPromise).resolves.toMatchObject({ success: true, output: 'ok' });
+    expect(loader.get).toHaveBeenCalledWith('changelog-drafter', { modelOverride: 'cli/model-x' });
+  });
+
 describe('runScriptSpecialist aliasing', () => {
   it('routes changelog-keeper requests to changelog-drafter in script mode', async () => {
     const child = createSpawnMock();
@@ -375,7 +389,7 @@ describe('runScriptSpecialist aliasing', () => {
 
     const result = await resultPromise;
 
-    expect(loader.get).toHaveBeenCalledWith('changelog-drafter');
+    expect(loader.get).toHaveBeenCalledWith('changelog-drafter', { modelOverride: undefined });
     expect(result).toMatchObject({ success: true });
     if (result.success) {
       expect(result.meta).toMatchObject({ specialist: 'changelog-drafter', requested_specialist: 'changelog-keeper', resolved_specialist: 'changelog-drafter' });

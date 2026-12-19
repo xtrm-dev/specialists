@@ -15314,7 +15314,7 @@ class SpecialistLoader {
     results.sort((a, b) => a.name.localeCompare(b.name));
     return results;
   }
-  async get(name) {
+  async get(name, opts) {
     if (this.cache.has(name))
       return this.cache.get(name);
     const merged = await this.buildMergedSpec(name);
@@ -15328,7 +15328,12 @@ class SpecialistLoader {
     }
     const model = merged.spec.specialist.execution.model;
     if (model === null || model === undefined || model === "") {
-      throw new SpecialistMissingModelError(name);
+      const override = opts?.modelOverride?.trim();
+      if (!override) {
+        throw new SpecialistMissingModelError(name);
+      }
+      merged.spec.specialist.execution.model = override;
+      return merged.spec;
     }
     this.cache.set(name, merged.spec);
     return merged.spec;
@@ -31946,7 +31951,7 @@ ${buildBeadBoundaryInstruction(runCwd, options.worktreeBoundary)}`.trim();
     const { loader, hooks, circuitBreaker, beadsClient } = this.deps;
     const invocationId = crypto.randomUUID();
     const start = Date.now();
-    const spec = await loader.get(options.name);
+    const spec = await loader.get(options.name, { modelOverride: options.backendOverride });
     const { metadata, execution, prompt, output_file } = spec.specialist;
     const executionModel = execution.model;
     const modelChain = options.backendOverride ? [options.backendOverride] : resolveModelChain({ ...execution, model: executionModel });
@@ -33111,7 +33116,7 @@ async function runScriptSpecialist(input, options) {
   const startedAt = Date.now();
   try {
     const resolvedSpecialist = resolveScriptSpecialistName(input.specialist);
-    const spec = await options.loader.get(resolvedSpecialist);
+    const spec = await options.loader.get(resolvedSpecialist, { modelOverride: input.model_override });
     const baseDir = options.projectDir ?? options.trust?.baseDir ?? process.cwd();
     const trust = { ...options.trust, baseDir };
     compatGuard(spec, trust);
@@ -43910,7 +43915,7 @@ async function run16() {
   const beadId = args.beadId ?? createEphemeralBead(args.prompt);
   dbg("bead resolved", { beadId, ephemeralTitle: ephemeralTitle || null });
   const loader = new SpecialistLoader;
-  const specialist = await loader.get(args.name).catch((error) => {
+  const specialist = await loader.get(args.name, { modelOverride: args.model }).catch((error) => {
     process.stderr.write(`Error: ${error instanceof Error ? error.message : String(error)}
 `);
     process.exit(1);
@@ -52387,7 +52392,7 @@ async function run19() {
   const args = await parseArgs9(process.argv.slice(3));
   ensureObservabilityDb2(process.cwd());
   const loader = new SpecialistLoader;
-  const specialist = await loader.get(args.name).catch((err) => {
+  const specialist = await loader.get(args.name, { modelOverride: args.model }).catch((err) => {
     process.stderr.write(`Error: ${err?.message ?? err}
 `);
     process.exit(1);
@@ -102254,7 +102259,7 @@ class NativeActivationHost {
       reviewOutcome = decision.outcome;
     }
     await this.republishOncePerProcess();
-    const specialist = await this.loader.get(request.specialist).catch((error) => {
+    const specialist = await this.loader.get(request.specialist, { modelOverride: request.modelOverride }).catch((error) => {
       if (error instanceof ClaudeBridgeRouteModelMismatchError) {
         return reject("claude_bridge_route_model_mismatch", {
           requestedModel: error.model ?? undefined,

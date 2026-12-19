@@ -173,7 +173,9 @@ export declare class SpecialistLoader {
     private buildMergedSpec;
     private resolveCanonicalPresetReferences;
     list(category?: string): Promise<SpecialistSummary[]>;
-    get(name: string): Promise<Specialist>;
+    get(name: string, opts?: {
+        modelOverride?: string;
+    }): Promise<Specialist>;
     /**
      * Return the merged (effective) spec for `name`: package canonical + global
      * user.json + home ~/.specialists/user/ + repo overrides, in the same precedence as get().

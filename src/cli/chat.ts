@@ -55,7 +55,7 @@ export async function run(): Promise<void> {
   const beadId = args.beadId ?? createEphemeralBead(args.prompt);
   dbg('bead resolved', { beadId, ephemeralTitle: ephemeralTitle || null });
   const loader = new SpecialistLoader();
-  const specialist = await loader.get(args.name).catch((error: unknown) => {
+  const specialist = await loader.get(args.name, { modelOverride: args.model }).catch((error: unknown) => {
     process.stderr.write(`Error: ${error instanceof Error ? error.message : String(error)}\n`);
     process.exit(1);
   });

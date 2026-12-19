@@ -1724,7 +1724,7 @@ export class NativeActivationHost {
     // written, which keeps the reconciliation reads and the writes from interleaving.
     await this.republishOncePerProcess();
 
-    const specialist = await this.loader.get(request.specialist).catch((error: unknown) => {
+    const specialist = await this.loader.get(request.specialist, { modelOverride: request.modelOverride }).catch((error: unknown) => {
       // SPECIALISTS-4442: a Specialist the operator allow list names but cannot give a bridged
       // model is refused with its own code, never reported as an unknown name and never admitted.
       if (error instanceof ClaudeBridgeRouteModelMismatchError) {
