@@ -976,7 +976,7 @@ function rejectNpmSourceCollisions(specialist: string, extensions: Record<string
   }
 }
 
-function readDottedPath(obj: Record<string, unknown>, dotted: string): unknown {
+export function readDottedPath(obj: Record<string, unknown>, dotted: string): unknown {
   const parts = dotted.split('.');
   let cur: unknown = obj;
   for (const part of parts) {

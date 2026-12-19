@@ -70,6 +70,63 @@ describe('resolved-config builder (SPECIALISTS-129)', () => {
     expect(system?.blockedByLayer?.user).toBeTruthy();
   });
 
+  it('attributes fields to the home layer (SPECIALISTS-129 review round 1)', async () => {
+    const homeUserDir = join(home, '.specialists', 'user');
+    mkdirSync(homeUserDir, { recursive: true });
+    writeFileSync(join(homeUserDir, 'executor.specialist.json'), JSON.stringify({
+      specialist: { metadata: { name: 'executor' }, execution: { timeout_ms: 999000 } },
+    }, null, 2));
+
+    const loader = new SpecialistLoader({ projectDir: cwd, homeDir: home });
+    const view = await buildResolvedConfigView(loader, 'executor');
+    const timeout = view!.fields.find((f) => f.path === 'execution.timeout_ms');
+    expect(timeout).toMatchObject({ value: 999000, sourceLayer: 'home', inherited: false });
+  });
+
+  it('does not attribute model to the claude-bridge block when unlisted (SPECIALISTS-129 review round 1)', async () => {
+    // Block present and enabled, but executor is NOT listed: the loader never
+    // overwrites model, so provenance must stay with the winning layer.
+    writeFileSync(join(xdg, 'specialists', 'user.json'), JSON.stringify({
+      executor: { execution: { thinking_level: 'high' } },
+      claude_bridge: { enabled: true, specialists: ['someone-else'], default_model: 'claude-bridge/block-model' },
+    }));
+    const loader = new SpecialistLoader({ projectDir: cwd, homeDir: home });
+    const view = await buildResolvedConfigView(loader, 'executor');
+    const byPath = new Map(view!.fields.map((f) => [f.path, f]));
+    expect(byPath.get('execution.model')).toMatchObject({ value: 'user/model-x', sourceLayer: 'user' });
+    expect(byPath.get('execution.claude_bridge')?.sourceLayer).not.toBe('claude-bridge-block');
+  });
+
+  it('attributes model+claude_bridge to the block when listed (SPECIALISTS-129 review round 1)', async () => {
+    writeFileSync(join(xdg, 'specialists', 'user.json'), JSON.stringify({
+      executor: { execution: { thinking_level: 'high' } },
+      claude_bridge: { enabled: true, specialists: ['executor'], default_model: 'claude-bridge/block-model' },
+    }));
+    const loader = new SpecialistLoader({ projectDir: cwd, homeDir: home });
+    const view = await buildResolvedConfigView(loader, 'executor');
+    const byPath = new Map(view!.fields.map((f) => [f.path, f]));
+    expect(byPath.get('execution.model')).toMatchObject({ value: 'claude-bridge/block-model', sourceLayer: 'claude-bridge-block' });
+    expect(byPath.get('execution.claude_bridge')).toMatchObject({ value: true, sourceLayer: 'claude-bridge-block' });
+  });
+
+  it('reads deprecated YAML user layers for provenance (SPECIALISTS-129 review round 1)', async () => {
+    const yamlCwd = createTempDir('resolved-config-yaml-');
+    const yamlUserDir = join(yamlCwd, '.specialists', 'user');
+    mkdirSync(yamlUserDir, { recursive: true });
+    writeFileSync(join(yamlUserDir, 'executor.specialist.yaml'), [
+      'specialist:',
+      '  metadata:',
+      '    name: executor',
+      '  execution:',
+      '    model: yaml/model-y',
+      '',
+    ].join('\n'));
+    const loader = new SpecialistLoader({ projectDir: yamlCwd, homeDir: home });
+    const view = await buildResolvedConfigView(loader, 'executor');
+    const model = view!.fields.find((f) => f.path === 'execution.model');
+    expect(model).toMatchObject({ value: 'yaml/model-y', sourceLayer: 'user' });
+  });
+
   it('returns null for an unknown specialist', async () => {
     const loader = new SpecialistLoader({ projectDir: cwd, homeDir: home });
     expect(await buildResolvedConfigView(loader, 'no-such-specialist-129')).toBeNull();

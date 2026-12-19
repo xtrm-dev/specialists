@@ -28928,15 +28928,6 @@ import { readFileSync as readFileSync15 } from "fs";
 function isRecord2(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function readLeaf2(obj, path) {
-  let cursor = obj;
-  for (const part of path.split(".")) {
-    if (!isRecord2(cursor))
-      return;
-    cursor = cursor[part];
-  }
-  return cursor;
-}
 function canonical(value) {
   if (Array.isArray(value))
     return `[${value.map(canonical).join(",")}]`;
@@ -28958,9 +28949,10 @@ function leafPathsOf(obj, prefix = "", out = new Set) {
   }
   return out;
 }
-function parseLayerFile(filePath) {
+function parseLayerFile(filePath, deprecatedYaml) {
   try {
-    const parsed = JSON.parse(readFileSync15(filePath, "utf-8"));
+    const content = readFileSync15(filePath, "utf-8");
+    const parsed = deprecatedYaml ? $parse(content) : JSON.parse(content);
     if (!isRecord2(parsed))
       return null;
     const inner = isRecord2(parsed.specialist) ? parsed.specialist : parsed;
@@ -28986,7 +28978,7 @@ async function buildResolvedConfigView(loader, name) {
   const hits = loader.listLayerFiles(name);
   const layers = [];
   hits.forEach((hit, index) => {
-    const leaves = parseLayerFile(hit.filePath) ?? {};
+    const leaves = parseLayerFile(hit.filePath, hit.deprecatedYaml) ?? {};
     layers.push({ layer: hit.scope, leaves });
     if (index === 0) {
       const location = getGlobalUserConfigPath();
@@ -29001,19 +28993,26 @@ async function buildResolvedConfigView(loader, name) {
   const executionRecord = isRecord2(effectiveSpecialist.execution) ? effectiveSpecialist.execution : undefined;
   const bridgeDecision = resolveClaudeBridgeRoute(name, executionRecord, readClaudeBridgeBlock());
   const fields = [...universe].sort().map((path) => {
-    const value = readLeaf2(effectiveSpecialist, path);
+    const value = readDottedPath(effectiveSpecialist, path);
     let sourceLayer = "merged";
+    let preBlockValue;
     for (let i = layers.length - 1;i >= 0; i--) {
-      const layerValue = readLeaf2(layers[i].leaves, path);
+      const layerValue = readDottedPath(layers[i].leaves, path);
+      if (preBlockValue === undefined && layerValue !== undefined)
+        preBlockValue = layerValue;
       if (layerValue !== undefined && deepEqual(layerValue, value)) {
         sourceLayer = layers[i].layer;
         break;
       }
     }
-    if (bridgeDecision.source === "block" && (path === "execution.claude_bridge" || path === "execution.model")) {
-      sourceLayer = "claude-bridge-block";
+    if (bridgeDecision.source === "block") {
+      if (path === "execution.model" && bridgeDecision.reason === "listed") {
+        sourceLayer = "claude-bridge-block";
+      } else if (path === "execution.claude_bridge" && (bridgeDecision.reason === "listed" || bridgeDecision.reason === "listed_model_mismatch" || preBlockValue === true)) {
+        sourceLayer = "claude-bridge-block";
+      }
     }
-    const packageValue = packageLeaves !== undefined ? readLeaf2(packageLeaves, path) : undefined;
+    const packageValue = packageLeaves !== undefined ? readDottedPath(packageLeaves, path) : undefined;
     const { hint, isEnum, enumValues } = describeLeaf(path);
     const blockedByLayer = {};
     if (!isGloballyAllowed(path, allowedGlobal)) {
@@ -29063,6 +29062,7 @@ var init_resolved_config = __esm(() => {
   init_global_config();
   init_schema();
   init_config_source();
+  init_dist();
 });
 
 // src/cli/view.ts

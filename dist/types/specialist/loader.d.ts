@@ -224,5 +224,6 @@ export declare class SpecialistLoader {
 }
 /** Extract the npm package identity from an enabled `npm:<name>[@<spec>]` source key, or null. */
 export declare function parseNpmSourceName(key: string): string | null;
+export declare function readDottedPath(obj: Record<string, unknown>, dotted: string): unknown;
 export {};
 //# sourceMappingURL=loader.d.ts.map

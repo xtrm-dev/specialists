@@ -9,7 +9,7 @@
 // Contract: docs/resolved-config-contract.md (schema xtrm.specialists.config.v1).
 
 import { readFileSync } from 'node:fs';
-import { SpecialistLoader, resolveClaudeBridgeRoute, type SpecialistSummary } from '../specialist/loader.js';
+import { SpecialistLoader, readDottedPath, resolveClaudeBridgeRoute, type SpecialistSummary } from '../specialist/loader.js';
 import {
   getGlobalSpecialistOverrideLeafPaths,
   getGlobalUserConfigPath,
@@ -18,6 +18,7 @@ import {
 } from '../specialist/global-config.js';
 import { BLOCKED_OVERRIDE_FIELDS, type Specialist } from '../specialist/schema.js';
 import { describeLeaf } from './console/config-source.js';
+import { parse as parseYaml } from 'yaml';
 
 export const RESOLVED_CONFIG_SCHEMA = 'xtrm.specialists.config.v1';
 export const RESOLVED_CONFIG_VERSION = 1;
@@ -64,15 +65,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function readLeaf(obj: Record<string, unknown>, path: string): unknown {
-  let cursor: unknown = obj;
-  for (const part of path.split('.')) {
-    if (!isRecord(cursor)) return undefined;
-    cursor = cursor[part];
-  }
-  return cursor;
-}
-
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
   if (isRecord(value)) {
@@ -99,9 +91,10 @@ interface LayerLeaves {
   leaves: Record<string, unknown>;
 }
 
-function parseLayerFile(filePath: string): Record<string, unknown> | null {
+function parseLayerFile(filePath: string, deprecatedYaml: boolean): Record<string, unknown> | null {
   try {
-    const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf-8'));
+    const content = readFileSync(filePath, 'utf-8');
+    const parsed: unknown = deprecatedYaml ? parseYaml(content) : JSON.parse(content);
     if (!isRecord(parsed)) return null;
     const inner = isRecord(parsed.specialist) ? parsed.specialist : parsed;
     return inner;
@@ -137,7 +130,7 @@ export async function buildResolvedConfigView(
   const hits = loader.listLayerFiles(name);
   const layers: LayerLeaves[] = [];
   hits.forEach((hit, index) => {
-    const leaves = parseLayerFile(hit.filePath) ?? {};
+    const leaves = parseLayerFile(hit.filePath, hit.deprecatedYaml) ?? {};
     layers.push({ layer: hit.scope, leaves });
     if (index === 0) {
       // Global layer sits above the package base in the real merge.
@@ -155,19 +148,33 @@ export async function buildResolvedConfigView(
   const bridgeDecision = resolveClaudeBridgeRoute(name, executionRecord, readClaudeBridgeBlock());
 
   const fields: ResolvedFieldRow[] = [...universe].sort().map((path) => {
-    const value = readLeaf(effectiveSpecialist, path);
+    const value = readDottedPath(effectiveSpecialist, path);
     let sourceLayer: ResolvedSourceLayer = 'merged';
+    let preBlockValue: unknown;
     for (let i = layers.length - 1; i >= 0; i--) {
-      const layerValue = readLeaf(layers[i]!.leaves, path);
+      const layerValue = readDottedPath(layers[i]!.leaves, path);
+      if (preBlockValue === undefined && layerValue !== undefined) preBlockValue = layerValue;
       if (layerValue !== undefined && deepEqual(layerValue, value)) {
         sourceLayer = layers[i]!.layer as ResolvedSourceLayer;
         break;
       }
     }
-    if (bridgeDecision.source === 'block' && (path === 'execution.claude_bridge' || path === 'execution.model')) {
-      sourceLayer = 'claude-bridge-block';
+    // Bridge provenance only when the loader actually overwrote the field
+    // (mirrors buildMergedSpec Layer 5): model only on 'listed';
+    // claude_bridge on 'listed', on a pre-block true flag being forced off,
+    // or on 'listed_model_mismatch'. An unlisted specialist's model keeps
+    // its layer provenance (SPECIALISTS-129 review round 1).
+    if (bridgeDecision.source === 'block') {
+      if (path === 'execution.model' && bridgeDecision.reason === 'listed') {
+        sourceLayer = 'claude-bridge-block';
+      } else if (
+        path === 'execution.claude_bridge'
+        && (bridgeDecision.reason === 'listed' || bridgeDecision.reason === 'listed_model_mismatch' || preBlockValue === true)
+      ) {
+        sourceLayer = 'claude-bridge-block';
+      }
     }
-    const packageValue = packageLeaves !== undefined ? readLeaf(packageLeaves, path) : undefined;
+    const packageValue = packageLeaves !== undefined ? readDottedPath(packageLeaves, path) : undefined;
     const { hint, isEnum, enumValues } = describeLeaf(path);
     const blockedByLayer: NonNullable<ResolvedFieldRow['blockedByLayer']> = {};
     if (!isGloballyAllowed(path, allowedGlobal)) {
