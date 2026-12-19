@@ -29000,7 +29000,7 @@ async function buildResolvedConfigView(loader, name) {
       const layerValue = readDottedPath(layers[i].leaves, path);
       if (preBlockValue === undefined && layerValue !== undefined && layerValue !== null)
         preBlockValue = layerValue;
-      if (layerValue !== undefined && deepEqual(layerValue, value)) {
+      if (layerValue !== undefined && !(i > 0 && layerValue === null) && deepEqual(layerValue, value)) {
         sourceLayer = layers[i].layer;
         break;
       }

@@ -154,7 +154,12 @@ export async function buildResolvedConfigView(
     for (let i = layers.length - 1; i >= 0; i--) {
       const layerValue = readDottedPath(layers[i]!.leaves, path);
       if (preBlockValue === undefined && layerValue !== undefined && layerValue !== null) preBlockValue = layerValue;
-      if (layerValue !== undefined && deepEqual(layerValue, value)) {
+      // Null leaves in OVERRIDE layers mean inherit (loader merge skips them),
+      // so they can never be the provenance source; the base hit stays
+      // eligible because its nulls are parsed base values. Without this a
+      // null override over a null package value reported sourceLayer=user
+      // with inherited=true (review round 3).
+      if (layerValue !== undefined && !(i > 0 && layerValue === null) && deepEqual(layerValue, value)) {
         sourceLayer = layers[i]!.layer as ResolvedSourceLayer;
         break;
       }

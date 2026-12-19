@@ -107,6 +107,24 @@ describe('resolved-config builder (SPECIALISTS-129)', () => {
     expect(bridge).toMatchObject({ value: false, sourceLayer: 'claude-bridge-block' });
   });
 
+
+  it('null overrides never claim provenance: package null stays package+inherited (SPECIALISTS-129 review round 3)', async () => {
+    // Canonical executor model is null; user/global layers carry explicit
+    // null (= inherit in the loader merge). The row must attribute the
+    // package base, not the null-writing override layers.
+    writeFileSync(join(cwd, '.specialists', 'user', 'executor.specialist.json'), JSON.stringify({
+      specialist: { metadata: { name: 'executor' }, execution: { model: null } },
+    }, null, 2));
+    writeFileSync(join(xdg, 'specialists', 'user.json'), JSON.stringify({
+      executor: { execution: { model: null, thinking_level: 'high' } },
+    }));
+
+    const loader = new SpecialistLoader({ projectDir: cwd, homeDir: home });
+    const view = await buildResolvedConfigView(loader, 'executor');
+    const model = view!.fields.find((f) => f.path === 'execution.model');
+    expect(model).toMatchObject({ value: null, sourceLayer: 'package', inherited: true });
+  });
+
   it('does not attribute model to the claude-bridge block when unlisted (SPECIALISTS-129 review round 1)', async () => {
     // Block present and enabled, but executor is NOT listed: the loader never
     // overwrites model, so provenance must stay with the winning layer.
