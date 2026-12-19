@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { realpathSync, rmSync } from 'node:fs';
+import { readFileSync, realpathSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -7,7 +7,7 @@ import { NativeActivationHost } from '../../../src/activation/native-host.js';
 import { createMemorySettlementStore } from '../../../src/activation/settlement-store.js';
 import { DispatchRejectedError } from '../../../src/activation/types.js';
 import type { ActivationForensicSink } from '../../../src/activation/native-host.js';
-import { workspaceIdentityFor } from '../../../src/activation/workspace-lease.js';
+import { leasePath, workspaceIdentityFor } from '../../../src/activation/workspace-lease.js';
 import type { PiAgentSessionEvent, PiAgentSessionLike, PiSdk } from '../../../src/activation/pi-sdk.js';
 import { FAKE_AGENT_DIR, FakeResourceLoader } from '../../utils/pi-resource-loader-double.js';
 import { testWorkItems } from '../../utils/test-work-items.js';
@@ -423,5 +423,91 @@ describe('lease-waived read-tier activation workspace', () => {
     expect(sink.names).toContain('lease_released');
     const released = sink.events.find((e) => e.name === 'lease_released');
     expect((released?.payload as Record<string, unknown> | undefined)?.reason).toBe('background_tasks_exited');
+  });
+
+  // SPECIALISTS-4371: settle releases the lease, so resume/retry take the
+  // fresh-record acquire path — it must carry leaseWaiver from the snapshot,
+  // and bash admission must survive the transition for waived read-tier.
+  function captureOnLeg(session: ReturnType<typeof scriptedSession>, hostRef: { host?: NativeActivationHost }, handleRef: { id?: string; workspace?: ReturnType<typeof workspaceIdentityFor> }, leg: number, captured: { admission?: { allow: boolean }; leaseWaiver?: unknown }) {
+    const original = session.prompt.bind(session);
+    let calls = 0;
+    session.prompt = async (...args: unknown[]) => {
+      calls++;
+      if (calls === leg && hostRef.host && handleRef.id && handleRef.workspace) {
+        captured.admission = hostRef.host.admitToolCall(handleRef.id as never, 'bash');
+        try {
+          captured.leaseWaiver = (JSON.parse(readFileSync(leasePath(handleRef.workspace), 'utf-8')) as { leaseWaiver?: unknown }).leaseWaiver;
+        } catch { captured.leaseWaiver = undefined; }
+      }
+      await original(...(args as []));
+    };
+  }
+
+  it('waived read-tier keeps the lease marker and bash admission across settle + resume', async () => {
+    const repo = gitRepo();
+    const session = scriptedSession();
+    const hostRef: { host?: NativeActivationHost } = {};
+    const handleRef: { id?: string; workspace?: ReturnType<typeof workspaceIdentityFor> } = {};
+    const captured: { admission?: { allow: boolean }; leaseWaiver?: unknown } = {};
+    captureOnLeg(session, hostRef, handleRef, 2, captured);
+    const host = waiverHost(repo, session, true);
+    hostRef.host = host;
+
+    const handle = await host.start(watcherDispatch);
+    handleRef.id = handle.activationId;
+    handleRef.workspace = handle.workspace;
+    expect((await handle.result).status).toBe('completed');
+
+    const resumed = await host.resume(handle.activationId, 'second leg');
+    expect((await resumed.result).status).toBe('completed');
+    expect(captured.leaseWaiver).toBe(true);
+    expect(captured.admission?.allow).toBe(true);
+  });
+
+  it('waived read-tier keeps the lease marker across settle + retry', async () => {
+    const repo = gitRepo();
+    const session = scriptedSession();
+    const original = session.prompt.bind(session);
+    let first = true;
+    session.prompt = async (...args: unknown[]) => {
+      if (first) { first = false; throw new Error('first leg failed'); }
+      await original(...(args as []));
+    };
+    const hostRef: { host?: NativeActivationHost } = {};
+    const handleRef: { id?: string; workspace?: ReturnType<typeof workspaceIdentityFor> } = {};
+    const captured: { admission?: { allow: boolean }; leaseWaiver?: unknown } = {};
+    captureOnLeg(session, hostRef, handleRef, 2, captured);
+    const host = waiverHost(repo, session, true);
+    hostRef.host = host;
+
+    const handle = await host.start(watcherDispatch);
+    handleRef.id = handle.activationId;
+    handleRef.workspace = handle.workspace;
+    expect((await handle.result).status).toBe('failed');
+
+    const retried = await host.retry(handle.activationId);
+    expect((await retried.result).status).toBe('completed');
+    expect(captured.leaseWaiver).toBe(true);
+    expect(captured.admission?.allow).toBe(true);
+  });
+
+  it('non-waived read-tier still has bash refused after resume', async () => {
+    const repo = gitRepo();
+    const session = scriptedSession();
+    const hostRef: { host?: NativeActivationHost } = {};
+    const handleRef: { id?: string; workspace?: ReturnType<typeof workspaceIdentityFor> } = {};
+    const captured: { admission?: { allow: boolean }; leaseWaiver?: unknown } = {};
+    captureOnLeg(session, hostRef, handleRef, 2, captured);
+    const host = waiverHost(repo, session, false);
+    hostRef.host = host;
+
+    const handle = await host.start(watcherDispatch);
+    handleRef.id = handle.activationId;
+    handleRef.workspace = handle.workspace;
+    expect((await handle.result).status).toBe('completed');
+
+    const resumed = await host.resume(handle.activationId, 'second leg');
+    expect((await resumed.result).status).toBe('completed');
+    expect(captured.admission?.allow).toBe(false);
   });
 });

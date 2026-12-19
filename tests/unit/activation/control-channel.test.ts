@@ -253,9 +253,9 @@ describe('control channel — verbs', () => {
   // drift alarm.
 
   const DISPATCH_REFUSALS: Array<[reason: string, code: string, sites: string[]]> = [
-    ['unknown_activation', 'not_found', ['native-host.ts:4660', 'native-host.ts:5247', 'native-host.ts:5310']],
-    ['not_resumable', 'invalid_state', ['native-host.ts:4667', 'native-host.ts:5313']],
-    ['not_steerable', 'invalid_state', ['native-host.ts:5256']],
+    ['unknown_activation', 'not_found', ['native-host.ts:4660', 'native-host.ts:5248', 'native-host.ts:5311']],
+    ['not_resumable', 'invalid_state', ['native-host.ts:4667', 'native-host.ts:5314']],
+    ['not_steerable', 'invalid_state', ['native-host.ts:5257']],
     ['workspace_held_by_another_writer', 'invalid_state', ['workspace-lease.ts:647', 'workspace-lease.ts:678']],
     ['workspace_lease_uncertain', 'invalid_state', ['workspace-lease.ts:653', 'workspace-lease.ts:715']],
     ['workspace_lease_not_held_by_caller', 'invalid_state', ['workspace-lease.ts:723']],
