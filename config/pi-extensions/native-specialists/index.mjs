@@ -599,7 +599,14 @@ export function selectFleetEntries(fleet) {
  * row identity lives in `renderFleetRowLines` alone.
  */
 export function formatWorkIdentity(view) {
-  return `issue ${view?.issue_ref ?? view?.issue_id ?? '—'} · ${view?.resolved_model ?? '?model'}${view?.thinking_level ? ` · ${view.thinking_level}` : ''}`;
+  // Detail-head identity begins with executor:<slug> (SPECIALISTS-93): the
+  // specialist name plus the activation slug (activation_id minus its 'act:'
+  // prefix, mirroring fleetRowLine). Absent either field, output is unchanged.
+  const slug = typeof view?.activation_id === 'string' && view.activation_id.startsWith('act:')
+    ? view.activation_id.slice(4)
+    : null;
+  const identity = view?.specialist && slug ? `${view.specialist}:${slug} · ` : '';
+  return `${identity}issue ${view?.issue_ref ?? view?.issue_id ?? '—'} · ${view?.resolved_model ?? '?model'}${view?.thinking_level ? ` · ${view.thinking_level}` : ''}`;
 }
 
 /**
