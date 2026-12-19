@@ -3885,6 +3885,46 @@ describe('pre-scripts and curated extensions (SPECIALISTS-6)', () => {
       expect(message.toLowerCase()).toMatch(/remove|enablement/);
     });
 
+    it('resolves a github: shorthand source to the same checkout cache (SPECIALISTS-3599)', () => {
+      const agentDir = '/fake/agent';
+      const checkout = join(agentDir, 'git', GIT_SPEC);
+      expect(resolveGitExtensionSource('github:alonw0/pi-claude-link', gitEnv(agentDir, [checkout]))).toBe(checkout);
+      // Ref stripped for the cache join: pi reconciles the ref inside the checkout.
+      expect(resolveGitExtensionSource('github:alonw0/pi-claude-link@v1', gitEnv(agentDir, [checkout]))).toBe(checkout);
+    });
+
+    it('github: shorthand keeps the skip path for absent checkout, missing manifest, and malformed specs', () => {
+      const agentDir = '/fake/agent';
+      const checkout = join(agentDir, 'git', GIT_SPEC);
+      expect(resolveGitExtensionSource('github:alonw0/pi-claude-link', gitEnv(agentDir, []))).toBeNull();
+      expect(resolveGitExtensionSource('github:alonw0/pi-claude-link', gitEnv(undefined, [checkout]))).toBeNull();
+      expect(resolveGitExtensionSource('github:alonw0', gitEnv(agentDir, [checkout]))).toBeNull();
+      expect(resolveGitExtensionSource('github:alonw0/pi-claude-link/extra', gitEnv(agentDir, [checkout]))).toBeNull();
+      expect(resolveGitExtensionSource('github:../evil', gitEnv(agentDir, [join(agentDir, 'evil')]))).toBeNull();
+      expect(resolveGitExtensionSource('github:/abs/path', gitEnv(agentDir, ['/abs/path']))).toBeNull();
+      expect(resolveGitExtensionSource('github:', gitEnv(agentDir, [checkout]))).toBeNull();
+    });
+
+    it('resolves github: through the declared-source split and derives cache labels', () => {
+      const agentDir = '/fake/agent';
+      const checkout = join(agentDir, 'git', GIT_SPEC);
+      const GH_SOURCE = 'github:alonw0/pi-claude-link';
+      const { local, skipped } = resolveDeclaredExtensionSources(
+        [GH_SOURCE, GIT_SOURCE],
+        gitEnv(agentDir, [checkout]),
+      );
+      expect(local).toEqual([checkout, checkout]);
+      expect(skipped).toEqual([]);
+      // Pi labels path-loaded cache tools git:github.com/<owner>/<repo>; the
+      // declared verbatim form is expected alongside it (SPECIALISTS-3599).
+      expect(expectedRemoteExtensionLabels([GH_SOURCE], [])).toEqual([
+        'git:github.com/alonw0/pi-claude-link',
+        GH_SOURCE,
+      ]);
+      expect(expectedRemoteExtensionLabels([GH_SOURCE], [GH_SOURCE])).toEqual([]);
+      expect(expectedRemoteExtensionLabels([GIT_SOURCE], [])).toEqual([GIT_SOURCE]);
+    });
+
     it('skipped messages for http/https/ssh also name the source and the remedy', () => {
       for (const source of ['https://example.com/ext', 'http://example.com/ext', 'ssh:example.com/ext']) {
         const message = formatSkippedExtensionSourceMessage(source);

@@ -28709,12 +28709,8 @@ function resolveNpmExtensionSource(source, env = defaultExtensionSourceResolutio
   return env.globalNodeModulesDirs().map((root) => join23(root, packageName)).find(env.manifestExists) ?? null;
 }
 function resolveGitExtensionSource(source, env = defaultExtensionSourceResolutionEnv) {
-  if (!source.startsWith("git:"))
-    return null;
-  const spec = source.slice("git:".length);
+  const spec = gitCacheSpecForSource(source);
   if (!spec)
-    return null;
-  if (spec.includes("..") || spec.startsWith("/") || spec.startsWith("\\"))
     return null;
   const agentDir = env.piAgentDir?.();
   if (!agentDir)
@@ -28722,9 +28718,42 @@ function resolveGitExtensionSource(source, env = defaultExtensionSourceResolutio
   const checkoutPath = join23(agentDir, "git", spec);
   return env.manifestExists(checkoutPath) ? checkoutPath : null;
 }
+function gitCacheSpecForSource(source) {
+  if (source.startsWith("github:")) {
+    const rest = source.slice("github:".length);
+    const match = /^([^/\s]+)\/([^/\s@]+)(?:@\S+)?$/.exec(rest);
+    if (!match)
+      return null;
+    const owner = match[1];
+    const repo = match[2];
+    if (owner === ".." || repo === ".." || rest.includes(".."))
+      return null;
+    return `github.com/${owner}/${repo}`;
+  }
+  if (!source.startsWith("git:"))
+    return null;
+  const spec = source.slice("git:".length);
+  if (!spec)
+    return null;
+  if (spec.includes("..") || spec.startsWith("/") || spec.startsWith("\\"))
+    return null;
+  return spec;
+}
 function expectedRemoteExtensionLabels(declaredSources, skippedSources) {
   const skipped = new Set(skippedSources);
-  return declaredSources.filter((source) => source.startsWith("git:") && !skipped.has(source));
+  const labels = [];
+  for (const source of declaredSources) {
+    if (skipped.has(source))
+      continue;
+    if (source.startsWith("git:")) {
+      labels.push(source);
+    } else if (source.startsWith("github:")) {
+      const cacheSpec = gitCacheSpecForSource(source);
+      if (cacheSpec)
+        labels.push(`git:${cacheSpec}`, source);
+    }
+  }
+  return [...new Set(labels)];
 }
 function formatSkippedExtensionSourceMessage(source) {
   return `[specialists] native activation: extension source '${source}' has no local checkout; ` + "the in-process resource loader cannot load it, so it is not injected. " + `To load it, install it with pi so a local checkout exists, or remove the enablement.

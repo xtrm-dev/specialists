@@ -463,7 +463,7 @@ export function resolveNpmExtensionSource(
 }
 
 /**
- * Resolve a declared `git:<spec>` source to pi's checkout cache.
+ * Resolve a declared `git:<spec>` or `github:<owner>/<repo>` source to pi's checkout cache.
  *
  * The mapping is the spec minus the scheme, joined under the agent directory pi itself
  * maintains: `git:github.com/alonw0/pi-claude-link` → `<agentDir>/git/github.com/alonw0/pi-claude-link`
@@ -480,15 +480,38 @@ export function resolveGitExtensionSource(
   source: string,
   env: ExtensionSourceResolutionEnv = defaultExtensionSourceResolutionEnv,
 ): string | null {
+  const spec = gitCacheSpecForSource(source);
+  if (!spec) return null;
+  const agentDir = env.piAgentDir?.();
+  if (!agentDir) return null;
+  const checkoutPath = join(agentDir, 'git', spec);
+  return env.manifestExists(checkoutPath) ? checkoutPath : null;
+}
+
+/**
+ * Map a declared remote source to its pi checkout-cache spec (`<agentDir>/git/<spec>`),
+ * or null when the source has no cache form. `git:<spec>` maps verbatim; the `github:`
+ * shorthand (SPECIALISTS-3599) maps `github:<owner>/<repo>[@<ref>]` to
+ * `github.com/<owner>/<repo>` — pi's cache layout has no `@<ref>` directory component
+ * (the ref is reconciled inside the checkout), so the ref is stripped for the join.
+ * Malformed shorthand (not exactly owner/repo) and cache-escaping specs never resolve.
+ */
+export function gitCacheSpecForSource(source: string): string | null {
+  if (source.startsWith('github:')) {
+    const rest = source.slice('github:'.length);
+    const match = /^([^/\s]+)\/([^/\s@]+)(?:@\S+)?$/.exec(rest);
+    if (!match) return null;
+    const owner = match[1];
+    const repo = match[2];
+    if (owner === '..' || repo === '..' || rest.includes('..')) return null;
+    return `github.com/${owner}/${repo}`;
+  }
   if (!source.startsWith('git:')) return null;
   const spec = source.slice('git:'.length);
   if (!spec) return null;
   // Never let a crafted spec escape the cache root (`git:../evil`, absolute paths).
   if (spec.includes('..') || spec.startsWith('/') || spec.startsWith('\\')) return null;
-  const agentDir = env.piAgentDir?.();
-  if (!agentDir) return null;
-  const checkoutPath = join(agentDir, 'git', spec);
-  return env.manifestExists(checkoutPath) ? checkoutPath : null;
+  return spec;
 }
 
 /**
@@ -506,7 +529,22 @@ export function expectedRemoteExtensionLabels(
   skippedSources: readonly string[],
 ): string[] {
   const skipped = new Set(skippedSources);
-  return declaredSources.filter((source) => source.startsWith('git:') && !skipped.has(source));
+  const labels: string[] = [];
+  for (const source of declaredSources) {
+    if (skipped.has(source)) continue;
+    if (source.startsWith('git:')) {
+      labels.push(source);
+    } else if (source.startsWith('github:')) {
+      // Pi labels path-loaded cache tools from the cache path
+      // (`git:github.com/<owner>/<repo>`, ref-free); the declared verbatim
+      // form is included too. Both derive solely from a declared, resolved
+      // `github:` source — attribution stays bound to the declared set
+      // (SPECIALISTS-3599).
+      const cacheSpec = gitCacheSpecForSource(source);
+      if (cacheSpec) labels.push(`git:${cacheSpec}`, source);
+    }
+  }
+  return [...new Set(labels)];
 }
 
 /**
@@ -527,10 +565,10 @@ export function formatSkippedExtensionSourceMessage(source: string): string {
 /**
  * Split declared `execution.extensions` sources into the ones the in-process resource
  * loader can take and the ones it cannot. Local paths pass through untouched; `npm:`
- * sources are resolved to their installed directory when possible; `git:` sources are
- * resolved to pi's checkout cache (`<agentDir>/git/<spec>`) when the checkout exists;
- * everything else non-local (`http:`, `https:`, `ssh:`, uninstalled `npm:`, `git:` with
- * no checkout) is skipped.
+ * sources are resolved to their installed directory when possible; `git:` sources and
+ * the `github:` shorthand are resolved to pi's checkout cache (`<agentDir>/git/<spec>`)
+ * when the checkout exists; everything else non-local (`http:`, `https:`, `ssh:`,
+ * uninstalled `npm:`, `git:`/`github:` with no checkout) is skipped.
  */
 export function resolveDeclaredExtensionSources(
   sources: readonly string[],
