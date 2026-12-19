@@ -375,6 +375,54 @@ describe('observability-sqlite', () => {
     });
   });
 
+  describe('concurrent appendEvent/appendForensicEvent seq allocation (SPECIALISTS-1866)', () => {
+    it('keeps forensic+timeline seqs unique under interleaved two-client appends', () => {
+      const clientA = createClient();
+      const location = resolveObservabilityDbLocation(tempRoot);
+      const clientB = createObservabilitySqliteClientAtPath(location.dbPath)!;
+      try {
+        const jobId = 'job-interleave-1866';
+        clientA.upsertStatus({
+          id: jobId, specialist: 'executor', status: 'running',
+          started_at_ms: Date.now(), bead_id: 'bead-1866',
+        } as never);
+
+        // Mimic supervisor assignTimelineSeq: in-memory counter presets seq.
+        let nextTimelineSeq = 1;
+        const iterations = 60;
+        for (let i = 0; i < iterations; i++) {
+          clientA.appendEvent(jobId, 'executor', 'bead-1866', {
+            t: Date.now(), type: 'meta', phase: 'gitnexus_analyze_start_failed', seq: nextTimelineSeq++, i,
+          } as never);
+          clientB.appendForensicEvent(jobId, 'executor', 'bead-1866', createForensicEvent({
+            event_family: 'job',
+            event_name: 'job.turn',
+            resource: { service_name: 'interleave-test' },
+            correlation: { job_id: jobId },
+            body: { i },
+          }));
+        }
+
+        db = new Database(location.dbPath);
+        const forensicDupes = db.query(
+          'SELECT seq, COUNT(*) AS c FROM specialist_forensic_events WHERE job_id = ? GROUP BY seq HAVING c > 1',
+        ).all(jobId);
+        expect(forensicDupes).toEqual([]);
+        const timelineDupes = db.query(
+          'SELECT seq, COUNT(*) AS c FROM specialist_events WHERE job_id = ? GROUP BY seq HAVING c > 1',
+        ).all(jobId);
+        expect(timelineDupes).toEqual([]);
+        const forensicCount = db.query('SELECT COUNT(*) AS c FROM specialist_forensic_events WHERE job_id = ?').get(jobId) as { c: number };
+        const timelineCount = db.query('SELECT COUNT(*) AS c FROM specialist_events WHERE job_id = ?').get(jobId) as { c: number };
+        // Every append landed exactly once: no retry duplicates, no losses.
+        expect(timelineCount.c).toBe(iterations);
+        expect(forensicCount.c).toBe(iterations * 2); // timeline mirrors + direct forensic appends
+      } finally {
+        clientB.close();
+      }
+    });
+  });
+
   describe('upsertNodeMemory', () => {
     it('inserts memory rows without entry_id and preserves sort order', () => {
       const client = createClient();

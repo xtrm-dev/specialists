@@ -2264,14 +2264,31 @@ class SqliteClient implements ObservabilitySqliteClient {
     identity?: ObservabilityIdentityProjection,
   ): void {
     withRetry(() => {
-      this.writeEventRow(jobId, specialist, beadId, event, identity);
+      // Transactional seq allocation + both inserts (SPECIALISTS-1866): the
+      // candidate is chosen and both rows land atomically, so a concurrent
+      // writer (native sink in another process) serializes on the write lock
+      // instead of winning the MAX+1 race between check and insert. A retry
+      // after a lost race re-runs the whole transaction — no half-committed
+      // timeline row to duplicate. Nested calls (upsertStatusWith*) join via
+      // savepoint semantics of bun:sqlite transactions.
+      const transaction = this.db.transaction(() => {
+        this.writeEventRow(jobId, specialist, beadId, event, identity);
+      });
+      transaction();
     }, 'appendEvent');
   }
 
   appendForensicEvent(jobId: string, specialist: string, beadId: string | undefined, forensicEvent: ForensicEvent): void {
     withRetry(() => {
-      const seq = typeof forensicEvent.seq === 'number' && forensicEvent.seq > 0 ? forensicEvent.seq : this.getNextForensicEventSeq(jobId);
-      this.insertForensicEventRow(jobId, seq, forensicEvent);
+      // Allocation + insert in one transaction (SPECIALISTS-1866): the
+      // MAX(seq)+1 candidate cannot be taken by a concurrent writer between
+      // computation and insert. Preset-seq collision stays fail-visible by
+      // contract (existing test): no production caller presets seq here.
+      const transaction = this.db.transaction(() => {
+        const seq = typeof forensicEvent.seq === 'number' && forensicEvent.seq > 0 ? forensicEvent.seq : this.getNextForensicEventSeq(jobId);
+        this.insertForensicEventRow(jobId, seq, forensicEvent);
+      });
+      transaction();
     }, 'appendForensicEvent');
   }
 

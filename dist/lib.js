@@ -18081,13 +18081,19 @@ class SqliteClient {
   }
   appendEvent(jobId, specialist, beadId, event, identity) {
     withRetry(() => {
-      this.writeEventRow(jobId, specialist, beadId, event, identity);
+      const transaction = this.db.transaction(() => {
+        this.writeEventRow(jobId, specialist, beadId, event, identity);
+      });
+      transaction();
     }, "appendEvent");
   }
   appendForensicEvent(jobId, specialist, beadId, forensicEvent) {
     withRetry(() => {
-      const seq = typeof forensicEvent.seq === "number" && forensicEvent.seq > 0 ? forensicEvent.seq : this.getNextForensicEventSeq(jobId);
-      this.insertForensicEventRow(jobId, seq, forensicEvent);
+      const transaction = this.db.transaction(() => {
+        const seq = typeof forensicEvent.seq === "number" && forensicEvent.seq > 0 ? forensicEvent.seq : this.getNextForensicEventSeq(jobId);
+        this.insertForensicEventRow(jobId, seq, forensicEvent);
+      });
+      transaction();
     }, "appendForensicEvent");
   }
   recordBranchIntegration(event) {
