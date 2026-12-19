@@ -2269,8 +2269,11 @@ class SqliteClient implements ObservabilitySqliteClient {
       // writer (native sink in another process) serializes on the write lock
       // instead of winning the MAX+1 race between check and insert. A retry
       // after a lost race re-runs the whole transaction — no half-committed
-      // timeline row to duplicate. Nested calls (upsertStatusWith*) join via
-      // savepoint semantics of bun:sqlite transactions.
+      // timeline row to duplicate. Callers needing status+event atomicity
+      // (upsertStatusWithEvent/upsertStatusWithEvents/
+      // upsertStatusWithEventAndResult) call writeEventRow directly inside
+      // their own transactions, so no production caller nests appendEvent;
+      // if one ever did, bun:sqlite transactions nest via savepoints.
       const transaction = this.db.transaction(() => {
         this.writeEventRow(jobId, specialist, beadId, event, identity);
       });

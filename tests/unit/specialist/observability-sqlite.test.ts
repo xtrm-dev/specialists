@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { Database } from 'bun:sqlite';
-import { existsSync, rmSync, mkdirSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -376,51 +377,165 @@ describe('observability-sqlite', () => {
   });
 
   describe('concurrent appendEvent/appendForensicEvent seq allocation (SPECIALISTS-1866)', () => {
-    it('keeps forensic+timeline seqs unique under interleaved two-client appends', () => {
-      const clientA = createClient();
+    // True-concurrency regression: in-process interleaving cannot race
+    // (append calls are synchronous), so writers run as subprocesses.
+    // A third process cycles BEGIN IMMEDIATE / hold 25ms / rollback
+    // against the same DB file; writers compute their seq candidate
+    // during a hold (WAL readers are not blocked), then thundering-herd
+    // into the insert on release. Pre-fix (non-transactional appendEvent)
+    // the loser inserts its timeline row, loses the forensic UNIQUE race,
+    // and its retry leaves that timeline row orphaned: exact timeline
+    // count fails (observed +4..+12 rows over 300 iterations against the
+    // pre-fix src). Post-fix the whole append rolls back and the retry
+    // lands exactly once.
+    it('keeps appends exactly-once under subprocess writers plus a lock holder', async () => {
+      const client = createClient();
       const location = resolveObservabilityDbLocation(tempRoot);
-      const clientB = createObservabilitySqliteClientAtPath(location.dbPath)!;
-      try {
-        const jobId = 'job-interleave-1866';
-        clientA.upsertStatus({
-          id: jobId, specialist: 'executor', status: 'running',
-          started_at_ms: Date.now(), bead_id: 'bead-1866',
-        } as never);
+      const jobId = 'job-concurrent-1866';
+      client.upsertStatus({
+        id: jobId, specialist: 'executor', status: 'running',
+        started_at_ms: Date.now(), bead_id: 'bead-1866',
+      } as never);
 
-        // Mimic supervisor assignTimelineSeq: in-memory counter presets seq.
-        let nextTimelineSeq = 1;
-        const iterations = 60;
-        for (let i = 0; i < iterations; i++) {
-          clientA.appendEvent(jobId, 'executor', 'bead-1866', {
-            t: Date.now(), type: 'meta', phase: 'gitnexus_analyze_start_failed', seq: nextTimelineSeq++, i,
-          } as never);
-          clientB.appendForensicEvent(jobId, 'executor', 'bead-1866', createForensicEvent({
-            event_family: 'job',
-            event_name: 'job.turn',
-            resource: { service_name: 'interleave-test' },
-            correlation: { job_id: jobId },
-            body: { i },
-          }));
-        }
+      const repoRoot = process.cwd();
+      const observabilitySrcPath = join(repoRoot, 'src/specialist/observability-sqlite.ts');
+      const forensicSrcPath = join(repoRoot, 'src/specialist/forensic-events.ts');
+      const iterations = 300;
 
-        db = new Database(location.dbPath);
-        const forensicDupes = db.query(
-          'SELECT seq, COUNT(*) AS c FROM specialist_forensic_events WHERE job_id = ? GROUP BY seq HAVING c > 1',
-        ).all(jobId);
-        expect(forensicDupes).toEqual([]);
-        const timelineDupes = db.query(
-          'SELECT seq, COUNT(*) AS c FROM specialist_events WHERE job_id = ? GROUP BY seq HAVING c > 1',
-        ).all(jobId);
-        expect(timelineDupes).toEqual([]);
-        const forensicCount = db.query('SELECT COUNT(*) AS c FROM specialist_forensic_events WHERE job_id = ?').get(jobId) as { c: number };
-        const timelineCount = db.query('SELECT COUNT(*) AS c FROM specialist_events WHERE job_id = ?').get(jobId) as { c: number };
-        // Every append landed exactly once: no retry duplicates, no losses.
-        expect(timelineCount.c).toBe(iterations);
-        expect(forensicCount.c).toBe(iterations * 2); // timeline mirrors + direct forensic appends
-      } finally {
-        clientB.close();
-      }
-    });
+      const writerASource = `
+import { writeFileSync } from 'node:fs';
+import { createObservabilitySqliteClientAtPath } from ${JSON.stringify(observabilitySrcPath)};
+const [dbPath, jobId, iterationsText, outPath] = process.argv.slice(2);
+const client = createObservabilitySqliteClientAtPath(dbPath);
+if (!client) throw new Error('writer A: failed to open db');
+let failures = 0;
+const firstErrors: string[] = [];
+let nextTimelineSeq = 1;
+for (let i = 0; i < Number(iterationsText); i++) {
+  Bun.sleepSync(3);
+  try {
+    client.appendEvent(jobId, 'executor', 'bead-1866', { t: Date.now(), type: 'meta', phase: 'gitnexus_analyze_start_failed', seq: nextTimelineSeq++, i } as never);
+  } catch (error) {
+    failures++;
+    if (firstErrors.length < 3) firstErrors.push(String(error).slice(0, 300));
+  }
+}
+writeFileSync(outPath, JSON.stringify({ writer: 'A', failures, firstErrors }));
+client.close();
+`;
+
+      const writerBSource = `
+import { writeFileSync } from 'node:fs';
+import { createObservabilitySqliteClientAtPath } from ${JSON.stringify(observabilitySrcPath)};
+import { createForensicEvent } from ${JSON.stringify(forensicSrcPath)};
+const [dbPath, jobId, iterationsText, outPath] = process.argv.slice(2);
+const client = createObservabilitySqliteClientAtPath(dbPath);
+if (!client) throw new Error('writer B: failed to open db');
+let failures = 0;
+const firstErrors: string[] = [];
+for (let i = 0; i < Number(iterationsText); i++) {
+  Bun.sleepSync(3);
+  try {
+    client.appendForensicEvent(jobId, 'executor', 'bead-1866', createForensicEvent({
+      event_family: 'job',
+      event_name: 'job.turn',
+      resource: { service_name: 'interleave-test' },
+      correlation: { job_id: jobId },
+      body: { i },
+    }));
+  } catch (error) {
+    failures++;
+    if (firstErrors.length < 3) firstErrors.push(String(error).slice(0, 300));
+  }
+}
+writeFileSync(outPath, JSON.stringify({ writer: 'B', failures, firstErrors }));
+client.close();
+`;
+
+      const holderSource = `
+import { Database } from 'bun:sqlite';
+import { existsSync, writeFileSync } from 'node:fs';
+const [dbPath, stopPath, outPath] = process.argv.slice(2);
+const holderDb = new Database(dbPath);
+holderDb.run('PRAGMA busy_timeout=5000');
+let cycles = 0;
+while (!existsSync(stopPath)) {
+  try {
+    holderDb.run('BEGIN IMMEDIATE');
+    Bun.sleepSync(25);
+    holderDb.run('ROLLBACK');
+    cycles++;
+  } catch {
+    try { holderDb.run('ROLLBACK'); } catch { /* ignore */ }
+    Bun.sleepSync(1);
+  }
+  Bun.sleepSync(300);
+}
+writeFileSync(outPath, JSON.stringify({ cycles }));
+holderDb.close();
+`;
+
+      const scriptPaths = {
+        writerA: join(tempRoot, 'writer-a.ts'),
+        writerB: join(tempRoot, 'writer-b.ts'),
+        holder: join(tempRoot, 'lock-holder.ts'),
+      };
+      writeFileSync(scriptPaths.writerA, writerASource);
+      writeFileSync(scriptPaths.writerB, writerBSource);
+      writeFileSync(scriptPaths.holder, holderSource);
+      const stopPath = join(tempRoot, 'holder-stop');
+      const summaryPaths = {
+        writerA: join(tempRoot, 'writer-a.json'),
+        writerB: join(tempRoot, 'writer-b.json'),
+        holder: join(tempRoot, 'holder.json'),
+      };
+
+      const runProcess = (args: readonly string[]) => new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
+        const child = spawn('bun', [...args], { cwd: repoRoot });
+        let stdout = '';
+        let stderr = '';
+        child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
+        child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
+        child.on('close', (code) => resolve({ code: code ?? -1, stdout, stderr }));
+      });
+
+      const holderRun = runProcess(['run', scriptPaths.holder, location.dbPath, stopPath, summaryPaths.holder]);
+      const [writerARun, writerBRun] = await Promise.all([
+        runProcess(['run', scriptPaths.writerA, location.dbPath, jobId, String(iterations), summaryPaths.writerA]),
+        runProcess(['run', scriptPaths.writerB, location.dbPath, jobId, String(iterations), summaryPaths.writerB]),
+      ]);
+      writeFileSync(stopPath, 'stop');
+      const holderResult = await holderRun;
+
+      expect(holderResult.code, holderResult.stderr).toBe(0);
+      expect(writerARun.code, writerARun.stderr).toBe(0);
+      expect(writerBRun.code, writerBRun.stderr).toBe(0);
+
+      const readSummary = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T;
+      const writerASummary = readSummary<{ failures: number; firstErrors: string[] }>(summaryPaths.writerA);
+      const writerBSummary = readSummary<{ failures: number; firstErrors: string[] }>(summaryPaths.writerB);
+      const holderSummary = readSummary<{ cycles: number }>(summaryPaths.holder);
+      expect(holderSummary.cycles).toBeGreaterThan(0);
+      expect(writerASummary.firstErrors).toEqual([]);
+      expect(writerBSummary.firstErrors).toEqual([]);
+      expect(writerASummary.failures).toBe(0);
+      expect(writerBSummary.failures).toBe(0);
+
+      db = new Database(location.dbPath);
+      const forensicDupes = db.query(
+        'SELECT seq, COUNT(*) AS c FROM specialist_forensic_events WHERE job_id = ? GROUP BY seq HAVING c > 1',
+      ).all(jobId);
+      expect(forensicDupes).toEqual([]);
+      const timelineDupes = db.query(
+        'SELECT seq, COUNT(*) AS c FROM specialist_events WHERE job_id = ? GROUP BY seq HAVING c > 1',
+      ).all(jobId);
+      expect(timelineDupes).toEqual([]);
+      const forensicCount = db.query('SELECT COUNT(*) AS c FROM specialist_forensic_events WHERE job_id = ?').get(jobId) as { c: number };
+      const timelineCount = db.query('SELECT COUNT(*) AS c FROM specialist_events WHERE job_id = ?').get(jobId) as { c: number };
+      // Every append landed exactly once: no retry duplicates, no losses.
+      expect(timelineCount.c).toBe(iterations);
+      expect(forensicCount.c).toBe(iterations * 2); // timeline mirrors + direct forensic appends
+    }, 30_000);
   });
 
   describe('upsertNodeMemory', () => {
