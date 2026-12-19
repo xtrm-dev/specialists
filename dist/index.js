@@ -104209,7 +104209,8 @@ class NativeActivationHost {
           workspace: record.snapshot.workspace,
           activationId,
           attemptId,
-          specialist: record.snapshot.specialist
+          specialist: record.snapshot.specialist,
+          ...record.snapshot.leaseWaiver ? { leaseWaiver: true } : {}
         });
       } catch (error) {
         if (error instanceof DispatchRejectedError) {
@@ -104612,7 +104613,8 @@ class NativeActivationHost {
           workspace: record.snapshot.workspace,
           activationId,
           attemptId,
-          specialist: record.snapshot.specialist
+          specialist: record.snapshot.specialist,
+          ...record.snapshot.leaseWaiver ? { leaseWaiver: true } : {}
         });
       } catch (error) {
         if (error instanceof DispatchRejectedError) {
