@@ -23372,6 +23372,14 @@ class SpecialistLoader {
     }
     return null;
   }
+  listLayerFiles(name) {
+    return this.findLayerHits(name).map((hit) => ({
+      scope: hit.dir.scope,
+      source: hit.dir.source,
+      filePath: hit.resolved.filePath,
+      deprecatedYaml: hit.resolved.deprecatedYaml
+    }));
+  }
   findLayerHits(name) {
     const hits = [];
     const seenScopes = new Set;

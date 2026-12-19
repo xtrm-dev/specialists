@@ -150,6 +150,19 @@ export declare class SpecialistLoader {
     private getScanDirs;
     private toJson;
     private resolveSpecialistPath;
+    /**
+     * Public layer-file listing for provenance tooling (SPECIALISTS-129): every
+     * layer holding a file for `name`, base-first (package → home → repo user),
+     * with the scope/source/path the merge itself uses. The global user.json
+     * layer is not a file-per-specialist hit and is resolved by callers through
+     * global-config directly.
+     */
+    listLayerFiles(name: string): Array<{
+        scope: SpecialistSummary['scope'];
+        source: SpecialistSummary['source'];
+        filePath: string;
+        deprecatedYaml: boolean;
+    }>;
     /** Find every layer that has a file for `name`, ordered base-first (package → home → repo user). */
     private findLayerHits;
     /**
@@ -211,5 +224,6 @@ export declare class SpecialistLoader {
 }
 /** Extract the npm package identity from an enabled `npm:<name>[@<spec>]` source key, or null. */
 export declare function parseNpmSourceName(key: string): string | null;
+export declare function readDottedPath(obj: Record<string, unknown>, dotted: string): unknown;
 export {};
 //# sourceMappingURL=loader.d.ts.map

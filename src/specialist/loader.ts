@@ -427,6 +427,22 @@ export class SpecialistLoader {
     return null;
   }
 
+  /**
+   * Public layer-file listing for provenance tooling (SPECIALISTS-129): every
+   * layer holding a file for `name`, base-first (package → home → repo user),
+   * with the scope/source/path the merge itself uses. The global user.json
+   * layer is not a file-per-specialist hit and is resolved by callers through
+   * global-config directly.
+   */
+  listLayerFiles(name: string): Array<{ scope: SpecialistSummary['scope']; source: SpecialistSummary['source']; filePath: string; deprecatedYaml: boolean }> {
+    return this.findLayerHits(name).map((hit) => ({
+      scope: hit.dir.scope,
+      source: hit.dir.source,
+      filePath: hit.resolved.filePath,
+      deprecatedYaml: hit.resolved.deprecatedYaml,
+    }));
+  }
+
   /** Find every layer that has a file for `name`, ordered base-first (package → home → repo user). */
   private findLayerHits(name: string): Array<{ dir: ScanDir; resolved: ResolvedSpecPath }> {
     const hits: Array<{ dir: ScanDir; resolved: ResolvedSpecPath }> = [];
@@ -960,7 +976,7 @@ function rejectNpmSourceCollisions(specialist: string, extensions: Record<string
   }
 }
 
-function readDottedPath(obj: Record<string, unknown>, dotted: string): unknown {
+export function readDottedPath(obj: Record<string, unknown>, dotted: string): unknown {
   const parts = dotted.split('.');
   let cur: unknown = obj;
   for (const part of parts) {

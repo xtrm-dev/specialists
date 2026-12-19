@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { parseArgs, resolveSurfaceModel } from '../../../src/cli/view.js';
 
+describe('view --json (SPECIALISTS-129)', () => {
+  it('parses --json on single and --all forms', () => {
+    expect(parseArgs(['executor', '--json']).json).toBe(true);
+    expect(parseArgs(['--all', '--json']).json).toBe(true);
+    expect(parseArgs(['executor']).json).toBe(false);
+  });
+
+  it('rejects --json combined with --raw/--section/--surface', () => {
+    expect(() => parseArgs(['executor', '--json', '--raw'])).toThrow(/--raw cannot be combined with --json/);
+    expect(() => parseArgs(['executor', '--json', '--section', 'execution'])).toThrow(/--section cannot be combined with --json/);
+    expect(() => parseArgs(['executor', '--json', '--surface', 'pi'])).toThrow(/--surface cannot be combined with --json/);
+  });
+});
+
 describe('view --surface', () => {
   it('parses the optional surface and prefers its configured model', () => {
     expect(parseArgs(['debugger', '--surface', 'claude']).surface).toBe('claude');
