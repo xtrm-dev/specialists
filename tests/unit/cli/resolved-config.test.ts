@@ -83,6 +83,30 @@ describe('resolved-config builder (SPECIALISTS-129)', () => {
     expect(timeout).toMatchObject({ value: 999000, sourceLayer: 'home', inherited: false });
   });
 
+  it('null user override inherits: pre-block true still attributes claude_bridge to the block (SPECIALISTS-129 review round 2)', async () => {
+    // Home layer sets claude_bridge=true; repo user layer sets null (= inherit
+    // in the loader merge, so true survives); unlisted block then forces
+    // false. Provenance must name the block, skipping the null leaf.
+    const homeUserDir = join(home, '.specialists', 'user');
+    mkdirSync(homeUserDir, { recursive: true });
+    writeFileSync(join(homeUserDir, 'executor.specialist.json'), JSON.stringify({
+      specialist: { metadata: { name: 'executor' }, execution: { claude_bridge: true } },
+    }, null, 2));
+    const repoUserPath = join(cwd, '.specialists', 'user', 'executor.specialist.json');
+    writeFileSync(repoUserPath, JSON.stringify({
+      specialist: { metadata: { name: 'executor' }, execution: { claude_bridge: null } },
+    }, null, 2));
+    writeFileSync(join(xdg, 'specialists', 'user.json'), JSON.stringify({
+      executor: { execution: { thinking_level: 'high' } },
+      claude_bridge: { enabled: true, specialists: ['someone-else'], default_model: 'claude-bridge/block-model' },
+    }));
+
+    const loader = new SpecialistLoader({ projectDir: cwd, homeDir: home });
+    const view = await buildResolvedConfigView(loader, 'executor');
+    const bridge = view!.fields.find((f) => f.path === 'execution.claude_bridge');
+    expect(bridge).toMatchObject({ value: false, sourceLayer: 'claude-bridge-block' });
+  });
+
   it('does not attribute model to the claude-bridge block when unlisted (SPECIALISTS-129 review round 1)', async () => {
     // Block present and enabled, but executor is NOT listed: the loader never
     // overwrites model, so provenance must stay with the winning layer.
