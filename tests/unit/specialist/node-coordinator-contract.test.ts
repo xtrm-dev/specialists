@@ -1,31 +1,29 @@
-// ISSUE: SPECIALISTS-121 — quarantined from the default test baseline.
 import { readFileSync } from 'node:fs';
-import { buildCoordinatorOutputJsonSchema } from '../../../src/specialist/node-contract.js';
+import { describe, expect, it } from 'vitest';
+import * as nodeContract from '../../../src/specialist/node-contract.js';
 
+/**
+ * SPECIALISTS-1882 decision pin: node-coordinator deliberately declares NO
+ * prompt.output_schema. The coordinator runs command-driven via sp node
+ * (its system prompt forbids contract JSON as final output), and no runtime
+ * consumer parses coordinator output as JSON — NodeSupervisor embeds the
+ * result text verbatim. The structured-output schema + builder were removed
+ * deliberately in b709d377 ("remove JSON schema parsing"); this test replaces
+ * the obsolete expectation that they exist. If a future design reintroduces
+ * structured coordinator output, this pin must be revisited deliberately.
+ */
 describe('node coordinator config contract', () => {
-  it('config output schema declares constrained autonomy actions and phases', () => {
+  it('declares a prompt block with no output_schema (deliberate, SPECIALISTS-1882)', () => {
     const raw = readFileSync('config/specialists/node-coordinator.specialist.json', 'utf8');
     const config = JSON.parse(raw);
-    const schema = config.specialist.prompt.output_schema;
+    const prompt = config.specialist.prompt;
 
-    expect(schema.required).toEqual(['summary', 'node_status', 'phases', 'memory_patch', 'actions', 'validation']);
-    expect(schema.properties.node_status.enum).toEqual(['in_progress', 'complete', 'blocked', 'aborted']);
-    expect(schema.properties.phases.items.properties.phase_kind.enum).toEqual([
-      'explore',
-      'design',
-      'impl',
-      'review',
-      'fix',
-      're_review',
-      'custom',
-    ]);
-
-    const actionTypes = (schema.properties.actions.items.oneOf as Array<any>)
-      .flatMap((variant) => variant.properties.type.enum)
-      .sort();
-    expect(actionTypes).toEqual(['complete_node', 'create_bead']);
-
-    const { ['x-schema-source']: _schemaSource, ...runtimeSchema } = schema;
-    expect(runtimeSchema).toEqual(buildCoordinatorOutputJsonSchema());
+    expect(prompt.system).toBeTruthy();
+    expect(prompt.task_template).toBeTruthy();
+    expect(prompt.system_prompt_mode).toBeTruthy();
+    expect(prompt.output_schema).toBeUndefined();
+    // The builder the old schema was generated from stays removed (b709d377).
+    expect('buildCoordinatorOutputJsonSchema' in nodeContract).toBe(false);
+    expect('coordinatorOutputSchema' in nodeContract).toBe(false);
   });
 });
