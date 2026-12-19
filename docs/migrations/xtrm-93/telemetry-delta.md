@@ -39,7 +39,7 @@
 |---|---|
 | Signals affected | CAP-TEL-075, plus every `attempt_id`-filtered forensic query |
 | Legacy | `` buildAttemptId → `${jobId}::attempt::${attemptNo}` `` (`obs-sqlite:386-388`); stored at `obs-sqlite:1634-1639` |
-| Native | `att:<activationId.slice(4)>:1` (`host:509`), advanced by `nativeAttemptIdForNo` → `att:<hex>:<n>` (`nat-obs:228-233`), on resume by `nextAttemptId` (`host:2260`) |
+| Native | `att:<activationId.slice(4)>:1` (`host:509`), advanced by `nativeAttemptIdForNo` → `att:<hex>:<n>` (`nat-obs:228-233`), on resume by `nextAttemptId` (`host:2260`) **[SUPERSEDED by SPECIALISTS-113/140: the sink adopts the host event's attemptId; only `nextAttemptId` at host retry/resume advances it. `nativeAttemptIdForNo` was deleted as dead code.]** |
 | What must change | Pick one. Recommended: keep both formats legal and make `attempt_no` the only ordering key. A parser that extracts the attempt number must use `attempt_no`, never a regex on `attempt_id`. |
 | Classification | **`SEMANTIC_EQUIVALENT_OK`**, conditional on removing any format parsing |
 | Justification | `attempt_id` is used as an opaque partition key: `idx_..._job_attempt` indexes it (`obs-sqlite:743-744`), `readForensicEvents` filters by equality, `ObservabilityIdentityProjection` passes it through (`obs-sqlite:1355-1360`). No code path in `src/` regexes it. |

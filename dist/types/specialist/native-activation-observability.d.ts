@@ -162,8 +162,6 @@ export { accumulateTokenUsage } from './session-metrics-contract.js';
 export declare function resultContent(result: unknown): string | undefined;
 /** Parse the stable trailing sequence from `att:<activation>:N`. */
 export declare function nativeAttemptNo(attemptId: string): number;
-/** Advance a runtime-owned attempt ID without replacing its identity namespace. */
-export declare function nativeAttemptIdForNo(initialAttemptId: string, attemptNo: number): string;
 /** Map native host lifecycle signals onto existing legacy timeline vocabulary. */
 export declare function mapNativeLifecycleEvent(event: NativeLifecycleEvent, context: NativeLifecycleProjectionContext, t?: number): TimelineEvent | null;
 /**

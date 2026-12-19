@@ -364,13 +364,6 @@ export function nativeAttemptNo(attemptId: string): number {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 1;
 }
 
-/** Advance a runtime-owned attempt ID without replacing its identity namespace. */
-export function nativeAttemptIdForNo(initialAttemptId: string, attemptNo: number): string {
-  const safeAttemptNo = Number.isSafeInteger(attemptNo) && attemptNo > 0 ? attemptNo : 1;
-  return /:\d+$/.test(initialAttemptId)
-    ? initialAttemptId.replace(/:\d+$/, `:${safeAttemptNo}`)
-    : `${initialAttemptId}:${safeAttemptNo}`;
-}
 
 /** Map native host lifecycle signals onto existing legacy timeline vocabulary. */
 export function mapNativeLifecycleEvent(
