@@ -44,7 +44,7 @@ const MULTILINE_FILE_PATHS = new Set([
   'specialist.prompt.task_template',
 ]);
 
-type Action = 'get' | 'set' | 'append' | 'remove' | 'list-presets' | 'preset';
+type Action = 'get' | 'set' | 'append' | 'remove' | 'list-presets' | 'preset' | 'fork';
 
 interface ParsedArgs {
   name?: string;
@@ -294,6 +294,11 @@ function parseArgs(argv: string[]): ParsedArgs {
 
   if (action === 'preset') {
     return { name, all, scope, dryRun, action, path, value, filePath, preset, forkFrom, global };
+  }
+
+  if (forkFrom && !path && action !== 'get') {
+    // Standalone fork as advertised in usage(): copy base to user layer, no field edit.
+    return { name, all, scope, dryRun, action: 'fork', forkFrom, global };
   }
 
   if (!path) {
@@ -546,6 +551,9 @@ function applyMutation(
 
 type EditableSpecialistSummary = Exclude<SpecialistSummary, { scope: 'package' }>;
 
+/** A fork target whose user-layer file does not exist yet (dry-run): content is virtual. */
+type ForkTarget = EditableSpecialistSummary & { virtualContent?: string };
+
 function printDryRun(filePath: string, before: string, after: string): void {
   console.log(`\n${bold(`[dry-run] ${filePath}`)}\n`);
   console.log(dim('--- current'));
@@ -579,18 +587,24 @@ function readJsonFile(filePath: string): Record<string, unknown> {
   }
 }
 
-function createUserFork(source: EditableSpecialistSummary, targetName: string): EditableSpecialistSummary {
+function createUserFork(source: EditableSpecialistSummary, targetName: string, dryRun = false): ForkTarget {
   if (source.scope === 'user') return source;
 
   const targetDir = join(process.cwd(), '.specialists', 'user');
-  mkdirSync(targetDir, { recursive: true });
   const targetFile = join(targetDir, `${targetName}.specialist.json`);
   const doc = readJsonFile(source.filePath) as { specialist?: { metadata?: Record<string, unknown> } };
   doc.specialist = doc.specialist ?? {};
   doc.specialist.metadata = doc.specialist.metadata ?? {};
   doc.specialist.metadata.name = targetName;
-  writeFileSync(targetFile, `${JSON.stringify(doc, null, 2)}
-`, 'utf-8');
+  const content = `${JSON.stringify(doc, null, 2)}
+`;
+  if (dryRun) {
+    // Dry-run must not write (SPECIALISTS-2319): carry the would-be fork
+    // content virtually; the edit loop reads it instead of the filesystem.
+    return { ...source, name: targetName, scope: 'user', source: 'user', filePath: targetFile, virtualContent: content };
+  }
+  mkdirSync(targetDir, { recursive: true });
+  writeFileSync(targetFile, content, 'utf-8');
 
   return { ...source, name: targetName, scope: 'user', source: 'user', filePath: targetFile };
 }
@@ -912,6 +926,19 @@ export async function run(): Promise<void> {
     return;
   }
 
+  if (args.action === 'fork') {
+    const sourceLoader = new SpecialistLoader();
+    const source = (await sourceLoader.list()).find(specialist => specialist.name === args.forkFrom);
+    if (!source) fail(`Error: fork source not found: ${args.forkFrom}`);
+    const target = createUserFork(source as EditableSpecialistSummary, args.name!, args.dryRun);
+    if (args.dryRun) {
+      printDryRun(target.filePath, '', target.virtualContent ?? readFileSync(target.filePath, 'utf-8'));
+      return;
+    }
+    console.log(`${green('✓')} ${bold(args.name!)}: forked from ${bold(args.forkFrom!)}${dim(` (${target.filePath})`)}`);
+    return;
+  }
+
   const resolvedPath = resolvePath(args.path!);
   let targets = args.forkFrom
     ? []
@@ -920,9 +947,9 @@ export async function run(): Promise<void> {
     const sourceLoader = new SpecialistLoader();
     const source = (await sourceLoader.list()).find(specialist => specialist.name === args.forkFrom);
     if (!source) fail(`Error: fork source not found: ${args.forkFrom}`);
-    targets = [createUserFork(source as EditableSpecialistSummary, args.name!)];
+    targets = [createUserFork(source as EditableSpecialistSummary, args.name!, args.dryRun)];
   } else if (targets.length === 1 && targets[0]!.scope !== 'user') {
-    targets = [createUserFork(targets[0]!, args.name!)];
+    targets = [createUserFork(targets[0]!, args.name!, args.dryRun)];
   }
 
   if (targets.length === 0) {
@@ -930,7 +957,7 @@ export async function run(): Promise<void> {
   }
 
   for (const target of targets) {
-    const raw = readFileSync(target.filePath, 'utf-8');
+    const raw = (target as ForkTarget).virtualContent ?? readFileSync(target.filePath, 'utf-8');
     let doc: Record<string, unknown>;
 
     try {
