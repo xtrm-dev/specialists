@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { existsSync, symlinkSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { spawnSync } from 'node:child_process';
 import type { SupervisorStatus } from '../../../src/specialist/supervisor.js';
@@ -186,26 +186,30 @@ describe('integration: specialists run', () => {
       30_000,
     );
 
+    // SPECIALISTS-4564: under full-suite parallel load the background supervisor can be
+    // descheduled between writing terminal status and its finally-block tmux cleanup, so
+    // allow the same 30s budget as the terminal-status wait. The assertion still requires
+    // eventual cleanup; only the budget (and the test timeout below, 10+5+30+30=75s of
+    // sequential waits plus spawn overhead) is widened.
     expect(await waitFor(
       async () => tmuxHasSession(tmuxSession),
       exists => !exists,
-      10_000,
+      30_000,
     )).toBe(false);
-  }, 45_000);
+  }, 120_000);
 
   it('falls back to detached spawn when tmux is unavailable, prints job id, and does not set tmux session', async () => {
     tempDir = createTempDir('specialists-int-run-bg-fallback-');
     await mkdir(join(tempDir, '.specialists', 'jobs'), { recursive: true });
     await writeSpecialist(tempDir, 'fallback-no-tmux');
 
-    const bunDir = dirname(process.execPath);
     const beforeFallbackTmuxSessions = hasTmux
       ? spawnSync('tmux', ['ls'], { encoding: 'utf-8' }).stdout
       : '';
 
     // SPECIALISTS-4564: simulate "tmux unavailable" with a PATH that symlinks
     // the tools the launch actually needs (bun/git/bash/coreutils) but NOT
-    // tmux. Restricting PATH to bunDir alone also stripped readlink/git, so
+    // tmux. Restricting PATH to a single tool directory also stripped readlink/git, so
     // the pi launcher died before the fallback path was ever reached.
     const fakeBin = join(tempDir, 'bin');
     await mkdir(fakeBin, { recursive: true });
