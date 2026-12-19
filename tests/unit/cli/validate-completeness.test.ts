@@ -17,7 +17,7 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..'
 const CLI_ENTRY = join(REPO_ROOT, 'src', 'index.ts');
 
 function runValidate(home: string, args: string[]) {
-  const env = { ...process.env, HOME: home };
+  const env: Record<string, string | undefined> = { ...process.env, HOME: home };
   delete env.XDG_CONFIG_HOME;
   delete env.PI_NPM_GLOBAL_DIR;
   const res = spawnSync(process.execPath, [CLI_ENTRY, 'validate', ...args], {
@@ -212,7 +212,7 @@ describe('validate completeness (SPECIALISTS-4401)', () => {
     doc.solo.skills = { paths: [] };
     writeFileSync(userPath, JSON.stringify(doc, null, 2));
 
-    const env = { ...process.env, HOME: home };
+    const env: Record<string, string | undefined> = { ...process.env, HOME: home };
     delete env.XDG_CONFIG_HOME;
     const edit = (args: string[]) => spawnSync(process.execPath, [CLI_ENTRY, 'edit', ...args], { cwd: REPO_ROOT, encoding: 'utf8', env, timeout: 120_000 });
     // Scalar set.

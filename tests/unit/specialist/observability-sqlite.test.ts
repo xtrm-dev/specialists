@@ -1186,9 +1186,9 @@ describe('observability-sqlite', () => {
     // must leave them completely untouched.
     describe('forensic and node-event retention is opt-in', () => {
       const seedHighVolumeRows = (): void => {
-        db.run(`INSERT INTO specialist_forensic_events (job_id, seq, t, schema_version, event_family, event_name, redaction_status, event_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        db!.run(`INSERT INTO specialist_forensic_events (job_id, seq, t, schema_version, event_family, event_name, redaction_status, event_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           ['mcp-gateway', 1, 10, 'v1', 'mcp', 'mcp.call.completed', 'clean', '{}']);
-        db.run(`INSERT INTO node_events (node_run_id, seq, t, type, event_json) VALUES (?, ?, ?, ?, ?)`,
+        db!.run(`INSERT INTO node_events (node_run_id, seq, t, type, event_json) VALUES (?, ?, ?, ?, ?)`,
           ['node-run-1', 1, 10, 'start', '{}']);
       };
 

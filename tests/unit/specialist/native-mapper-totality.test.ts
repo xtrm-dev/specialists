@@ -177,9 +177,8 @@ function stripTypeScriptComments(text: string, file = '<source>'): string {
       sourceType: 'module',
       plugins: ['typescript'],
       ranges: true,
-      comments: true,
     });
-    ranges = (ast.comments ?? []).map((c) => ({ start: c.start, end: c.end }));
+    ranges = (ast.comments ?? []).flatMap((c) => (c.start === undefined || c.end === undefined ? [] : [{ start: c.start, end: c.end }]));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(`${file}: cannot scan unparsable TypeScript: ${message}`);

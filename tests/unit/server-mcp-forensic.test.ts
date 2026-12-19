@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { emitMcpForensicEvent, toMcpMeta } from '../../src/server.js';
 import { createForensicEvent } from '../../src/specialist/forensic-events.js';
+import type { ObservabilitySqliteClient } from '../../src/specialist/observability-sqlite.js';
 
 describe('MCP forensic live emitter', () => {
   it('builds bounded meta with opaque ids', () => {
@@ -22,7 +23,7 @@ describe('MCP forensic live emitter', () => {
 
   it('emits canonical mcp forensic envelope', () => {
     const appendForensicEvent = vi.fn();
-    const observability = { appendForensicEvent } as const;
+    const observability = { appendForensicEvent } as unknown as ObservabilitySqliteClient;
     const context = {
       mcpSessionId: 'session-1',
       jsonrpcRequestId: 'req-7',
@@ -68,7 +69,7 @@ describe('MCP forensic live emitter', () => {
 
   it('emits canonical mcp.latency.observed envelope', () => {
     const appendForensicEvent = vi.fn();
-    const observability = { appendForensicEvent } as const;
+    const observability = { appendForensicEvent } as unknown as ObservabilitySqliteClient;
     const context = {
       mcpSessionId: 'session-1',
       jsonrpcRequestId: 'req-7',
