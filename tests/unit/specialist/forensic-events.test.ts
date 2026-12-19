@@ -443,6 +443,51 @@ describe('forensic-events', () => {
     expect(event.redaction.status).toBe('clean');
   });
 
+  it('preserves numeric usage under metrics.cost/reconciliation siblings (SPECIALISTS-3596)', () => {
+    // Real shape: session getMetrics() emits cost/reconciliation as siblings
+    // of token_usage under metrics, not nested under token_usage.
+    const event = createForensicEvent({
+      event_family: 'job',
+      event_name: 'job.token_usage',
+      resource,
+      body: {
+        metrics: {
+          cost: { input: 0.031, output: 0.004, total: 0.035 },
+          reconciliation: {
+            fields: {
+              input: { status: 'match', observed: 12345 },
+              output: { status: 'match', observed: 678 },
+            },
+          },
+        },
+      },
+    });
+
+    expect(event.body).toMatchObject({
+      metrics: {
+        cost: { input: 0.031, output: 0.004, total: 0.035 },
+        reconciliation: {
+          fields: {
+            input: { status: 'match', observed: 12345 },
+            output: { status: 'match', observed: 678 },
+          },
+        },
+      },
+    });
+    expect(event.redaction.status).toBe('clean');
+
+    const stringEvent = createForensicEvent({
+      event_family: 'job',
+      event_name: 'job.token_usage',
+      resource,
+      body: { metrics: { cost: { input: 'content under bare cost key' } } },
+    });
+
+    expect(stringEvent.body).toEqual({ metrics: { cost: { input: '[REDACTED]' } } });
+    expect(stringEvent.redaction.status).toBe('redacted');
+    expect(stringEvent.redaction.fields).toContain('body.metrics.cost.input');
+  });
+
   it('still redacts genuine secrets alongside preserved usage numbers (SPECIALISTS-3596)', () => {
     const event = createForensicEvent({
       event_family: 'job',
@@ -451,7 +496,7 @@ describe('forensic-events', () => {
       body: {
         prompt: 'the secret user prompt text',
         api_key: 'sk-abcdefghijklmnopqrstuv',
-        // Bare cost is not a usage ancestor outside token_usage/session_stats.
+        // String-valued input redacts even under a bare cost ancestor.
         cost: { input: 'content under bare cost key' },
         legacy_timeline_event: {
           type: 'token_usage',

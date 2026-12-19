@@ -344,9 +344,11 @@ const NON_SENSITIVE_TELEMETRY_BODY_FIELDS = new Set([
 // objects and arrays recurse as usual); string-valued input/output still
 // redacts. Strong keys (prompt, password, api_key, model_output, content,
 // ...) and the secret-pattern string scan still apply everywhere. Bare
-// cost/reconciliation are not ancestors: real records nest them under
-// token_usage/session_stats, which are.
-const USAGE_ANCESTOR_KEYS = new Set(['token_usage', 'pi_usage', 'summed', 'session_stats']);
+// cost/reconciliation are ancestors too: getMetrics() emits them as siblings
+// of token_usage under metrics (metrics.cost{input,...},
+// metrics.reconciliation.fields.input), not nested under it. The non-string
+// gate keeps string-valued input under a bare cost key redacted.
+const USAGE_ANCESTOR_KEYS = new Set(['token_usage', 'pi_usage', 'summed', 'session_stats', 'cost', 'reconciliation']);
 const WEAK_USAGE_FIELD_RE = /^(input|output)$/i;
 
 function isSensitiveField(key: string, value: unknown, inUsage = false): boolean {

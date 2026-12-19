@@ -16158,7 +16158,7 @@ var NON_SENSITIVE_TELEMETRY_BODY_FIELDS = new Set([
   "reason_code",
   "mismatch_kind"
 ]);
-var USAGE_ANCESTOR_KEYS = new Set(["token_usage", "pi_usage", "summed", "session_stats"]);
+var USAGE_ANCESTOR_KEYS = new Set(["token_usage", "pi_usage", "summed", "session_stats", "cost", "reconciliation"]);
 var WEAK_USAGE_FIELD_RE = /^(input|output)$/i;
 function isSensitiveField(key, value, inUsage = false) {
   if (NON_SENSITIVE_TELEMETRY_BODY_FIELDS.has(key))

@@ -16738,7 +16738,7 @@ var init_forensic_events = __esm(() => {
     "reason_code",
     "mismatch_kind"
   ]);
-  USAGE_ANCESTOR_KEYS = new Set(["token_usage", "pi_usage", "summed", "session_stats"]);
+  USAGE_ANCESTOR_KEYS = new Set(["token_usage", "pi_usage", "summed", "session_stats", "cost", "reconciliation"]);
   WEAK_USAGE_FIELD_RE = /^(input|output)$/i;
 });
 
