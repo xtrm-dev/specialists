@@ -760,7 +760,7 @@ export async function runScriptSpecialist(input: ScriptGenerateRequest, options:
   const startedAt = Date.now();
   try {
     const resolvedSpecialist = resolveScriptSpecialistName(input.specialist);
-    const spec = await options.loader.get(resolvedSpecialist);
+    const spec = await options.loader.get(resolvedSpecialist, { modelOverride: input.model_override });
     const baseDir = options.projectDir ?? options.trust?.baseDir ?? process.cwd();
     const trust = { ...options.trust, baseDir };
     compatGuard(spec, trust);

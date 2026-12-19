@@ -33116,7 +33116,7 @@ async function runScriptSpecialist(input, options) {
   const startedAt = Date.now();
   try {
     const resolvedSpecialist = resolveScriptSpecialistName(input.specialist);
-    const spec = await options.loader.get(resolvedSpecialist);
+    const spec = await options.loader.get(resolvedSpecialist, { modelOverride: input.model_override });
     const baseDir = options.projectDir ?? options.trust?.baseDir ?? process.cwd();
     const trust = { ...options.trust, baseDir };
     compatGuard(spec, trust);
@@ -43915,7 +43915,7 @@ async function run16() {
   const beadId = args.beadId ?? createEphemeralBead(args.prompt);
   dbg("bead resolved", { beadId, ephemeralTitle: ephemeralTitle || null });
   const loader = new SpecialistLoader;
-  const specialist = await loader.get(args.name).catch((error) => {
+  const specialist = await loader.get(args.name, { modelOverride: args.model }).catch((error) => {
     process.stderr.write(`Error: ${error instanceof Error ? error.message : String(error)}
 `);
     process.exit(1);
