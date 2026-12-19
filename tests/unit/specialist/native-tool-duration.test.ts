@@ -904,4 +904,137 @@ describe('native attempt attribution (SPECIALISTS-113)', () => {
       }
     },
   );
+
+  // SPECIALISTS-139: interleaved host retry -> resume on the SAME activation.
+  // Legs must keep their own attempt ids on persisted rows — leg-1 rows stay
+  // :1 (not rewritten), leg-2 rows carry :2, leg-3 rows carry :3, and the
+  // specialist_jobs pointer lands on :3.
+  it('retry() then resume() keeps per-leg attempt ids and lands the pointer on :3', async () => {
+    const { dbPath, client, sink } = isolatedStore();
+    const session = fakeSession();
+    const prompt = session.prompt.bind(session);
+    const settlements = createMemorySettlementStore();
+    let calls = 0;
+    session.prompt = async (...args) => {
+      calls++;
+      if (calls === 1) throw new Error('first leg failed');
+      session.emit({ type: 'turn_start' });
+      await prompt(...args);
+    };
+    const host = new NativeActivationHost({
+      loader: loaderFor(readOnlySpec()), workItems: fakeWorkItems(), forensics: sink,
+      loadSdk: async () => makeSdk(session), cwd: hostWorkspace(), settlements,
+    });
+    const raw = new Database(dbPath);
+    const timeline = () => raw.query(
+      'SELECT seq, type, attempt_id FROM specialist_events WHERE job_id = ? ORDER BY seq',
+    ).all(handle.activationId) as Array<{ seq: number; type: string; attempt_id: string }>;
+    const handle = await host.start({
+      specialist: 'researcher', issueRef: 'ISSUE-1', requestedByParticipantId: 'coordinator',
+    });
+    try {
+      expect((await handle.result).status).toBe('failed');
+      const leg1 = timeline();
+      expect(leg1.length).toBeGreaterThan(0);
+      expect(new Set(leg1.map(row => row.attempt_id))).toEqual(new Set([handle.attemptId]));
+
+      const retried = await host.retry(handle.activationId);
+      expect((await retried.result).status).toBe('completed');
+      expect(retried.attemptId).toBe(handle.attemptId.replace(/:1$/, ':2'));
+      const afterRetry = timeline();
+      const leg2 = afterRetry.filter(row => row.seq > leg1.at(-1)!.seq);
+      expect(leg2.length).toBeGreaterThan(0);
+      expect(new Set(leg2.map(row => row.attempt_id))).toEqual(new Set([retried.attemptId]));
+      expect(afterRetry.slice(0, leg1.length)).toEqual(leg1);
+
+      const resumed = await host.resume(handle.activationId, 'third leg');
+      expect((await resumed.result).status).toBe('completed');
+      expect(resumed.attemptId).toBe(handle.attemptId.replace(/:1$/, ':3'));
+      const afterResume = timeline();
+      const leg3 = afterResume.filter(row => row.seq > afterRetry.at(-1)!.seq);
+      expect(leg3.length).toBeGreaterThan(0);
+      expect(new Set(leg3.map(row => row.attempt_id))).toEqual(new Set([resumed.attemptId]));
+      expect(afterResume.slice(0, afterRetry.length)).toEqual(afterRetry);
+
+      const forensic = raw.query(
+        'SELECT seq, attempt_id FROM specialist_forensic_events WHERE job_id = ? ORDER BY seq',
+      ).all(handle.activationId);
+      expect(forensic).toEqual(afterResume.map(({ seq, attempt_id }) => ({ seq, attempt_id })));
+      expect(raw.query(
+        'SELECT attempt_no, attempt_id FROM specialist_jobs WHERE job_id = ?',
+      ).get(handle.activationId)).toEqual({ attempt_no: 3, attempt_id: resumed.attemptId });
+      expect(settlements.listAttempts(handle.activationId).map(row => row.attemptId).sort())
+        .toEqual([handle.attemptId, retried.attemptId, resumed.attemptId].sort());
+
+      if (process.env.SPECIALISTS_ATTEMPT_EVIDENCE) {
+        process.stdout.write(`${JSON.stringify({ entry: 'retry-then-resume', leg1, leg2, leg3 })}\n`);
+      }
+    } finally {
+      await host.stop(handle.activationId);
+      raw.close();
+      client.close();
+    }
+  });
+
+  // SPECIALISTS-139: a compaction emitted during a non-first leg carries THAT
+  // leg's attempt id, not :1.
+  it('compaction rows on the resumed leg carry the leg-2 attempt id', async () => {
+    const { dbPath, client, sink } = isolatedStore();
+    const session = fakeSession();
+    const prompt = session.prompt.bind(session);
+    const settlements = createMemorySettlementStore();
+    let calls = 0;
+    session.prompt = async (...args) => {
+      calls++;
+      if (calls === 2) {
+        session.emit({ type: 'compaction_start', reason: 'context pressure' });
+        session.emit({ type: 'compaction_end', reason: 'context pressure' });
+      }
+      session.emit({ type: 'turn_start' });
+      await prompt(...args);
+    };
+    const host = new NativeActivationHost({
+      loader: loaderFor(readOnlySpec()), workItems: fakeWorkItems(), forensics: sink,
+      loadSdk: async () => makeSdk(session), cwd: hostWorkspace(), settlements,
+    });
+    const raw = new Database(dbPath);
+    const timeline = () => raw.query(
+      'SELECT seq, type, attempt_id FROM specialist_events WHERE job_id = ? ORDER BY seq',
+    ).all(handle.activationId) as Array<{ seq: number; type: string; attempt_id: string }>;
+    const handle = await host.start({
+      specialist: 'researcher', issueRef: 'ISSUE-1', requestedByParticipantId: 'coordinator',
+    });
+    try {
+      expect((await handle.result).status).toBe('completed');
+      const leg1 = timeline();
+      expect(leg1.some(row => row.type.startsWith('auto_compaction'))).toBe(false);
+
+      const resumed = await host.resume(handle.activationId, 'second leg');
+      expect((await resumed.result).status).toBe('completed');
+      expect(resumed.attemptId).toBe(handle.attemptId.replace(/:1$/, ':2'));
+
+      const after = timeline();
+      // Timeline rows for both compaction lifecycle events carry type
+      // 'compaction' (the auto_compaction_* names are forensic-side only).
+      const compactionRows = after.filter(row => row.type === 'compaction');
+      expect(compactionRows).toHaveLength(2);
+      expect(new Set(compactionRows.map(row => row.attempt_id))).toEqual(new Set([resumed.attemptId]));
+      expect(after.filter(row => row.attempt_id === handle.attemptId)).toEqual(leg1);
+
+      const forensic = raw.query(
+        'SELECT seq, attempt_id, event_name FROM specialist_forensic_events WHERE job_id = ? ORDER BY seq',
+      ).all(handle.activationId) as Array<{ seq: number; attempt_id: string; event_name: string }>;
+      const forensicCompaction = forensic.filter(row => row.event_name.includes('compaction'));
+      expect(forensicCompaction.map(row => row.seq)).toEqual(compactionRows.map(row => row.seq));
+      expect(new Set(forensicCompaction.map(row => row.attempt_id))).toEqual(new Set([resumed.attemptId]));
+
+      if (process.env.SPECIALISTS_ATTEMPT_EVIDENCE) {
+        process.stdout.write(`${JSON.stringify({ entry: 'compaction-attribution', compactionRows })}\n`);
+      }
+    } finally {
+      await host.stop(handle.activationId);
+      raw.close();
+      client.close();
+    }
+  });
 });
