@@ -771,7 +771,7 @@ export class SpecialistLoader {
     return results;
   }
 
-  async get(name: string): Promise<Specialist> {
+  async get(name: string, opts?: { modelOverride?: string }): Promise<Specialist> {
     if (this.cache.has(name)) return this.cache.get(name)!;
 
     const merged = await this.buildMergedSpec(name);
@@ -795,7 +795,16 @@ export class SpecialistLoader {
 
     const model = merged.spec.specialist.execution.model;
     if (model === null || model === undefined || model === '') {
-      throw new SpecialistMissingModelError(name);
+      // SPECIALISTS-1867: an explicit --model/modelOverride satisfies the gate
+      // (sp run --model on a package specialist whose base model is null).
+      // The override-baked spec is NOT cached: a later plain get() must still
+      // enforce the missing-model gate.
+      const override = opts?.modelOverride?.trim();
+      if (!override) {
+        throw new SpecialistMissingModelError(name);
+      }
+      merged.spec.specialist.execution.model = override;
+      return merged.spec;
     }
 
     this.cache.set(name, merged.spec);

@@ -779,6 +779,19 @@ describe('KAN-90 — global override layer + null-model hard fail', () => {
     await expect(loader.get('demo')).rejects.toThrow(/no model configured/);
   });
 
+  it('null model + explicit modelOverride resolves, and is not cached (SPECIALISTS-1867)', async () => {
+    await writeFile(
+      join(tmpProject, 'config', 'specialists', 'demo.specialist.json'),
+      BASE_SPEC({ model: null }),
+    );
+    const spec = await loader.get('demo', { modelOverride: 'cli/model-x' });
+    expect(spec.specialist.execution.model).toBe('cli/model-x');
+    // Not cached: a later plain get() must still enforce the missing-model gate.
+    await expect(loader.get('demo')).rejects.toThrow(/no model configured/);
+    // Empty/blank override does not satisfy the gate.
+    await expect(loader.get('demo', { modelOverride: '  ' })).rejects.toThrow(/no model configured/);
+  });
+
   it('null model in package + global override resolves cleanly', async () => {
     await writeFile(
       join(tmpProject, 'config', 'specialists', 'demo.specialist.json'),

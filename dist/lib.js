@@ -23627,7 +23627,7 @@ class SpecialistLoader {
     results.sort((a, b) => a.name.localeCompare(b.name));
     return results;
   }
-  async get(name) {
+  async get(name, opts) {
     if (this.cache.has(name))
       return this.cache.get(name);
     const merged = await this.buildMergedSpec(name);
@@ -23641,7 +23641,12 @@ class SpecialistLoader {
     }
     const model = merged.spec.specialist.execution.model;
     if (model === null || model === undefined || model === "") {
-      throw new SpecialistMissingModelError(name);
+      const override = opts?.modelOverride?.trim();
+      if (!override) {
+        throw new SpecialistMissingModelError(name);
+      }
+      merged.spec.specialist.execution.model = override;
+      return merged.spec;
     }
     this.cache.set(name, merged.spec);
     return merged.spec;
@@ -29152,7 +29157,7 @@ class NativeActivationHost {
       reviewOutcome = decision.outcome;
     }
     await this.republishOncePerProcess();
-    const specialist = await this.loader.get(request.specialist).catch((error) => {
+    const specialist = await this.loader.get(request.specialist, { modelOverride: request.modelOverride }).catch((error) => {
       if (error instanceof ClaudeBridgeRouteModelMismatchError) {
         return reject("claude_bridge_route_model_mismatch", {
           requestedModel: error.model ?? undefined,

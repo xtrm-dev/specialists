@@ -1176,7 +1176,7 @@ export class SpecialistRunner {
     const invocationId = crypto.randomUUID();
     const start = Date.now();
 
-    const spec = await loader.get(options.name);
+    const spec = await loader.get(options.name, { modelOverride: options.backendOverride });
     const { metadata, execution, prompt, output_file } = spec.specialist;
     // loader.get() hard-fails on null execution.model via SpecialistMissingModelError
     // before reaching here, so the cast is sound at runtime. tsc cannot prove it.

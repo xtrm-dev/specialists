@@ -1719,7 +1719,7 @@ export async function run(): Promise<void> {
   const args = await parseArgs(process.argv.slice(3));
   ensureObservabilityDb(process.cwd());
   const loader = new SpecialistLoader();
-  const specialist = await loader.get(args.name).catch((err: any) => {
+  const specialist = await loader.get(args.name, { modelOverride: args.model }).catch((err: any) => {
     process.stderr.write(`Error: ${err?.message ?? err}\n`);
     process.exit(1);
   });
