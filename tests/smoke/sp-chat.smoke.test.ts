@@ -1,43 +1,96 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { spawn, spawnSync } from 'node:child_process';
-import { dirname, join, resolve } from 'node:path';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from '../utils/temp-dir.js';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const transcriptDir = tempDir('sp-chat-smoke-');
+// Chat children inherit TMPDIR; bun writes runner-owned scratch (jiti cache)
+// there. Point it inside transcriptDir so the CORE-2612 run-TMPDIR guard
+// never counts a lingering child's writes, and afterAll removes them.
+const chatTmpDir = join(transcriptDir, 'tmp');
+mkdirSync(chatTmpDir, { recursive: true });
 
-// SPECIALISTS-4567: hermetic beads store + honest availability gate. The
-// suite drives the real bd CLI and a real chat launch (needs pi provider
-// auth): both were ambient machine state (a beads DB initialized in the
-// repo root, a populated auth.json), so every test died in setup wherever
-// that state was absent. Init a temp BEADS_DIR once per suite and skip
-// honestly where bd or auth is unavailable (CI runners) instead of failing.
-let smokeReady = false;
+// SPECIALISTS-4567: hermetic beads store, loud prerequisites. The suite
+// drives the real bd CLI and a real chat launch (needs pi provider auth):
+// both were ambient machine state (a beads DB initialized in the repo
+// root, a populated auth.json), so every test died in setup wherever that
+// state was absent. Init a temp BEADS_DIR once per suite. Missing bd,
+// failed init, or unusable auth throw in beforeAll — the suite stays
+// quarantined (vitest.config.ts) until the lane provisions bd+auth, and
+// there it must fail loudly, never ctx.skip() green (PR #632 finding 1).
+let hermeticBeadsParent: string | undefined;
 let prevBeadsDir: string | undefined;
+
+// Mirror pi/product agent-dir resolution (src/pi/session.ts): blank or
+// relative PI_CODING_AGENT_DIR means ~/.pi/agent, `~` expands to home.
+// tests/setup/isolate-observability.ts relocates it to a per-file temp
+// dir, so the agent dir the chat child actually reads is NOT the home one.
+function resolvePiAgentDir(): string {
+  const fallback = join(homedir(), '.pi', 'agent');
+  const configured = process.env.PI_CODING_AGENT_DIR?.trim();
+  if (!configured) return fallback;
+  if (configured === '~') return homedir();
+  if (configured.startsWith('~/')) return join(homedir(), configured.slice(2));
+  return isAbsolute(configured) ? configured : fallback;
+}
+
+function hasUsableAuth(authPath: string): boolean {
+  if (!existsSync(authPath)) return false;
+  try {
+    const parsed = JSON.parse(readFileSync(authPath, 'utf-8')) as Record<string, unknown>;
+    return Object.values(parsed).some((entry) => {
+      if (typeof entry !== 'object' || entry === null) return false;
+      const credential = (entry as { key?: unknown; access?: unknown }).key ?? (entry as { access?: unknown }).access;
+      return typeof credential === 'string' && credential.trim().length > 0;
+    });
+  } catch {
+    return false;
+  }
+}
+
+// Seed the suite-isolated agent dir from the operator's real auth.json,
+// then validate the file the chat child will actually read.
+function seedAndValidateEffectiveAuth(): void {
+  const realAuthPath = join(homedir(), '.pi', 'agent', 'auth.json');
+  const effectiveAuthPath = join(resolvePiAgentDir(), 'auth.json');
+  if (resolve(effectiveAuthPath) !== resolve(realAuthPath) && existsSync(realAuthPath)) {
+    mkdirSync(dirname(effectiveAuthPath), { recursive: true });
+    copyFileSync(realAuthPath, effectiveAuthPath);
+  }
+  if (!hasUsableAuth(effectiveAuthPath)) {
+    throw new Error(
+      `sp-chat smoke: no usable pi provider auth at ${effectiveAuthPath} ` +
+      `(PI_CODING_AGENT_DIR-resolved; real agent dir ${join(homedir(), '.pi', 'agent')}). ` +
+      'Provision bd + pi auth in the running lane; suite stays quarantined until then (SPECIALISTS-4567).',
+    );
+  }
+}
 
 beforeAll(() => {
   prevBeadsDir = process.env.BEADS_DIR;
-  const bdOk = spawnSync('bd', ['--version'], { encoding: 'utf-8' }).status === 0;
-  const authPath = join(homedir(), '.pi', 'agent', 'auth.json');
-  const authOk = existsSync(authPath) && readFileSync(authPath, 'utf-8').trim().length > 2;
-  if (!bdOk || !authOk) return;
-  const dir = tempDir('sp-chat-beads-');
-  mkdirSync(dir, { recursive: true });
-  const beadsDir = join(dir, '.beads');
-  const init = spawnSync('bd', ['init', '--quiet'], { cwd: dir, encoding: 'utf-8', env: { ...process.env, BEADS_DIR: beadsDir } });
-  if (init.status !== 0) return;
+  const bdVersion = spawnSync('bd', ['--version'], { encoding: 'utf-8' });
+  if (bdVersion.status !== 0) {
+    throw new Error(`sp-chat smoke: bd CLI unavailable (${bdVersion.stderr ?? bdVersion.stdout ?? 'spawn failed'}). Provision bd in the running lane (SPECIALISTS-4567).`);
+  }
+  seedAndValidateEffectiveAuth();
+  hermeticBeadsParent = tempDir('sp-chat-beads-');
+  const beadsDir = join(hermeticBeadsParent, '.beads');
+  const init = spawnSync('bd', ['init', '--quiet'], { cwd: hermeticBeadsParent, encoding: 'utf-8', env: { ...process.env, BEADS_DIR: beadsDir } });
+  if (init.status !== 0) {
+    throw new Error(`sp-chat smoke: bd init failed in ${hermeticBeadsParent}: ${init.stderr ?? init.stdout ?? 'no output'}`);
+  }
   process.env.BEADS_DIR = beadsDir;
-  smokeReady = true;
 });
 const createdBeads = new Set<string>();
 const createdJobs = new Set<string>();
 
 afterAll(() => {
-  if (prevBeadsDir === undefined) delete process.env.BEADS_DIR;
-  else process.env.BEADS_DIR = prevBeadsDir;
+  // Cleanup loops below run against the hermetic BEADS_DIR; restore the
+  // previous env only after them (PR #632 finding 2).
   for (const jobId of createdJobs) {
     try {
       spawnSync('bun', ['run', join(repoRoot, 'src/index.ts'), 'stop', jobId], {
@@ -59,6 +112,16 @@ afterAll(() => {
   try {
     rmSync(transcriptDir, { recursive: true, force: true });
   } catch {}
+  // Explicit removal: do not rely on tempDir's imported afterAll sweep or
+  // its registration order (PR #632 finding 5).
+  if (hermeticBeadsParent !== undefined) {
+    try {
+      rmSync(hermeticBeadsParent, { recursive: true, force: true });
+    } catch {}
+    hermeticBeadsParent = undefined;
+  }
+  if (prevBeadsDir === undefined) delete process.env.BEADS_DIR;
+  else process.env.BEADS_DIR = prevBeadsDir;
 }, 30000);
 
 function runCli(args: string[]): Promise<{ status: number; stdout: string; stderr: string }> {
@@ -99,6 +162,28 @@ function createBead(title: string): string {
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolveWait) => setTimeout(resolveWait, ms));
+}
+
+function signalSessionGroup(session: ChildProcess, signal: NodeJS.Signals): void {
+  if (session.pid !== undefined) {
+    try {
+      process.kill(-session.pid, signal);
+      return;
+    } catch {}
+  }
+  try {
+    session.kill(signal);
+  } catch {}
+}
+
+// Await the script session; on timeout SIGKILL its whole process group
+// (script + bun grandchild) and await close, so no lingering chat child
+// keeps writing after the test (PR #632 finding 3).
+async function awaitSessionExit(session: ChildProcess, closed: Promise<number>): Promise<number> {
+  const first = await Promise.race([closed, wait(8000).then(() => null)]);
+  if (first !== null) return first;
+  signalSessionGroup(session, 'SIGKILL');
+  return (await Promise.race([closed, wait(2000).then(() => null)])) ?? 124;
 }
 
 function readTranscript(path: string): string {
@@ -152,8 +237,9 @@ async function runChatSmoke(options: { beadId: string; preload?: string }): Prom
 
   const session = spawn('script', ['-qfec', command, transcriptPath], {
     cwd: repoRoot,
+    detached: true,
     stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, NO_COLOR: '1', TERM: 'xterm-256color' },
+    env: { ...process.env, NO_COLOR: '1', TERM: 'xterm-256color', TMPDIR: chatTmpDir, TMP: chatTmpDir, TEMP: chatTmpDir },
   });
 
   let combined = '';
@@ -177,10 +263,7 @@ async function runChatSmoke(options: { beadId: string; preload?: string }): Prom
   session.stdin.write('\u0003');
   session.kill('SIGINT');
 
-  const exitCode = await Promise.race([
-    closed,
-    wait(8000).then(() => 124),
-  ]);
+  const exitCode = await awaitSessionExit(session, closed);
   const transcript = readTranscript(transcriptPath);
   return { exitCode, output: `${combined}\n${transcript}`, transcript };
 }
@@ -198,8 +281,9 @@ async function runChatSmokeWithoutBead(prompt: string): Promise<{ exitCode: numb
 
   const session = spawn('script', ['-qfec', command, transcriptPath], {
     cwd: repoRoot,
+    detached: true,
     stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, NO_COLOR: '1', TERM: 'xterm-256color' },
+    env: { ...process.env, NO_COLOR: '1', TERM: 'xterm-256color', TMPDIR: chatTmpDir, TMP: chatTmpDir, TEMP: chatTmpDir },
   });
 
   let combined = '';
@@ -221,10 +305,7 @@ async function runChatSmokeWithoutBead(prompt: string): Promise<{ exitCode: numb
   session.stdin.write('\u0003');
   session.kill('SIGINT');
 
-  const exitCode = await Promise.race([
-    closed,
-    wait(8000).then(() => 124),
-  ]);
+  const exitCode = await awaitSessionExit(session, closed);
   const transcript = readTranscript(transcriptPath);
   const output = `${combined}\n${transcript}`;
   const ephemeralMatch = output.match(/ephemeral bead .*?\((unitAI-[^)]+)\)/);
@@ -233,8 +314,7 @@ async function runChatSmokeWithoutBead(prompt: string): Promise<{ exitCode: numb
   return { exitCode, output, transcript };
 }
 
-test('sp chat reviewer smoke', async (ctx) => {
-  if (!smokeReady) return ctx.skip();
+test('sp chat reviewer smoke', async () => {
   const beadId = createBead(`unitAI-smoke-${Date.now()}`);
   const result = await runChatSmoke({ beadId });
 
@@ -256,8 +336,7 @@ test('sp chat reviewer smoke', async (ctx) => {
   expect(bead.status).toBe(0);
 }, 30000);
 
-test('sp chat reviewer smoke without bead', async (ctx) => {
-  if (!smokeReady) return ctx.skip();
+test('sp chat reviewer smoke without bead', async () => {
   const prompt = 'test prompt for ephemeral bead';
   const expectedTitle = prompt.slice(0, 60);
   const result = await runChatSmokeWithoutBead(prompt);
@@ -267,8 +346,7 @@ test('sp chat reviewer smoke without bead', async (ctx) => {
   expect(result.output).not.toContain('chat: ephemeral bead');
 }, 30000);
 
-test('sp chat cleanup still fires on induced TUI crash', async (ctx) => {
-  if (!smokeReady) return ctx.skip();
+test('sp chat cleanup still fires on induced TUI crash', async () => {
   const beadId = createBead(`unitAI-smoke-crash-${Date.now()}`);
   const preloadPath = join(transcriptDir, 'chat-crash.preload.ts');
   writeFileSync(preloadPath, `

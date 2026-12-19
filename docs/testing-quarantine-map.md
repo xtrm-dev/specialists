@@ -33,8 +33,12 @@ stale `use_specialist.tool.test.ts` config entry (file deleted in #342).
 newest-first passes; 37 pre-existing failures remain) and stays quarantined —
 unquarantining it would red the default CI job. Its FIFO-hang fix is
 SPECIALISTS-479 (done); re-enablement is owned by SPECIALISTS-121.
-Remaining quarantined: 39 files, all owned by SPECIALISTS-121 (`skill-paths.test.ts` restored under SPECIALISTS-4566, `sp-chat.smoke.test.ts` under SPECIALISTS-4567;
-restored under SPECIALISTS-4566, `edit.test.ts` under SPECIALISTS-4563); per-suite owner issues recorded on
+Remaining quarantined: 40 files, all owned by SPECIALISTS-121 (`skill-paths.test.ts`
+restored under SPECIALISTS-4566, `edit.test.ts` under SPECIALISTS-4563;
+`sp-chat.smoke.test.ts` remains quarantined under SPECIALISTS-4567 — hermetic
+beads store landed, but the lane must still provision bd + pi provider auth and
+pass two consecutive runs with exit 0 including CORE-2612 teardown; see the exit
+condition on its `vitest.config.ts` entry); per-suite owner issues recorded on
 SPECIALISTS-121 carry the red groups.
 
 The lane does **not** hang. It completes inside the 480s bound. The 350 passing tests inside
@@ -186,7 +190,7 @@ the files green would be exactly the loosening this bead exists to prevent.
 | `tests/unit/specialist/supervisor-waiting-auto-close.test.ts` | 2/2 | `expected "vi.fn()" to be called once, but got 0 times` | |
 | `tests/unit/tools/specialist/use_specialist.tool.test.ts` | 2/2 | `expected "vi.fn()" to be called with arguments: [ { name: 'code-review', …(5) } ]`; `promise resolved "{ status: 'error' }" instead of rejecting` | The MCP tool's call shape and its error contract both drifted from what the test pins. |
 | `tests/unit/cli/init.test.ts` | 1/27 | `expected '# Project…' to contain 'Custom text here.'` | **Real defect.** The case is named "does not overwrite existing AGENTS.md that already has `## Specialists`" and the custom text is gone from the result: `specialists init` destroys user content in `AGENTS.md`. This is data loss on a user file and should be fixed ahead of everything else in this section. |
-| `tests/smoke/sp-chat.smoke.test.ts` | 1/3 | `expected 'hello from smoke\r\n/notes hello…' to match /> (?:\x1b_pi:c\x07)?\x1b\[7m/` | Prompt-rendering assertion against a pty. |
+| `tests/smoke/sp-chat.smoke.test.ts` | quarantined (SPECIALISTS-4567) | hermetic `BEADS_DIR` init per suite; missing bd/auth now throws in `beforeAll` instead of skipping green. Chat children get a suite-owned `TMPDIR` and process-group kill on timeout so runner scratch cannot leak into the run TMPDIR guard. | Prompt-rendering assertion against a pty; pending bd+auth provisioning in the running lane and two consecutive exit-0 quarantined runs before restoration. |
 
 ## Defects the quarantine is hiding
 
