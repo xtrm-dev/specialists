@@ -52,14 +52,14 @@ const mockSqliteClient = {
 const baseOptions = {
   nodeId: 'node-1',
   nodeName: 'node test',
-  coordinatorSpecialist: 'node-coordinator',
+  coordinatorSpecialist: 'chain-coordinator',
   members: [
     { memberId: 'member-a', specialist: 'explorer', role: 'explorer' },
     { memberId: 'member-b', specialist: 'reviewer', role: 'reviewer' },
   ],
   sqliteClient: mockSqliteClient as ObservabilitySqliteClient,
   runOptions: {
-    name: 'node-coordinator',
+    name: 'chain-coordinator',
     prompt: 'start',
     keepAlive: true,
     contextDepth: 2,

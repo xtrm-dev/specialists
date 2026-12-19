@@ -24,7 +24,7 @@ vi.mock('../../../src/specialist/observability-sqlite.js', () => ({
 vi.mock('../../../src/specialist/loader.js', () => ({
   SpecialistLoader: class SpecialistLoader {
     async list() {
-      return [{ name: 'explorer' }, { name: 'reviewer' }, { name: 'node-coordinator' }];
+      return [{ name: 'explorer' }, { name: 'reviewer' }, { name: 'chain-coordinator' }];
     }
   },
 }));
@@ -79,7 +79,7 @@ describe('node CLI run wiring', () => {
 
     await handleNodeCommand(['run', '--inline', JSON.stringify({
       name: 'research',
-      coordinator: 'node-coordinator',
+      coordinator: 'chain-coordinator',
       members: [{ memberId: 'member-a', specialist: 'explorer', role: 'explorer' }],
       initialPrompt: 'Start routing.',
     }), '--bead', 'unitAI-3f7b.2', '--context-depth', '2', '--json']);
@@ -101,7 +101,7 @@ describe('node CLI run wiring', () => {
 
     await handleNodeCommand(['run', '--inline', JSON.stringify({
       name: 'research',
-      coordinator: 'node-coordinator',
+      coordinator: 'chain-coordinator',
       members: [{ memberId: 'member-a', specialist: 'explorer' }],
       initialPrompt: 'Start routing.',
     }), '--context-depth', 'not-a-number', '--json']);
@@ -114,9 +114,9 @@ describe('node CLI run wiring', () => {
   it('keeps explicit path ahead of discovery dirs', async () => {
     const cwd = tempDir('sp-node-explicit-');
     const originalCwd = process.cwd();
-    await writeFile(join(cwd, 'custom.node.json'), '{"name":"explicit","coordinator":"node-coordinator","members":[],"initialPrompt":"Explicit"}');
+    await writeFile(join(cwd, 'custom.node.json'), '{"name":"explicit","coordinator":"chain-coordinator","members":[],"initialPrompt":"Explicit"}');
     await mkdir(join(cwd, 'config', 'nodes'), { recursive: true });
-    await writeFile(join(cwd, 'config', 'nodes', 'explicit.node.json'), '{"name":"explicit","coordinator":"node-coordinator","members":[],"initialPrompt":"Repo"}');
+    await writeFile(join(cwd, 'config', 'nodes', 'explicit.node.json'), '{"name":"explicit","coordinator":"chain-coordinator","members":[],"initialPrompt":"Repo"}');
 
     process.chdir(cwd);
     try {
@@ -135,8 +135,8 @@ describe('node CLI run wiring', () => {
     const originalCwd = process.cwd();
     await mkdir(join(cwd, 'config', 'nodes'), { recursive: true });
     await mkdir(join(cwd, '.specialists', 'default', 'nodes'), { recursive: true });
-    await writeFile(join(cwd, 'config', 'nodes', 'research.node.json'), '{"name":"research","coordinator":"node-coordinator","members":[],"initialPrompt":"Repo"}');
-    await writeFile(join(cwd, '.specialists', 'default', 'nodes', 'fallback.node.json'), '{"name":"fallback","coordinator":"node-coordinator","members":[],"initialPrompt":"Mirror"}');
+    await writeFile(join(cwd, 'config', 'nodes', 'research.node.json'), '{"name":"research","coordinator":"chain-coordinator","members":[],"initialPrompt":"Repo"}');
+    await writeFile(join(cwd, '.specialists', 'default', 'nodes', 'fallback.node.json'), '{"name":"fallback","coordinator":"chain-coordinator","members":[],"initialPrompt":"Mirror"}');
 
     const stdoutSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     process.chdir(cwd);
@@ -152,7 +152,7 @@ describe('node CLI run wiring', () => {
     expect(stdoutSpy).toHaveBeenCalledWith(`fallback\t.specialists/default/nodes\t${join(cwd, '.specialists', 'default', 'nodes', 'fallback.node.json')}`);
   });
 
-  it('lists package-live node configs when repo dirs absent', async () => {
+  it('reports no node configs when package-live presets are retired (SPECIALISTS-4391)', async () => {
     const cwd = tempDir('sp-node-package-live-');
     const originalCwd = process.cwd();
 
@@ -161,7 +161,8 @@ describe('node CLI run wiring', () => {
       const stdoutSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
       await handleNodeCommand(['list']);
       expect(stdoutSpy).toHaveBeenCalledWith(expect.stringContaining('package config/nodes'));
-      expect(stdoutSpy).toHaveBeenCalledWith(expect.stringContaining('research.node.json'));
+      expect(stdoutSpy).toHaveBeenCalledWith(expect.stringContaining('No node configs found. Checked: config/nodes, .specialists/default/nodes, package config/nodes'));
+      expect(stdoutSpy).not.toHaveBeenCalledWith(expect.stringContaining('research.node.json'));
     } finally {
       process.chdir(originalCwd);
       await rm(cwd, { recursive: true, force: true });

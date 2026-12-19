@@ -169,11 +169,8 @@ export declare class NodeSupervisor {
     private buildCompletionSummary;
     private appendCompletionSummaryToBead;
     private runCommand;
-    private extractCreatedBeadId;
-    private executeCreateBeadAction;
     private spawnDynamicMember;
     private runFinalQualityGates;
-    private executeCompleteNodeAction;
     private getNextPollIntervalMs;
     private getLastProgressAtMs;
     private isCoordinatorInBlockingWaitPhase;

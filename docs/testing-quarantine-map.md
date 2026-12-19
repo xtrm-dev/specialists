@@ -33,7 +33,7 @@ stale `use_specialist.tool.test.ts` config entry (file deleted in #342).
 newest-first passes; 37 pre-existing failures remain) and stays quarantined —
 unquarantining it would red the default CI job. Its FIFO-hang fix is
 SPECIALISTS-479 (done); re-enablement is owned by SPECIALISTS-121.
-Remaining quarantined: 39 files (37 under SPECIALISTS-121 including `supervisor.test.ts`; `run.integration.test.ts` under SPECIALISTS-4564 and `sp-chat.smoke.test.ts` under SPECIALISTS-4567) (`skill-paths.test.ts`
+Remaining quarantined: 38 files (36 under SPECIALISTS-121 including `supervisor.test.ts`; `run.integration.test.ts` under SPECIALISTS-4564 and `sp-chat.smoke.test.ts` under SPECIALISTS-4567; node-contract consistency/coordinator-contract suites retired with their subject spec in SPECIALISTS-4391) (`skill-paths.test.ts`
 restored under SPECIALISTS-4566, `edit.test.ts` under SPECIALISTS-4563;
 `sp-chat.smoke.test.ts` remains quarantined under SPECIALISTS-4567 — hermetic
 beads store landed, but the lane must still provision bd + pi provider auth and
@@ -290,8 +290,8 @@ table in the same commit.
 | 35 | `tests/unit/cli/run.test.ts` | 5 `run.test.ts` |
 | 36 | `tests/unit/specialist/changelog-drafter.test.ts` | 8 prompt / documentation drift |
 | 37 | `tests/unit/specialist/changelog-keeper.test.ts` | 8 prompt / documentation drift |
-| 38 | `tests/unit/specialist/node-contract.consistency.test.ts` | 3 node coordinator contract |
-| 39 | `tests/unit/specialist/node-coordinator-contract.test.ts` | 3 node coordinator contract |
+| 38 | `tests/unit/specialist/node-contract.consistency.test.ts` | RETIRED (SPECIALISTS-4391; suite's subject spec deleted) |
+| 39 | `tests/unit/specialist/node-coordinator-contract.test.ts` | RETIRED (SPECIALISTS-4391; pin test deleted with the spec) |
 | 40 | `tests/unit/specialist/node-supervisor-recovery.test.ts` | 3 node coordinator contract |
 | 41 | `tests/unit/specialist/runner.test.ts` | 10 individually-owned |
 | 42 | `tests/unit/specialist/script-runner.test.ts` | 10 individually-owned |

@@ -43,8 +43,7 @@
       "debugger"
     ],
     "coordinate": [
-      "chain-coordinator",
-      "node-coordinator"
+      "chain-coordinator"
     ],
     "docs": [
       "sync-docs",

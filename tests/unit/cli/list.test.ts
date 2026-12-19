@@ -110,7 +110,7 @@ describe('list CLI — helpers', () => {
     expect(getChainPositionBadge('executor')).toBe('[impl]');
     expect(getChainPositionBadge('reviewer')).toBe('[post-impl]');
     expect(getChainPositionBadge('changelog-keeper')).toBe('[merge]');
-    expect(getChainPositionBadge('node-coordinator')).toBe('[standalone]');
+    expect(getChainPositionBadge('memory-processor')).toBe('[standalone]');
     expect(getChainPositionBadge('unknown')).toBeNull();
   });
 

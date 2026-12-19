@@ -33,7 +33,7 @@ function createSupervisor(): NodeSupervisor {
   return new NodeSupervisor({
     nodeId: 'node-1',
     nodeName: 'test-node',
-    coordinatorSpecialist: 'node-coordinator',
+    coordinatorSpecialist: 'chain-coordinator',
     members: [],
     sqliteClient: {
       bootstrapNode: () => undefined,

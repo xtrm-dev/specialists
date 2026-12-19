@@ -55,7 +55,6 @@ describe('skills-v4 default specialist wiring', () => {
   it('wires v4 umbrellas to specialists that materially depend on them', () => {
     expect(readSpec('planner').specialist.skills.paths).toEqual(['planning', 'codemode']);
     expect(readSpec('chain-coordinator').specialist.skills.paths).toEqual(['using-specialists', 'codemode']);
-    expect(readSpec('node-coordinator').specialist.skills.paths).toEqual(['using-specialists', 'codemode']);
     expect(readSpec('specialists-creator').specialist.skills.paths).toEqual(['using-specialists', 'codemode']);
     expect(readSpec('debugger').specialist.skills.paths).toEqual(['engineering-quality', 'codemode']);
     expect(readSpec('explorer').specialist.skills.paths).toEqual(['codemode']);

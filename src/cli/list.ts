@@ -36,7 +36,6 @@ const CHAIN_POSITION_BY_NAME: Readonly<Record<string, string>> = {
   'xt-merge': 'merge',
   'memory-processor': 'standalone',
   'specialists-creator': 'standalone',
-  'node-coordinator': 'standalone',
 };
 
 const INLINE_RULE_GLOBAL_SET_IDS = new Set([

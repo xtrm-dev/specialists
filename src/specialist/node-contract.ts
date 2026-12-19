@@ -194,7 +194,7 @@ export function renderForSystemPrompt(): string {
     '- After each wait-phase barrier, read participating member results with `sp result $SPECIALISTS_NODE_ID:<member-key> --wait --json`, synthesize the evidence, then decide the next phase or remain in waiting.',
     '- DO NOT call sp node complete — operator closes the node via sp node stop after reviewing synthesis.',
     '- On command errors, inspect JSON error payload, adjust plan, and retry with corrected inputs.',
-    '- Nested nodes are forbidden (do not spawn node-coordinator as a member).',
+    '- Nested nodes are forbidden (do not spawn a coordinator as a member).',
   ].join('\n');
 }
 

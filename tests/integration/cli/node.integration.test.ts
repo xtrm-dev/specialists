@@ -106,7 +106,7 @@ describe('integration: sp node CLI surface', () => {
 
     sqliteClient!.upsertStatus({
       id: 'job-coordinator',
-      specialist: 'node-coordinator',
+      specialist: 'chain-coordinator',
       status: 'running',
       pid: coordinatorProcess!.pid,
       started_at_ms: 1,
@@ -135,7 +135,7 @@ describe('integration: sp node CLI surface', () => {
 
     sqliteClient!.upsertStatus({
       id: 'job-no-tmux',
-      specialist: 'node-coordinator',
+      specialist: 'chain-coordinator',
       status: 'running',
       started_at_ms: 5,
     });
@@ -255,7 +255,7 @@ describe('integration: sp node CLI surface', () => {
       join(tempDir, 'config', 'nodes', 'priority.node.json'),
       JSON.stringify({
         name: 'repo-priority',
-        coordinator: 'node-coordinator',
+        coordinator: 'chain-coordinator',
         members: [],
         initialPrompt: 'repo',
       }),
@@ -266,7 +266,7 @@ describe('integration: sp node CLI surface', () => {
       join(tempDir, '.specialists', 'default', 'nodes', 'priority.node.json'),
       JSON.stringify({
         name: 'default-priority',
-        coordinator: 'node-coordinator',
+        coordinator: 'chain-coordinator',
         members: [],
         initialPrompt: 'default',
       }),
@@ -291,7 +291,7 @@ describe('integration: sp node CLI surface', () => {
       join(tempDir, 'config', 'nodes', 'explicit.node.json'),
       JSON.stringify({
         name: 'repo-explicit',
-        coordinator: 'node-coordinator',
+        coordinator: 'chain-coordinator',
         members: [],
         initialPrompt: 'repo',
       }),

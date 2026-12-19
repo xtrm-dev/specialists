@@ -39,10 +39,10 @@ describe('NodeSupervisor Wave 3 replacements', () => {
     const supervisor = new mod.NodeSupervisor({
       nodeId: 'node-r1',
       nodeName: 'node',
-      coordinatorSpecialist: 'node-coordinator',
+      coordinatorSpecialist: 'chain-coordinator',
       members: [{ memberId: 'member-a', specialist: 'explorer', worktreePath: '/tmp/wt/a' }],
       sqliteClient: sqliteClient as ObservabilitySqliteClient,
-      runOptions: { name: 'node-coordinator', prompt: 'x', keepAlive: true },
+      runOptions: { name: 'chain-coordinator', prompt: 'x', keepAlive: true },
       runner: { run: vi.fn() },
       availableSpecialists: ['explorer'],
     });
@@ -76,10 +76,10 @@ describe('NodeSupervisor Wave 3 replacements', () => {
     const supervisor = new mod.NodeSupervisor({
       nodeId: 'node-r2',
       nodeName: 'node',
-      coordinatorSpecialist: 'node-coordinator',
+      coordinatorSpecialist: 'chain-coordinator',
       members: [{ memberId: 'member-a', specialist: 'explorer' }],
       sqliteClient: sqliteClient as ObservabilitySqliteClient,
-      runOptions: { name: 'node-coordinator', prompt: 'x', keepAlive: true },
+      runOptions: { name: 'chain-coordinator', prompt: 'x', keepAlive: true },
       runner: { run: vi.fn() },
       availableSpecialists: ['explorer'],
     });
