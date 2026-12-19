@@ -1,13 +1,12 @@
 // ISSUE: SPECIALISTS-121 — quarantined from the default test baseline.
 import { readFileSync } from 'node:fs';
 import {
-  coordinatorOutputSchema,
   renderForDocs,
   renderForFirstTurnContext,
   renderForSystemPrompt,
   PHASE_KINDS,
-  buildCoordinatorOutputJsonSchema,
 } from '../../../src/specialist/node-contract.js';
+import * as nodeContract from '../../../src/specialist/node-contract.js';
 
 describe('node contract consistency', () => {
   it('config embeds exact system prompt contract block', () => {
@@ -16,9 +15,11 @@ describe('node contract consistency', () => {
     const system = String(config.specialist.prompt.system);
 
     expect(system).toContain(renderForSystemPrompt());
-    const schema = config.specialist.prompt.output_schema;
-    const { ['x-schema-source']: _schemaSource, ...runtimeSchema } = schema;
-    expect(runtimeSchema).toEqual(buildCoordinatorOutputJsonSchema());
+    // SPECIALISTS-1882: no output_schema by deliberate decision (see
+    // node-coordinator-contract.test.ts); the JSON-schema builder was
+    // removed in b709d377 and stays removed.
+    expect(config.specialist.prompt.output_schema).toBeUndefined();
+    expect('buildCoordinatorOutputJsonSchema' in nodeContract).toBe(false);
   });
 
   it('first-turn context includes required sections', () => {
@@ -50,27 +51,9 @@ describe('node contract consistency', () => {
     expect(skill).toContain(expected);
   });
 
-  it('every phase kind has documentation and schema coverage', () => {
-    const docs = renderForDocs();
-    const phaseKinds = Object.values(PHASE_KINDS);
-    for (const phaseKind of phaseKinds) {
-      expect(docs).toContain(`\`${phaseKind}\``);
-    }
-
-    const sample = {
-      summary: 'ok',
-      node_status: 'in_progress',
-      phases: phaseKinds.map((kind, idx) => ({
-        phase_id: `p-${idx}`,
-        phase_kind: kind,
-        barrier: 'all_members_terminal',
-        members: [],
-      })),
-      memory_patch: [],
-      actions: [],
-      validation: {},
-    };
-    expect(() => coordinatorOutputSchema.parse(sample)).not.toThrow();
+  it('structured coordinator output schema stays removed (SPECIALISTS-1882)', () => {
+    expect('coordinatorOutputSchema' in nodeContract).toBe(false);
+    expect('buildCoordinatorOutputJsonSchema' in nodeContract).toBe(false);
   });
 
   it('wave 2b events are registered in NodeEventType', () => {
@@ -108,9 +91,6 @@ describe('node contract consistency', () => {
       expect(supervisorSource).toContain(snippet);
     }
 
-    const schemaJson = JSON.stringify(buildCoordinatorOutputJsonSchema());
-    expect(schemaJson).toContain('all_members_terminal');
-    expect(schemaJson).toContain('create_bead');
-    expect(schemaJson).toContain('complete_node');
+    expect('buildCoordinatorOutputJsonSchema' in nodeContract).toBe(false);
   });
 });

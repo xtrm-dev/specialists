@@ -33,7 +33,7 @@ stale `use_specialist.tool.test.ts` config entry (file deleted in #342).
 newest-first passes; 37 pre-existing failures remain) and stays quarantined —
 unquarantining it would red the default CI job. Its FIFO-hang fix is
 SPECIALISTS-479 (done); re-enablement is owned by SPECIALISTS-121.
-Remaining quarantined: 40 files, all owned by SPECIALISTS-121 (`skill-paths.test.ts`
+Remaining quarantined: 39 files (37 under SPECIALISTS-121 including `supervisor.test.ts`; `run.integration.test.ts` under SPECIALISTS-4564 and `sp-chat.smoke.test.ts` under SPECIALISTS-4567) (`skill-paths.test.ts`
 restored under SPECIALISTS-4566, `edit.test.ts` under SPECIALISTS-4563;
 `sp-chat.smoke.test.ts` remains quarantined under SPECIALISTS-4567 — hermetic
 beads store landed, but the lane must still provision bd + pi provider auth and
