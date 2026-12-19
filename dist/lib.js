@@ -16101,20 +16101,20 @@ var SECRET_VALUE_RE = /(sk-[a-z0-9_-]{12,}|ghp_[a-z0-9_]{12,}|xox[baprs]-[a-z0-9
 function redactForensicValue(value, path = "body") {
   const fields = new Set;
   const rules = new Set;
-  function visit(input, currentPath) {
+  function visit(input, currentPath, inUsage = false) {
     if (Array.isArray(input))
-      return input.map((item, index) => visit(item, `${currentPath}[${index}]`));
+      return input.map((item, index) => visit(item, `${currentPath}[${index}]`, inUsage));
     if (input && typeof input === "object") {
       const output = {};
       for (const [key, nested] of Object.entries(input)) {
         const nextPath = `${currentPath}.${key}`;
-        if (isSensitiveField(key)) {
+        if (isSensitiveField(key, inUsage)) {
           output[key] = REDACTED;
           fields.add(nextPath);
           rules.add(REDACTION_RULES.sensitiveField);
           continue;
         }
-        output[key] = visit(nested, nextPath);
+        output[key] = visit(nested, nextPath, inUsage || USAGE_ANCESTOR_KEYS.has(key));
       }
       return output;
     }
@@ -16158,8 +16158,12 @@ var NON_SENSITIVE_TELEMETRY_BODY_FIELDS = new Set([
   "reason_code",
   "mismatch_kind"
 ]);
-function isSensitiveField(key) {
+var USAGE_ANCESTOR_KEYS = new Set(["token_usage", "pi_usage", "summed", "session_stats", "cost", "reconciliation"]);
+var WEAK_USAGE_FIELD_RE = /(^|_)(input|output)$/i;
+function isSensitiveField(key, inUsage = false) {
   if (NON_SENSITIVE_TELEMETRY_BODY_FIELDS.has(key))
+    return false;
+  if (inUsage && WEAK_USAGE_FIELD_RE.test(key))
     return false;
   return SENSITIVE_FIELD_RE.test(key);
 }

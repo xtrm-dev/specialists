@@ -396,6 +396,102 @@ describe('forensic-events', () => {
     expect(event.redaction.fields).toContain('body.nested.api_key');
   });
 
+  it('preserves numeric usage input/output inside token_usage subtrees (SPECIALISTS-3596)', () => {
+    const event = createForensicEvent({
+      event_family: 'job',
+      event_name: 'job.token_usage',
+      resource,
+      body: {
+        legacy_timeline_event: {
+          type: 'token_usage',
+          token_usage: {
+            pi_usage: { input: 12345, output: 678, total: 13023 },
+            summed: { input: 12345, output: 678, total: 13023 },
+            session_stats: {
+              tokens: { input: 13023, output: 678, total: 13701 },
+              cost: { input: 0.031, output: 0.004, total: 0.035 },
+            },
+            reconciliation: {
+              fields: {
+                input: { status: 'match', observed: 12345 },
+                output: { status: 'match', observed: 678 },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    expect(event.body).toMatchObject({
+      legacy_timeline_event: {
+        token_usage: {
+          pi_usage: { input: 12345, output: 678, total: 13023 },
+          summed: { input: 12345, output: 678, total: 13023 },
+          session_stats: {
+            tokens: { input: 13023, output: 678, total: 13701 },
+            cost: { input: 0.031, output: 0.004, total: 0.035 },
+          },
+          reconciliation: {
+            fields: {
+              input: { status: 'match', observed: 12345 },
+              output: { status: 'match', observed: 678 },
+            },
+          },
+        },
+      },
+    });
+    expect(event.redaction.status).toBe('clean');
+  });
+
+  it('still redacts genuine secrets alongside preserved usage numbers (SPECIALISTS-3596)', () => {
+    const event = createForensicEvent({
+      event_family: 'job',
+      event_name: 'job.token_usage',
+      resource,
+      body: {
+        prompt: 'the secret user prompt text',
+        api_key: 'sk-abcdefghijklmnopqrstuv',
+        legacy_timeline_event: {
+          type: 'token_usage',
+          token_usage: {
+            pi_usage: { input: 42, output: 7, total: 49, note: 'sk-abcdefghijklmnopqrstuv' },
+            // Strong keys stay sensitive even inside a usage subtree.
+            prompt: 'nested prompt must not survive',
+          },
+        },
+      },
+    });
+
+    expect(event.body).toMatchObject({
+      prompt: '[REDACTED]',
+      api_key: '[REDACTED]',
+      legacy_timeline_event: {
+        token_usage: {
+          pi_usage: { input: 42, output: 7, total: 49, note: '[REDACTED]' },
+          prompt: '[REDACTED]',
+        },
+      },
+    });
+    expect(event.redaction.status).toBe('redacted');
+    expect(event.redaction.fields).toContain('body.prompt');
+    expect(event.redaction.fields).toContain('body.legacy_timeline_event.token_usage.pi_usage.note');
+  });
+
+  it('still redacts bare input/output outside usage subtrees (SPECIALISTS-3596)', () => {
+    const event = createForensicEvent({
+      event_family: 'tool',
+      event_name: 'tool.call.completed',
+      resource,
+      body: {
+        input: { text: 'user message content' },
+        output: 'model reply content',
+      },
+    });
+
+    expect(event.body).toEqual({ input: '[REDACTED]', output: '[REDACTED]' });
+    expect(event.redaction.status).toBe('redacted');
+  });
+
   it('normalizes timeline events to forensic events for JSON surfaces', async () => {
     const { forensicEventFromTimelineEvent } = await import('../../../src/specialist/forensic-events.js');
     const event = forensicEventFromTimelineEvent(
