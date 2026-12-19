@@ -21,7 +21,6 @@ const quarantined = [
   'tests/integration/cli/init.integration.test.ts', // ISSUE: SPECIALISTS-121
   'tests/integration/cli/merge.integration.test.ts', // ISSUE: SPECIALISTS-121
   'tests/integration/cli/node.integration.test.ts', // ISSUE: SPECIALISTS-121
-  'tests/integration/cli/run.integration.test.ts', // ISSUE: SPECIALISTS-121
   'tests/integration/cli/validate.integration.test.ts', // ISSUE: SPECIALISTS-121
   'tests/integration/cli/worktree.integration.test.ts', // ISSUE: SPECIALISTS-121
   'tests/integration/docs/ownership-guidance.integration.test.ts', // ISSUE: SPECIALISTS-121

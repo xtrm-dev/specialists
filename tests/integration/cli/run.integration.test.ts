@@ -1,7 +1,6 @@
-// ISSUE: SPECIALISTS-121 — capability-gated skip is intentional.
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { existsSync, symlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 import { spawnSync } from 'node:child_process';
@@ -28,9 +27,11 @@ function runCli(args: string[], cwd: string, env: NodeJS.ProcessEnv = process.en
 }
 
 async function writeSpecialist(tempDir: string, name: string, model = 'invalid/model') {
-  await mkdir(join(tempDir, 'specialists'), { recursive: true });
+  // SPECIALISTS-4564: SpecialistLoader scans .specialists/user (user scope) and
+  // config/specialists (package) — the old <cwd>/specialists/ root is unscanned.
+  await mkdir(join(tempDir, '.specialists', 'user'), { recursive: true });
   await writeFile(
-    join(tempDir, 'specialists', `${name}.specialist.json`),
+    join(tempDir, '.specialists', 'user', `${name}.specialist.json`),
     JSON.stringify({
       specialist: {
         metadata: {
@@ -109,7 +110,7 @@ describe('integration: specialists run', () => {
     const result = runCli(['run', 'code-review', '--prompt', 'hello', '--bead', 'unitAI-55d'], tempDir);
 
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('Error: use either --prompt or --bead, not both.');
+    expect(result.stderr).toContain('Error: use either --prompt or --issue-ref, not both. (--bead is a compatibility alias.)');
   });
 
   it('rejects missing prompt, stdin, and bead through the real CLI boundary', async () => {
@@ -118,15 +119,15 @@ describe('integration: specialists run', () => {
     const result = runCli(['run', 'code-review'], tempDir);
 
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('Error: provide --prompt, pipe stdin, use --bead <id>, or provide --job <id> for bead inference.');
+    expect(result.stderr).toContain('Error: provide --prompt, pipe stdin, use --issue-ref <id>, or provide --job <id> for bead inference. (--bead is a compatibility alias.)');
   });
 
   it('fails early when bead lookup cannot be resolved before any pi session starts', async () => {
     tempDir = createTempDir('specialists-int-run-');
     await mkdir(join(tempDir, '.specialists'), { recursive: true });
-    await mkdir(join(tempDir, 'specialists'), { recursive: true });
+    await mkdir(join(tempDir, '.specialists', 'user'), { recursive: true });
     await writeFile(
-      join(tempDir, 'specialists', 'code-review.specialist.json'),
+      join(tempDir, '.specialists', 'user', 'code-review.specialist.json'),
       JSON.stringify({
         specialist: {
           metadata: {
@@ -202,10 +203,23 @@ describe('integration: specialists run', () => {
       ? spawnSync('tmux', ['ls'], { encoding: 'utf-8' }).stdout
       : '';
 
+    // SPECIALISTS-4564: simulate "tmux unavailable" with a PATH that symlinks
+    // the tools the launch actually needs (bun/git/bash/coreutils) but NOT
+    // tmux. Restricting PATH to bunDir alone also stripped readlink/git, so
+    // the pi launcher died before the fallback path was ever reached.
+    const fakeBin = join(tempDir, 'bin');
+    await mkdir(fakeBin, { recursive: true });
+    for (const tool of ['bun', 'node', 'npm', 'git', 'bash', 'sh', 'readlink', 'dirname', 'which', 'env', 'cat', 'ls', 'xt']) {
+      const located = spawnSync('which', [tool], { encoding: 'utf-8' }).stdout.trim();
+      if (located && located !== join(fakeBin, tool)) {
+        try { symlinkSync(located, join(fakeBin, tool)); } catch { /* already linked */ }
+      }
+    }
+
     const result = runCli(
       ['run', 'fallback-no-tmux', '--prompt', 'hello', '--background', '--no-beads', '--no-bead-notes'],
       tempDir,
-      { ...process.env, PATH: bunDir, SPECIALISTS_TMUX_SESSION: '' },
+      { ...process.env, PATH: fakeBin, SPECIALISTS_TMUX_SESSION: '', SPECIALISTS_JOB_FILE_OUTPUT: 'on' },
     );
 
     expect(result.status).toBe(0);
@@ -240,10 +254,14 @@ describe('z0mq.8: poll_specialist removal', () => {
   });
 
   it('use_specialist tool source does not reference poll_specialist', async () => {
-    const toolSrc = await readFile(
-      resolve(repoSrc, 'tools/specialist/use_specialist.tool.ts'),
-      'utf-8',
-    );
-    expect(toolSrc).not.toContain('poll_specialist');
+    // SPECIALISTS-4564: use_specialist.tool.ts was deleted (#342); scan the
+    // surviving tool sources in its directory instead of the deleted file.
+    const toolsDir = resolve(repoSrc, 'tools/specialist');
+    const files = (await readdir(toolsDir)).filter((f) => f.endsWith('.ts'));
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const src = await readFile(join(toolsDir, file), 'utf-8');
+      expect(src, file).not.toContain('poll_specialist');
+    }
   });
 });
