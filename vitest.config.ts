@@ -28,7 +28,7 @@ const quarantined = [
   'tests/integration/node-actions.test.ts', // ISSUE: SPECIALISTS-121
   'tests/integration/node-bootstrap.test.ts', // ISSUE: SPECIALISTS-121
   'tests/integration/sp-script.test.ts', // ISSUE: SPECIALISTS-121
-  'tests/smoke/sp-chat.smoke.test.ts', // ISSUE: SPECIALISTS-121
+  'tests/smoke/sp-chat.smoke.test.ts', // ISSUE: SPECIALISTS-4567 — needs real bd + pi provider auth provisioned in the running lane (course: hermetic BEADS_DIR + auth seeded into the PI_CODING_AGENT_DIR-resolved agent dir; missing prerequisites fail loudly in beforeAll, never skip-green). Exit condition: bd+auth provisioned in the lane that runs the default suite and two consecutive green runs with exit 0 (incl. CORE-2612 TMPDIR teardown), then remove this entry.
   'tests/smoke/telemetry-readiness.smoke.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/cli/chat-feed.test.ts', // ISSUE: SPECIALISTS-121
   'tests/unit/cli/console-bead-view.test.ts', // ISSUE: SPECIALISTS-121
