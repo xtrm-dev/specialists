@@ -9,10 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- Offer breakpoint and operator-desk from xtrm-dev/core (CORE-2877) ([7d070fb](https://github.com/xtrm-dev/specialists/commit/7d070fb5198976cdca7662ba08765c1df6b3f15b))
-
-## [4.2.1] - 2026-12-02
+## [4.2.1] - 2026-12-20
 
 ### Added
 - Select the Claude Code route with an operator allow list (SPECIALISTS-4442) (#554) ([36b89e2](https://github.com/xtrm-dev/specialists/commit/36b89e2464ab48a21486fb85d320b5ac7615f9ed))
@@ -20,9 +17,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reconcile XTRM-96 with N3 telemetry and bounded readers (#403) ([82ef77a](https://github.com/xtrm-dev/specialists/commit/82ef77a55ae4e4240ec661d1d450fb3bae9e4109))
 - Offer service-knowledge from xtrm-dev/xtrm (CORE-2714) (#579) ([25e10a4](https://github.com/xtrm-dev/specialists/commit/25e10a43505822af64921d314b1160158dd423d0))
 - Operator control socket per activation host (XTRM-1062) (#592) ([5e680a7](https://github.com/xtrm-dev/specialists/commit/5e680a749e41c252b79ac4ab4f040d22b3278a14))
+- Offer breakpoint and operator-desk from xtrm-dev/core (CORE-2877) ([7d070fb](https://github.com/xtrm-dev/specialists/commit/7d070fb5198976cdca7662ba08765c1df6b3f15b))
+- One pr-reviewer per PR family, resumed with the delta (SPECIALISTS-4545) ([79c7c82](https://github.com/xtrm-dev/specialists/commit/79c7c82600d3c5d210bf745c7fd067d9ba1ee6f0))
+- The review tool writes line 1 and runs the body lint (CORE-2907) ([4127690](https://github.com/xtrm-dev/specialists/commit/41276902cd31e69bfb3a628bff9bd61f4983a79d))
+- Pick the worker model from the Issue scrutiny (SPECIALISTS-4542) ([b9d1ec2](https://github.com/xtrm-dev/specialists/commit/b9d1ec29ed871d914738aad460332372897988b3))
+- Refuse a new activation when the host budget fails (CORE-2920) ([b00a430](https://github.com/xtrm-dev/specialists/commit/b00a430922d63a25b575507080bb666103626bee))
+- Route PARTIAL findings to the author or a scoped executor without the lead (SPECIALISTS-4544) ([ece55b8](https://github.com/xtrm-dev/specialists/commit/ece55b89078238562e3be76611f0b192c295a841))
+- Completeness JSON on sp validate + init backfill reporting (SPECIALISTS-4401) ([4bb7a0d](https://github.com/xtrm-dev/specialists/commit/4bb7a0d2730b36d0143a9c5c493b15b91b1084af))
+- Migrate zod 3.25.76 -> 4.6.7 (SPECIALISTS-4559) ([2d18403](https://github.com/xtrm-dev/specialists/commit/2d184036337e3c6e6bf4ecbdd116274c03e66d2a))
+- Migrate typescript 5.9.3 -> 7.0.2 (SPECIALISTS-4561) ([8996a99](https://github.com/xtrm-dev/specialists/commit/8996a9991054c0e78879a18d2b032b22d450b289))
+- Retire legacy node-coordinator specialist, presets, dead executors (SPECIALISTS-4391) ([f70094f](https://github.com/xtrm-dev/specialists/commit/f70094ff846bce8f1ec44d947473aa544fc6e7ce))
+- Completion-detection help + completed_at/terminal_reason in ps --json (SPECIALISTS-1870) ([c8011d2](https://github.com/xtrm-dev/specialists/commit/c8011d24589b3826d12ac20a7fe3d37b658cde77))
+- Detail identity begins executor:<slug> (SPECIALISTS-93) ([b4a7e4e](https://github.com/xtrm-dev/specialists/commit/b4a7e4efc64299eb629fc519efdf4663fd53bf35))
+- Resolve declared github: sources to pi checkout cache (SPECIALISTS-3599) ([69ffb3c](https://github.com/xtrm-dev/specialists/commit/69ffb3c935017d3123f6ead5a095d548f21568e7))
+- Machine-readable resolved config envelope (SPECIALISTS-129) ([7598b7b](https://github.com/xtrm-dev/specialists/commit/7598b7b74ea23e507bb0ef885e670280c11760ed))
+- Enable lease waiver for seconder + test-runner ([49c478d](https://github.com/xtrm-dev/specialists/commit/49c478dad4d77e104e135162996cdde799056d32))
+- Vendor manager, lead, and worker definitions ([253f467](https://github.com/xtrm-dev/specialists/commit/253f4675c2924d17c15d6fcdb168a24ce3ebc854))
 
 ### Fixed
-- Run the plugin suite in CI, truncate fleet rows, freeze the spinner clock (SPECIALISTS-4538) ([c76da8f](https://github.com/xtrm-dev/specialists/commit/c76da8f3e337b762e263aae1fb612411c044485a))
 - Harden the release pre-flight (SPECIALISTS-4429) (#541) ([387e9fc](https://github.com/xtrm-dev/specialists/commit/387e9fc55f067c877844ecf950a61c3e96273337))
 - Anchor the PI_VERSION override and always clean in warning mode (SPECIALISTS-4429) (#542) ([09a7624](https://github.com/xtrm-dev/specialists/commit/09a7624d18b492526a8c7ea34706320f440a3a71))
 - Bound the retained receipts by count and age (SPECIALISTS-4434) (#547) ([61e403e](https://github.com/xtrm-dev/specialists/commit/61e403e5d7c3235c05be047643d180b9ec9e8685))
@@ -45,7 +57,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - One holder for the claim, the check, the bind and the shells (SPECIALISTS-4502) (#588) ([e540ef5](https://github.com/xtrm-dev/specialists/commit/e540ef5c4e5f5a7893eec1254a88b55e794c541d))
 - Xtrm-dev/xtrm is public; drop the private-repository caveat from service-knowledge (#585) ([61f5268](https://github.com/xtrm-dev/specialists/commit/61f52685b55e0a2f98fbe82f45c2a62e2909bdfb))
 - Bound and sanitize the dispatcher values, async lookup (SPECIALISTS-4510) (#589) ([c17901a](https://github.com/xtrm-dev/specialists/commit/c17901a91e9222f12daf60740478c6639dfbee49))
+- The help text and rule list still name the retired gitnexus-required rule (#597) ([a9be8f0](https://github.com/xtrm-dev/specialists/commit/a9be8f044976da8e02c33e05bb2057d4ef269d43))
 - Draw the specialists fleet band on the desktop app (SPECIALISTS-4538) ([4048535](https://github.com/xtrm-dev/specialists/commit/40485352dd061cdc0b88d290cfef206b158d4922))
+- Run the plugin suite in CI, truncate fleet rows, freeze the spinner clock (SPECIALISTS-4538) ([c76da8f](https://github.com/xtrm-dev/specialists/commit/c76da8f3e337b762e263aae1fb612411c044485a))
+- Find a Substrate installed under fnm's global node_modules (#601) ([897ef14](https://github.com/xtrm-dev/specialists/commit/897ef14347a698747b47b021d88576d2a0c025b6))
+- Close the PR-review family gaps found in review (SPECIALISTS-4545) ([5cfb40c](https://github.com/xtrm-dev/specialists/commit/5cfb40c69ea6b3b9d067807a32968046f3f4e0be))
+- Release the PR-family claim on every exit (SPECIALISTS-4545) ([c24a04e](https://github.com/xtrm-dev/specialists/commit/c24a04e2afe14addf67a53abf616a03f27acb3b0))
+- Let the family claim outlive only one boundary (SPECIALISTS-4545) ([95379f7](https://github.com/xtrm-dev/specialists/commit/95379f7134c3110007116f29bc221044ccedc7b4))
+- Journal the override decision after admission and allow the table in override layers (SPECIALISTS-4542) ([5d397ae](https://github.com/xtrm-dev/specialists/commit/5d397ae6e3e9d025d5a745b82cb4d89129348a04))
+- Write the override decision after the last refusal (SPECIALISTS-4542) ([1a959f8](https://github.com/xtrm-dev/specialists/commit/1a959f8c97896f2e563d544782f55ca748983b42))
+- Drop project-management rule numbers from the prompt (SPECIALISTS-4543) ([2a0dafd](https://github.com/xtrm-dev/specialists/commit/2a0dafd70602406f7589382b5d091851ff7c4a86))
+- The host budget gate is visible when it cannot run, per-dispatch override, sp run gated, in-process activations counted (CORE-2920) ([4efe3ed](https://github.com/xtrm-dev/specialists/commit/4efe3ed3189c175016812e3ee63982524e552e07))
+- Sp run --help documents --host-budget-override (CORE-2920) ([f43af1e](https://github.com/xtrm-dev/specialists/commit/f43af1ead59037809ad5f9eb35aaa9e1d4affd51))
+- Sp run gate is wired and tested in run(), background marker no longer leaks, override leaves a runtime warning (CORE-2920) ([ee3a96b](https://github.com/xtrm-dev/specialists/commit/ee3a96ba65c24ee8900a2d0e829b3fa5a45e9470))
+- Count rounds on the canonical PR, serialise them, never move a reused tree, report a lost wake (SPECIALISTS-4544) ([49e19c5](https://github.com/xtrm-dev/specialists/commit/49e19c5a5f605aeb387d6b83856abd1f3d02b63a))
+- Count rounds on the PR Issue's shared Journal, not on a per-host record (SPECIALISTS-4544) ([b11b23f](https://github.com/xtrm-dev/specialists/commit/b11b23f5a620f73a6fca57a4ff527fe1c2d0ac24))
+- Read the PR marker like merge-guard, no family fallback, withdraw by head and round (SPECIALISTS-4544) ([faeaa9d](https://github.com/xtrm-dev/specialists/commit/faeaa9d0bac614ebad7096de84708b9a77beda32))
+- Install the runtime-diagnostics file sink at extension load, not first dispatch ([6524fd3](https://github.com/xtrm-dev/specialists/commit/6524fd35ddc5b8fc1dfee311b1cdd107d14914bd))
+- Pin Dockerfile to bun 1.4.2 and guard it in toolchain-pin (SPECIALISTS-4450) ([1c41ed2](https://github.com/xtrm-dev/specialists/commit/1c41ed242117303847c1768186c13e917a4bc35f))
+- Add dependabot cooldown to the docker entry (SPECIALISTS-4450) ([591f66e](https://github.com/xtrm-dev/specialists/commit/591f66e6d350ef5c6242ae5ad03acb29e54eeb48))
+- Fail closed when the Dockerfile carries no pinned oven/bun tag (SPECIALISTS-4450) ([4dae757](https://github.com/xtrm-dev/specialists/commit/4dae757253f7ef68c16049d094e9b12b7c39de0b))
+- Clear 24 Trivy CVEs in bun.lock via override floors (SPECIALISTS-4547) ([c4aff2c](https://github.com/xtrm-dev/specialists/commit/c4aff2c35e9fd647b794867b5d044e3b634637f4))
+- Resolve the SDK from xt-managed pi installs (SPECIALISTS-4548) ([79b72a7](https://github.com/xtrm-dev/specialists/commit/79b72a76b9843aa8fec9ffe25c31523bb5303d16))
+- Only resolve SDK from current managed release (SPECIALISTS-4548) ([eabb3d8](https://github.com/xtrm-dev/specialists/commit/eabb3d8df2fafbafa9c9022304a484923ad872c0))
+- Load python-kernel with the activation env overlay (SPECIALISTS-4487) ([ed421fb](https://github.com/xtrm-dev/specialists/commit/ed421fb52708c4476688d5d8701aa5288cd1a9f7))
+- Capability-gate the python env overlay; guard loader + isolation (SPECIALISTS-4487) ([bc16b95](https://github.com/xtrm-dev/specialists/commit/bc16b950611127e3a9718a1baa9430c681dfce0e))
+- Make beads_write_notes optional in the override schema (SPECIALISTS-4400) ([bf6ecd5](https://github.com/xtrm-dev/specialists/commit/bf6ecd5b6ae3684feea9187c10d283c26824eb40))
+- Address PR #619 review findings (SPECIALISTS-4401) ([180348f](https://github.com/xtrm-dev/specialists/commit/180348ff59bcd3404cb1e39bce38357da5df817f))
+- Send owning specialist on authority forget (SPECIALISTS-4399) ([cd6f7f5](https://github.com/xtrm-dev/specialists/commit/cd6f7f532aaf512ec7c731db87e8daa82d46dc30))
+- Bump qs override pin to 6.17.2 to match direct dep (SPECIALISTS-4558) ([1e7dd27](https://github.com/xtrm-dev/specialists/commit/1e7dd2783e3b1fee0b481dcfe06394e6eaa2c7dd))
+- Restore string surface_models values, drop view casts (SPECIALISTS-4560) ([46c822e](https://github.com/xtrm-dev/specialists/commit/46c822ecf726a75712c4efda82733a3ed2c52532))
+- Persist suppressed-alias lifecycle reasons (SPECIALISTS-114) ([a50142b](https://github.com/xtrm-dev/specialists/commit/a50142b2dabef8253836ad2af7a43d008964e2c5))
+- Carry compaction reason through legacy supervisor/script path (SPECIALISTS-114) ([2ef0447](https://github.com/xtrm-dev/specialists/commit/2ef04479a5e838e03bdae62b7c2edd1227e1a619))
+- Align PI_VERSION pin with pi-tui 1.9.1 (SPECIALISTS-114) ([4b3fbd2](https://github.com/xtrm-dev/specialists/commit/4b3fbd2edbb86564a6029c6e96671580275353d6))
+- Let an explicit model override satisfy the missing-model gate (SPECIALISTS-1867) ([ef432c4](https://github.com/xtrm-dev/specialists/commit/ef432c4c1f6e8ca5c0e9d51cb7d913ecef6588fb))
+- Pass model override through chat + script-runner loader.get (SPECIALISTS-1867) ([72ee6b0](https://github.com/xtrm-dev/specialists/commit/72ee6b0a4d1fdf1c384d4f8ac427cc6ba8842731))
+- Fork --dry-run writes nothing; standalone --fork-from parses (SPECIALISTS-2319) ([845a721](https://github.com/xtrm-dev/specialists/commit/845a721fa353e50dbf8208f013e2a7f006716639))
+- Usage-aware redaction preserves numeric input/output (SPECIALISTS-3596) ([b5aa9d1](https://github.com/xtrm-dev/specialists/commit/b5aa9d18128937681b9ef12744872ef6800bcf93))
+- Tighten usage redaction exemption to non-string exact keys (SPECIALISTS-3596) ([8bc4dc1](https://github.com/xtrm-dev/specialists/commit/8bc4dc1d5d5398e276d1611d54f1bf26bf2cb122))
+- Restore cost/reconciliation usage ancestors for metrics shape (SPECIALISTS-3596) ([362821f](https://github.com/xtrm-dev/specialists/commit/362821fc1e3ee3ce6283826eb8ddd09f7c86354c))
+- Transactional seq allocation in appendEvent/appendForensicEvent (SPECIALISTS-1866) ([a80c450](https://github.com/xtrm-dev/specialists/commit/a80c450542d87fa9a93566dec831c79901efff4a))
+- Conditional bridge provenance, guarded leaf reads, YAML layers (SPECIALISTS-129 r1) ([bc4409b](https://github.com/xtrm-dev/specialists/commit/bc4409b5653fa0c80dbeba9dc47d4445fe60b49c))
+- Skip null leaves when capturing pre-block claude_bridge value (SPECIALISTS-129 r2) ([7250944](https://github.com/xtrm-dev/specialists/commit/725094457ece22de09a7371e5232ced964b0d4d8))
+- Skip null leaves in provenance winner search (SPECIALISTS-129 r3) ([726117a](https://github.com/xtrm-dev/specialists/commit/726117a40e955bdedf61a62c89af430cfb4d636e))
+- Thread leaseWaiver through retry/resume re-acquire (SPECIALISTS-4371) ([aa6e936](https://github.com/xtrm-dev/specialists/commit/aa6e9363afa8ed27e917fbf50b313b891bdffb7c))
+
+### Other changes
+- Kept-alive delta reviews, bug-hunter probes, no mandatory seconder or obligations chain, code-graph instead of gitnexus (CORE-2866) ([6cbeeff](https://github.com/xtrm-dev/specialists/commit/6cbeefff99ca2159c877b2dbfd9f7cf08a0659b3))
+- Probes count toward the lead cap, security-auditor evidence at critical tier (CORE-2866) ([55ea947](https://github.com/xtrm-dev/specialists/commit/55ea94753bdc87cb4ead7b711ce476018872a566))
 
 ### Project maintenance
 - Make the NODE_ENV assertion prove the override (SPECIALISTS-4429) (#543) ([21be15b](https://github.com/xtrm-dev/specialists/commit/21be15b78a1e6eda9640dea37c350832012b1781))
@@ -66,6 +125,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Create every scratch directory through tempDir so the CORE-2612 sweep can see it (SPECIALISTS-4474) (#576) ([7a95f4b](https://github.com/xtrm-dev/specialists/commit/7a95f4b18a5f1e8f18b6a01772825e496ef15b09))
 - Teach the operator allow list, not the removed two-switch route (SPECIALISTS-4447) (#577) ([346eea1](https://github.com/xtrm-dev/specialists/commit/346eea1d6a758e3386fe53b8384d8d83aeb41b01))
 - Bump the actions-all group across 1 directory with 3 updates (#561) ([4eb1e50](https://github.com/xtrm-dev/specialists/commit/4eb1e50cd3b9a5d67b590004e7c24ba84749b132))
+- Reap GitNexus from the specialists config, name CodeGraph ([c467966](https://github.com/xtrm-dev/specialists/commit/c4679661a88fe19dffaf4157f6587a6146dd6c22))
+- Regenerate asset contract for the reaped gitnexus assets ([53a1834](https://github.com/xtrm-dev/specialists/commit/53a1834061f8b43386191a552c0943ab43bf6361))
+- Pin the retired-catalog contract and sync the plugin skill copy ([fa118bd](https://github.com/xtrm-dev/specialists/commit/fa118bd784fc33075bf1a442370b2c2d35a8ffa9))
+- The catalog gate fails closed but no longer names the version range ([66001ac](https://github.com/xtrm-dev/specialists/commit/66001acb5403c715262bc247b3531f178323acae))
+- Drop the unused claim key (SPECIALISTS-4545) ([690a26b](https://github.com/xtrm-dev/specialists/commit/690a26bd93cb4a2626124aa8f79286849f0697e5))
+- Regenerate asset-contract.json for the changed using-specialists reference (CORE-2907) ([0359424](https://github.com/xtrm-dev/specialists/commit/03594244ec288f817a27f68c673acb74a3d7ee17))
+- Rebuild with bun 1.4.2 for model_by_scrutiny (SPECIALISTS-4542) ([558447f](https://github.com/xtrm-dev/specialists/commit/558447f13e98226a071d8b8646f56e9f59f0e9c8))
+- Rebuild with bun 1.4.2 after the decision-timing fix (SPECIALISTS-4542) ([e60b696](https://github.com/xtrm-dev/specialists/commit/e60b6967dad37ffa9ffd753f0dda18b11b577839))
+- Re-derive the control-channel native-host line sites on master 05cbe5b7 (CORE-2920) ([711bc5b](https://github.com/xtrm-dev/specialists/commit/711bc5bdf7efbe7157679a636e6b14ca5a3eec91))
+- Rebuild dist with bun 1.4.2 on master 05cbe5b7 for the host budget (CORE-2920) ([7a0e3b0](https://github.com/xtrm-dev/specialists/commit/7a0e3b010d73eec6a983467d3b11c9ce0081ccfb))
+- Stub xt without IFS tampering and anchored to the setup file; detached-spawn child marker tested (CORE-2920) ([8d66efd](https://github.com/xtrm-dev/specialists/commit/8d66efd85a36fbfa0e05d8de2d9068206cab50c4))
+- Re-pin throw-site lines after the rebase onto master (SPECIALISTS-4544) ([b6b58b8](https://github.com/xtrm-dev/specialists/commit/b6b58b8a1cf5b20255cb83cbde85828f314f736e))
+- Rebuild with bun 1.4.2 after rebasing on master (SPECIALISTS-4544) ([16f5d02](https://github.com/xtrm-dev/specialists/commit/16f5d02e3bba1c50613c3d098f904b352219edb2))
+- Rebuild with bun 1.4.2 for the round-count and wake fixes (SPECIALISTS-4544) ([23e7989](https://github.com/xtrm-dev/specialists/commit/23e798901713ade6a54c812d613befeea5b8c5b2))
+- The round cap holds through the real host and the file-backed per-PR record (SPECIALISTS-4544) ([14702c4](https://github.com/xtrm-dev/specialists/commit/14702c4bc2461672d5120beeab95e7ccebefa2da))
+- A reused fix tree with a local commit is refused and left untouched (SPECIALISTS-4544) ([a507769](https://github.com/xtrm-dev/specialists/commit/a5077692830694b3375b1499114a47c11b843ca5))
+- Kill the six surviving wake, read and host-tool mutants (SPECIALISTS-4544) ([7cee007](https://github.com/xtrm-dev/specialists/commit/7cee0072883260827389d8a92e0cbed4e354df24))
+- Parallel fix-round calls through the real host start one executor (SPECIALISTS-4544) ([47261c8](https://github.com/xtrm-dev/specialists/commit/47261c849864d946e1ce00d27c2475aecab1c59e))
+- Rebuild with bun 1.4.2 for the PR-Issue-bound round count (SPECIALISTS-4544) ([cd243fc](https://github.com/xtrm-dev/specialists/commit/cd243fc3b6c69c42635d330ba3bea3a31db4e6ab))
+- Rebuild with bun 1.4.2 for the marker, fallback and withdrawal fixes (SPECIALISTS-4544) ([0671d7b](https://github.com/xtrm-dev/specialists/commit/0671d7b41825ebb6006661c4ff96411165faba1e))
+- Create the factory-sink scratch dir through tempDir (SPECIALISTS-4474 discipline) ([2ad0b8b](https://github.com/xtrm-dev/specialists/commit/2ad0b8b775cefc16381222f01a0f54e2e632d73a))
+- Update idna requirement from >=3.19 to >=3.22 ([bc465a0](https://github.com/xtrm-dev/specialists/commit/bc465a058f504cfdebbe4bcbf7c5b16038a1e87a))
+- Bump actions/setup-node ([0783285](https://github.com/xtrm-dev/specialists/commit/0783285d263fa10fee6fadaadca2f2ef43ff2c2d))
+- Rebuild after 4548 fix round (SPECIALISTS-4548) ([6a93d74](https://github.com/xtrm-dev/specialists/commit/6a93d74ffb234a5bea48da7f45b4ff8c17c929b2))
+- Bump @types/node from 25.9.1 to 26.6.6 (SPECIALISTS-4552) ([e6fab64](https://github.com/xtrm-dev/specialists/commit/e6fab645cb14d641f7328f5397fed0f1bf8109a5))
+- Update DISPATCH_REFUSALS throw sites after python-env insertion (SPECIALISTS-4487) ([7ebfa2b](https://github.com/xtrm-dev/specialists/commit/7ebfa2ba241bbb05e882fcf52e1e22d471959b38))
+- Rebuild after 4401 review fix round (SPECIALISTS-4401) ([dc9e449](https://github.com/xtrm-dev/specialists/commit/dc9e4496ce04d70360b917c7f06b0105430fb00f))
+- Pin loadError/emptyAll + nested-only backfilled regressions (SPECIALISTS-4401) ([f7bc598](https://github.com/xtrm-dev/specialists/commit/f7bc59880c54da03f0ed0033a7616abc7c0097fe))
+- Coordinator equivalent of dependabot#618 bumps + rebuilt dist (SPECIALISTS-4558) ([4d8ec1f](https://github.com/xtrm-dev/specialists/commit/4d8ec1fa0c897ede7bab0e8b0d0ce4a7755b1f20))
+- Bare-identifier ast-grep zeros are not evidence of absence (SPECIALISTS-109) ([eb4cea2](https://github.com/xtrm-dev/specialists/commit/eb4cea2cc607146e6012806b53770c0fbcfa810f))
+- Update golden snapshot for bare-identifier clause (SPECIALISTS-109) ([eca05b9](https://github.com/xtrm-dev/specialists/commit/eca05b966ea142f7b32af753ebfb1b7b63e2300d))
+- Isolate store for listJobs newest-first test (SPECIALISTS-100) ([ee9a72f](https://github.com/xtrm-dev/specialists/commit/ee9a72f7c19235ab5f3e44576f12e1c3ccffe8b6))
+- Restore verified suites to default lane, retire stale entries (SPECIALISTS-121 phase 2a) ([04f53c0](https://github.com/xtrm-dev/specialists/commit/04f53c0972f59199072336b4c5e6f0313204c1e5))
+- Drop stale restored-suite headers, fix counts, cite 479 origin (SPECIALISTS-121) ([3dfa50d](https://github.com/xtrm-dev/specialists/commit/3dfa50d89aba84bb52485366a0c0f9d265e7b657))
+- Classify global skills by resolved location; unquarantine (SPECIALISTS-4566) ([fd7e500](https://github.com/xtrm-dev/specialists/commit/fd7e500448e153d476aa5148f40dc344200c7ea6))
+- Isolate HOME for loader test; refresh quarantine docs (SPECIALISTS-4566) ([3c5867b](https://github.com/xtrm-dev/specialists/commit/3c5867be9d1675d6464269b06cee937571b8ccbc))
+- Point fixtures at scanned loader roots; unquarantine (SPECIALISTS-4563) ([27acdcd](https://github.com/xtrm-dev/specialists/commit/27acdcdf70d77914b9c388409861ed8cb130a22a))
+- Mark edit.test.ts restored; rewrite parseArgs theatre tests (SPECIALISTS-4563) ([eb2e6a4](https://github.com/xtrm-dev/specialists/commit/eb2e6a4afb43f072c54c7c83be919ae0a11e0c3c))
+- Fix run suite fixtures/messages; unquarantine (SPECIALISTS-4564) ([bd4c7b3](https://github.com/xtrm-dev/specialists/commit/bd4c7b34b415b7a4d6b0487284df8f19756470ef))
+- Widen tmux cleanup wait under load; drop dead bunDir (SPECIALISTS-4564) ([b79f59b](https://github.com/xtrm-dev/specialists/commit/b79f59b117dc68fa414b382d49ea79a73010d84c))
+- Restore run suite quarantine pending tmux-cleanup determinism (SPECIALISTS-4564) ([f040947](https://github.com/xtrm-dev/specialists/commit/f040947a792de7a31cb30a09f298c6c9271792ee))
+- Hermetic beads store + auth gate for sp-chat; unquarantine (SPECIALISTS-4567) ([f888a07](https://github.com/xtrm-dev/specialists/commit/f888a077ab8f4cf3ea7056f4b0ee49429f64d149))
+- Fail loudly + re-quarantine sp-chat; deterministic chat teardown (SPECIALISTS-4567) ([1b4b31b](https://github.com/xtrm-dev/specialists/commit/1b4b31b28e14e929ae9797c701036319c7e3f2e5))
+- Counts back to 40 after sp-chat re-quarantine (SPECIALISTS-4567) ([d73f651](https://github.com/xtrm-dev/specialists/commit/d73f651984acc87fab5604a36cc9e991025b757a))
+- Pin setup-bun by commit SHA (SPECIALISTS-1852) ([91b9dd3](https://github.com/xtrm-dev/specialists/commit/91b9dd3cc65178ae25388c3ec9da84695479ca52))
+- Pin deliberate no-output_schema decision; unquarantine (SPECIALISTS-1882) ([6efca76](https://github.com/xtrm-dev/specialists/commit/6efca764815368465e967bbadb212c9894ecae88))
+- Drop stale entry for deleted node-contract consistency suite (SPECIALISTS-4391) ([9edc5ea](https://github.com/xtrm-dev/specialists/commit/9edc5eabbfb7e7fa1998b6f97bbaf295d957a91b))
+- Structural bidirectional trigger check (SPECIALISTS-126) ([fbfa7d8](https://github.com/xtrm-dev/specialists/commit/fbfa7d837698a049a968df77e53015e2117e4788))
+- Fix shell quoting and assert DECLARED_ALL equality (SPECIALISTS-126) ([b46e2a3](https://github.com/xtrm-dev/specialists/commit/b46e2a36b65f40a98b81f2ceb287750a7d09d642))
+- Prove PID-reuse guard path hermetically (SPECIALISTS-1851) ([e8914ca](https://github.com/xtrm-dev/specialists/commit/e8914cabe3af0ce6aa68042247bafcb08f4fafd1))
+- Repo-wide Bun types for test typechecking (SPECIALISTS-137) ([18e28d7](https://github.com/xtrm-dev/specialists/commit/18e28d76130caef1dfdb2ab1d5597df6161fdd3d))
+- Clean dist/types before declaration emit (SPECIALISTS-3602) ([c7ceda1](https://github.com/xtrm-dev/specialists/commit/c7ceda1d2a0ad9e087f350862ec14e228df96e13))
+- True-concurrency regression for transactional seq appends (SPECIALISTS-1866) ([71a6ee7](https://github.com/xtrm-dev/specialists/commit/71a6ee744542b38686ab05d8778568b19a959e77))
+- Rebuild stale observability-sqlite declaration map (SPECIALISTS-1866) ([8418e39](https://github.com/xtrm-dev/specialists/commit/8418e39e88dda31906cf400b69760c23fcad2cfd))
+- Repin native-host throw sites after github source resolution ([d586286](https://github.com/xtrm-dev/specialists/commit/d586286635438cd16ea709b8e2bdd8673ac54e54))
+- Execute retry->resume attempt attribution + compaction leg tests (SPECIALISTS-139) ([bb1b4a6](https://github.com/xtrm-dev/specialists/commit/bb1b4a661bad495a3228f8553151e727b412a587))
+- Delete dead nativeAttemptIdForNo export; supersede stale telemetry doc lines (SPECIALISTS-140) ([2567d63](https://github.com/xtrm-dev/specialists/commit/2567d63adea8d1a45fd8337cd6764befdb1c288e))
+- Correct resume-entry uniqueness claim in canonical inventory header (SPECIALISTS-150) ([7762131](https://github.com/xtrm-dev/specialists/commit/7762131760ccbdbd7399a3df38993fb64080da89))
 
 ### Known limitations and risks
 - Host-read isolation is still not provided. Operator decision on 2026-12-02T23:50Z: the bounded
@@ -73,8 +190,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2027-01-01, whichever comes first. The expiry date is unchanged, and the limitation, affected
   surfaces, excluded uses, controls and publication_authorized=false are unchanged.
 
-
 ## [4.2.0] - 2026-11-11
+
 
 ### Added
 - Opt-in Claude Code route for Specialist models: a definition sets `execution.claude_bridge: true`
@@ -131,6 +248,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [4.1.1] - 2026-10-26
 
+
 ### Fixed
 - Separate the fleet band status text from the open button ([f5b5867](https://github.com/xtrm-dev/specialists/commit/f5b5867cc6dd4291702dfcb9a629479fa4f4b4c8))
 - Plain button labels in the Claude fleet band and pane, no hotkeys ([d90610e](https://github.com/xtrm-dev/specialists/commit/d90610eaa8dc890f3583b78b61b50b86308b18b4))
@@ -139,6 +257,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Record SPECIALISTS-4340 final state, pre-rebase SHA mapping and the waiver expiry ([90642c9](https://github.com/xtrm-dev/specialists/commit/90642c92503364898a545089146448c95b91086f))
 
 ## [4.1.0] - 2026-10-26
+
 
 ### Added
 - Expose the codemode tool to specialist sessions (SPECIALISTS-4260) (#473) ([28704c5](https://github.com/xtrm-dev/specialists/commit/28704c5082455c37b87ac5c530e8a99df85a2add))
@@ -235,6 +354,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [4.0.10] - 2026-10-13
 
+
 ### Added
 - Codemode/kernel composition guidance + review-chain AgentRun workflow (SPECIALISTS-4260, 4261) (#469) ([97307ef](https://github.com/xtrm-dev/specialists/commit/97307ef5348a7fb0655c8e50274e02e7ea782904))
 
@@ -260,6 +380,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [4.0.9] - 2026-10-04
 
+
 ### Added
 - Specialist_feed on the native-specialists extension (SPECIALISTS-4264) (#452) ([e40499b](https://github.com/xtrm-dev/specialists/commit/e40499b4cbb67cdd1ad8c4f74c290bd78004a81e))
 
@@ -271,11 +392,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [4.0.8] - 2026-10-04
 
+
 ### Fixed
 - Draw specialist_feed as a native row and drop the duplicate wake hint ([d67ff89](https://github.com/xtrm-dev/specialists/commit/d67ff89d919cf6fe28e1e372e5d1b7d5a5fec7c2))
 - Name the created Issue on events of an inline-contract dispatch ([128f0b6](https://github.com/xtrm-dev/specialists/commit/128f0b6a4969c94437ef2008588dcd0947bdf9f5))
 
 ## [4.0.7] - 2026-10-04
+
 
 ### Added
 - Carry a bounded brief in Claude Code channel wakes ([68a5afc](https://github.com/xtrm-dev/specialists/commit/68a5afc515b7b4e35253751168390e22b2b93b2e))
@@ -285,6 +408,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bound the WAL file and make forensic retention opt-in (SPECIALISTS-4219) (#445) ([2d83b20](https://github.com/xtrm-dev/specialists/commit/2d83b20f091f1cc8f967afe3a967a38a543c2b37))
 
 ## [4.0.6] - 2026-10-04
+
 
 ### Added
 - Warn when the plugin and the runtime versions differ (SPECIALISTS-4256) ([7528bc0](https://github.com/xtrm-dev/specialists/commit/7528bc03a264e20352a37ad6542d0b790e136031))
@@ -298,6 +422,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Teach native Specialists tools first in the using-specialists skill (SPECIALISTS-4255) ([4335eac](https://github.com/xtrm-dev/specialists/commit/4335eac5d1a54eff6802c678705986171cee6b5e))
 
 ## [4.0.5] - 2026-10-04
+
 
 ### Added
 - Add an operator surface to list and reconcile uncertain writer leases (SPECIALISTS-4251) ([3d3b7e8](https://github.com/xtrm-dev/specialists/commit/3d3b7e8e204adeae58e9fddf4552c89696d9d47f))
@@ -319,6 +444,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Regenerate dist for the fallback failed-wake fix with bun 1.3.14 ([89fc910](https://github.com/xtrm-dev/specialists/commit/89fc910a5cff9dd701ef351ca0db585d1befdac5))
 
 ## [4.0.4] - 2026-10-03
+
 
 ### Added
 - Unrailed wake cards, white dot chrome, italic result excerpt with ctrl+o expansion ([34b36e8](https://github.com/xtrm-dev/specialists/commit/34b36e803192477c7390c6093095229f440520a6))
@@ -349,15 +475,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [4.0.3] - 2026-10-02
 
+
 ### Added
 - Rename Pi extension to native-specialists and register it in Pi by default (#418) ([b767969](https://github.com/xtrm-dev/specialists/commit/b767969fde2ff32421e3259fc6126ef6c7e16574))
 
 ## [4.0.2] - 2026-10-01
 
+
 ### Added
 - Make the coordinator tools reachable from codemode (pi 0.99) ([690d200](https://github.com/xtrm-dev/specialists/commit/690d2003c931148986e7559855819c435e0469c4))
 
 ## [4.0.1] - 2026-10-01
+
 
 ### Fixed
 - Load Substrate from published dist builds as well as checkouts ([48c07b5](https://github.com/xtrm-dev/specialists/commit/48c07b5472b256a5766686b45a6258118609f6ca))
@@ -366,6 +495,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Regenerate dist for the dual-layout Substrate loader ([5612962](https://github.com/xtrm-dev/specialists/commit/56129620e15409d2c2543ee2f09b26cc06bf8013))
 
 ## [4.0.0] - 2026-09-28
+
 
 ### Added
 - Report catalog pins against the installed extensions (#355) ([081522d](https://github.com/xtrm-dev/specialists/commit/081522d7f647dd6112c9b10d23d17c8fad2a5bf3))
@@ -662,6 +792,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [3.21.5] - 2026-08-20
 
+
 Patch focused on observability truthfulness and Pi vendored-tooling parity. `sp log` default output now filters agent-internal events (turn/tool/model.token_usage) that were drowning the 2-3 real lifecycle rows per job; the corresponding monitor recipes in `using-specialists/references/monitoring.md` are corrected to read from `.forensic_event` and to distinguish terminal (`job.completed|failed|cancelled`) from attention (waiting, `process_health.stale_detected`, `error.*`) states — the prior recipe silently matched nothing and coordinators read the silence as "still running". Background specialist dispatch now surfaces launch errors instead of returning a misleading `ok` envelope. Two Pi extension vendored-fork fixes bring `read-line-numbers` behavior in line with the Core implementation (EOF model + real-blank-line handling).
 
 ### Fixed
@@ -677,6 +808,7 @@ Patch focused on observability truthfulness and Pi vendored-tooling parity. `sp 
 
 ## [3.21.4] - 2026-08-14
 
+
 ### Fixed
 - Sp config show --resolved falls back to canonical catalog ([6366058](https://github.com/xtrm-dev/specialists/commit/636605877881de38cc724d9df7c86b2330915eda))
 - Classify rate-limit / quota errors as transient (unitAI-63xi3.1) ([8c1c797](https://github.com/xtrm-dev/specialists/commit/8c1c797e385f38e795a102336633d7558cff1945))
@@ -687,6 +819,7 @@ Patch focused on observability truthfulness and Pi vendored-tooling parity. `sp 
 - Drop CHANGELOG-content assertion after v3.21.3 regeneration ([462c090](https://github.com/xtrm-dev/specialists/commit/462c090c03e3940c79048af8b4c7c0e26b4c541e))
 
 ## [3.21.3] - 2026-08-14
+
 
 ### Added
 - Add native codex role/render surface (K3, experimental) ([6c3ffe4](https://github.com/xtrm-dev/specialists/commit/6c3ffe498b1264da0763e462309e2d8332b8e73f))
@@ -750,6 +883,7 @@ Patch focused on observability truthfulness and Pi vendored-tooling parity. `sp 
 - Mark 5 operator-only skills as non-model-invocable (#253) ([8331659](https://github.com/xtrm-dev/specialists/commit/8331659438d88e01ab5d08c9d2416e662bc19d8a))
 
 ## [v3.21.2] — 2026-07-28
+
 
 ### Added
 
@@ -843,7 +977,9 @@ Patch focused on observability truthfulness and Pi vendored-tooling parity. `sp 
 
 ## [v3.21.1] — 2026-07-22
 
+
 ## [v3.21.0] — 2026-07-18
+
 
 ### Added
 
@@ -898,6 +1034,7 @@ Patch focused on observability truthfulness and Pi vendored-tooling parity. `sp 
 - **Resync task-prompt d.ts with source docstring** ([9f86070](https://github.com/xtrm-dev/specialists/commit/9f860700657d40475fdc030772adfda6c5726438))
 
 ## [v3.20.0] — 2026-07-14
+
 
 ### Other changes
 
@@ -1171,6 +1308,7 @@ Bead: unitAI-z8uli.10.** ([62af1ee](https://github.com/xtrm-dev/specialists/comm
 
 ## [v3.19.0] — 2026-07-14
 
+
 ### Added
 
 - **Expose read-only task-prompt renderer (sp render-task)** ([147c671](https://github.com/xtrm-dev/specialists/commit/147c67125fcb04e659934bacfa2bb4d9e47a2359))
@@ -1274,11 +1412,13 @@ Bead: unitAI-z8uli.10.** ([62af1ee](https://github.com/xtrm-dev/specialists/comm
 
 ## [v3.18.3] — 2026-07-13
 
+
 ### Changed
 
 - `using-specialists` skill and the `chain-coordinator` specialist now use the `xtmux` command prefix instead of the legacy `tmux-session-picker` name for coordinator→orchestrator escalation. `chain-coordinator`'s `external_commands` allowlist was updated to match, so the coordinator can actually run the command its prompt names (xtmux-d0a.22, #184).
 
 ## [v3.18.2] — 2026-07-12
+
 
 ### Added
 - **Interactive chain coordination specialist (`unitAI-f9ixg`, #175).** Added `chain-coordinator` for tracking and coordinating interactive epic chains.
@@ -1295,6 +1435,7 @@ Bead: unitAI-z8uli.10.** ([62af1ee](https://github.com/xtrm-dev/specialists/comm
 - **Terminal-alive orphan reaper — pi keep-alive sessions no longer leak indefinitely (`unitAI-yme9q`).** Closes the class of orphans surfaced by a live audit: 8 real jobs across `dev/console` with SQLite rows marked `done`/`error` for 60–180+ minutes while their bun wrapper and detached `pi` child (plus 10 MCP workers each in the worst cases) were still running, plus a 28060-minute-old zombie in `mercury/quant`. Root cause: standalone `sp run <spec> --bead ... &` invocations dispatch a keep-alive `pi` session whose `closeFn()` is only invoked by an external actor sending `{type:"resume"|"close"}` over the job's FIFO or by the `waiting_auto_close_ms` watchdog (default `0`/disabled) — with neither present, the session survives the job's terminal transition indefinitely. Every existing cleanup surface missed it: `collectStaleSpecialistJobs` filtered to `starting|running|waiting` (explicitly excluding terminal jobs), `orphaned-keep-alive` additionally required `ppid===1` (none of the leaked processes were reparented because their tmux/shell parent was still alive), and `sp stop` short-circuited to "already finalized" without checking real PID liveness. Three-surface fix: (a) `collectStaleSpecialistJobs` in `src/specialist/process-health.ts` gains a second pass over `done|error|cancelled` statuses whose PID is still alive past `minTerminalAliveAgeMs` (default 60s — pi's own group-SIGKILL backstop is 8s, so anything past a minute is definitively leaked), yielding a new `reason: 'terminal-alive'` that does NOT require `ppid===1`; (b) `reapStaleSpecialistJobs` in `src/cli/clean.ts` kills the whole process group (SIGTERM → 500ms grace → group-SIGKILL to `-pid`) so the detached pi child and its MCP workers all die together, without overwriting the DB row (job was correctly terminal, only the process leaked); (c) `stopJob` in `src/specialist/control.ts` now checks `isProcessAlive(pid, started_at_ms)` before returning "already finalized", emits a new `stop_terminal_alive_reaped` control event, and prints `Reaped orphaned PID <pid> for job <id>`. Verified end-to-end: `sp clean --reap-orphans` detected and killed a seeded orphan (message: `Reaped 1 stale specialist job`), `sp stop <job>` group-killed a real 12-hour-old sleep-3600 detached child in <2s. 8 new/updated unit tests (`process-health.test.ts` + `stop.test.ts`) plus a `StatusFixture` test helper that clears long-standing tsc excess-property noise across the whole file. Full `bunx tsc --noEmit` clean; targeted vitest 29/29.
 
 ## [v3.18.1] — 2026-07-04
+
 
 ### Added
 - **Live tmux panes for background specialists (`specialists-14k`, PR #163).** `sp run <name> --background` now launches the real run in the tmux pane, waits for the `SPECIALISTS_BG_JOB_ID_PATH` handoff, then switches the same pane to `sp feed <job> --follow`. Operators selecting the tmux session see the same timeline as `sp feed` without manually running a second command. The handoff emits `tmux_live_feed_started` telemetry and preserves prompt redaction; smoke fixed the wrapper's shell background syntax before linking globally.
@@ -1318,6 +1459,7 @@ Bead: unitAI-z8uli.10.** ([62af1ee](https://github.com/xtrm-dev/specialists/comm
 - **release-gate core co-vendoring dispatch (`unitAI-p1ecm`).** The release-gate workflow now dispatches asset-contract validation directly to `xtrm-dev/core` via `gh api` with raw JSON, avoiding the `peter-evans/repository-dispatch` redirect/content-length failure from the old `Jaggerxtrm/xtrm-tools` target. Payload now sends `specialists_tag` as `v<package_version>` instead of `master`.
 
 ## [v3.18.0] — 2026-06-24
+
 
 ### Added
 - **`sp console` v2 — full TUI rewrite (epic `unitAI-ctb4u`, PR #125).** Replaces the original prototype console with a complete multi-view terminal UI built on `@earendil-works/pi-tui`. Views: `ps` (live process list with tree depth, context %, status glyphs, column-adaptive layout), `feed` (live/forensic event stream with follow mode), `job` (inspect fields + action list), `result` (full job output), `bead` (linked bead doc + live state), `diff` (worktree + commit SHA fallback), `config` (global `user.json` override editor), `repoConfig` (repo registry management). 24-bit ANSI palette sourced from mock-v2 design doc. Keybindings: `↑↓`/`j/k` navigate, `↵` open feed, `r` result, `i` inspect, `b` bead, `d` diff, `g` config, `R` repos, `h` history, `a` all, `/` filter, `x` stop, `tab`/`1-9` switch repo, `0` ALL view, `q` quit.
@@ -1378,6 +1520,7 @@ Bead: unitAI-z8uli.10.** ([62af1ee](https://github.com/xtrm-dev/specialists/comm
 
 ## [v3.17.0] — 2026-05-31
 
+
 ### Added
 - **`seconder` specialist (NEW, package tier).** The fused post-writer gate from canon `docs/design/chain-templates.md` §2.3 — collapses the old split between scope/compliance (reviewer phase-1) and code-quality smell (`code-sanity`) into one READ_ONLY dispatch (`openai-codex/gpt-5.4-mini`) emitting a structured dual-verdict JSON: `scope_verdict` + `scope_findings` + `quality_verdict` + `quality_findings` + `overall_verdict`. The chain reducer reads `overall_verdict` to advance or route back to the writer; the reviewer reads the dimension-tagged findings. Replaces `code-sanity`, which is **removed** this release (see Removed) (`unitAI-4e194`, `unitAI-wz2ag`, `unitAI-321ir`).
 - **`test-engineer` specialist (NEW, package tier).** Post-implementation behavioral-test author from the actual diff (canon §2.5). MEDIUM, `openai-codex/gpt-5.5`, `requires_worktree`. Produces tests + fixtures + smoke/E2E harnesses + telemetry assertions and emits exact `test-runner` commands via a structured schema (`status`, `files_changed`, `coverage_map`, `smoke_e2e_commands`, `telemetry_assertions`, `test_runner_commands`, `known_deferred_paths`, `source_bug_suspicions`). Ambidextrous role (§3.16): the same spec is the **primary writer** in `test-only` chains and the **secondary writer** in `code-with-tests` chains — the system prompt is mode-agnostic and the position arrives via the dispatch-time mandate. Forbidden from patching production source by default (`unitAI-sfwe1`, `unitAI-sfwe1.1`).
@@ -1435,6 +1578,7 @@ Bead: unitAI-z8uli.10.** ([62af1ee](https://github.com/xtrm-dev/specialists/comm
 
 ## [v3.16.0] — 2026-05-23
 
+
 ### Added
 - `sp attach` now opens a chat-style TUI for active specialist jobs, including bare-picker launch and explicit `sp attach <job-id>` attach flows.
 - `sp chat` V1 ships as an interactive TUI for active jobs with `@earendil-works/pi-tui`, full keyboard input, and feed parity (`unitAI-u4fdd`).
@@ -1455,6 +1599,7 @@ Bead: unitAI-z8uli.10.** ([62af1ee](https://github.com/xtrm-dev/specialists/comm
 
 ## [v3.15.4] — 2026-05-21
 
+
 ### Added
 - `src/pi/session.ts` pre-spawn `serena-pool` hook: dynamically imports `ensureSerenaForRoot` from the globally installed `@jaggerxtrm/pi-extensions/extensions/serena-pool` (Bun loader) and injects `SERENA_MCP_PORT` into the pi child's `baseEnv` before spawn. `pi-serena-tools` reads the port at construction time and reuses the shared per-repo-root daemon instead of spawning its own on a random port (`unitAI-v0wpf`, `unitAI-ij37x`).
 - E2E validation under linked global `sp`: single Serena per worktree on deterministic port, distinct ports across worktrees of the same repo, Serena-disabled specialists confirmed no-op, no random-port duplicate spawns (`unitAI-3gjgh`).
@@ -1465,6 +1610,7 @@ Bead: unitAI-z8uli.10.** ([62af1ee](https://github.com/xtrm-dev/specialists/comm
 
 ## [v3.15.3] — 2026-05-19
 
+
 ### Changed
 - Expanded `using-specialists-v3` guidance with the full `bd dep --type` relationship vocabulary, duplicate/supersede commands, and typed relationship examples woven through existing specialist workflow flows (`unitAI-ylphl.8`).
 - Reframed the workflow catalog epic around an executable `sp workflows` CLI/router and propagated the updated skill mirror across xtrm-managed repos (`unitAI-ylphl`).
@@ -1472,11 +1618,13 @@ Bead: unitAI-z8uli.10.** ([62af1ee](https://github.com/xtrm-dev/specialists/comm
 
 ## [v3.15.2] — 2026-05-14
 
+
 ### Fixed
 - `sp ps -f` follow mode now behaves like a terminal dashboard instead of a print loop: TTY output uses alternate-screen in-place redraw with cursor restoration and unchanged-frame dedupe, while piped output is ANSI-free append snapshots with EPIPE-safe shutdown (`unitAI-fqo38`).
 - `sp run --background` now works correctly again: the tmux wrapper used `/bin/bash -lc` (login shell) which rebuilt PATH from `/etc/profile` only, stripping NVM/bun from PATH and causing `pi` spawn ENOENT. Changed to `/bin/bash -c` so the wrapper inherits the parent process PATH (`unitAI-baz0t`).
 
 ## [v3.15.1] — 2026-05-14
+
 
 ### Changed
 - `sp prune-stale-defaults` now removes all `.specialists/default/` entries — both byte-identical and diverged — by default, since the entire default tier is drift debt relative to the package-canonical source. Use `--keep-diverged` to retain the old conservative behavior of pruning only redundant (byte-identical) entries (`unitAI-4vuvd`).
@@ -1486,6 +1634,7 @@ Bead: unitAI-z8uli.10.** ([62af1ee](https://github.com/xtrm-dev/specialists/comm
 - `sp list-rules` now includes the package-canonical mandatory-rules tier in its matrix, so a fresh npm install no longer reports 0 rules. The resolver calls `resolveCanonicalAssetDir('mandatory-rules')` as the lowest-priority fallback, matching the actual runner resolution order (`unitAI-5s8df`).
 
 ## [v3.15.0] — 2026-05-14
+
 
 ### Added
 - `LICENSE` file at repo root — MIT, 2026 copyright `Dawid (Jaggerxtrm)`. Now ships in the npm payload (asserted by the package-payload CI gate). README badge ↔ ship parity restored (`unitAI-3m27y`).
@@ -1564,12 +1713,14 @@ Bead: unitAI-z8uli.10.** ([62af1ee](https://github.com/xtrm-dev/specialists/comm
 
 ## [v3.14.1] — 2026-05-07
 
+
 ### Changed
 - `changelog-keeper` specialist scoped to `CHANGELOG.md` only — no longer bumps version, builds, commits, tags, pushes, or publishes; the `/releasing` skill owns those steps and dispatches `changelog-keeper` only to fill `[Unreleased]` gaps from xt reports (`unitAI-g29jv`).
 
 ---
 
 ## [v3.14.0] — 2026-05-07
+
 
 ### Added
 - `sp serve` operational logging with `--log-level off|info|debug` and structured JSON `/v1/generate` request events (`unitAI-8y70l`).
@@ -1597,6 +1748,7 @@ Bead: unitAI-z8uli.10.** ([62af1ee](https://github.com/xtrm-dev/specialists/comm
 
 ## [v3.13.0] — 2026-05-05
 
+
 ### Added
 - Documented the canonical-live Category A and xtrm-managed Category B distribution model, including installation, skill/hook drift, and operator refresh commands (`unitAI-o4khi`).
 
@@ -1611,6 +1763,7 @@ Bead: unitAI-z8uli.10.** ([62af1ee](https://github.com/xtrm-dev/specialists/comm
 ---
 
 ## [v3.12.0] — 2026-05-05
+
 
 ### Added
 - `specialists list --full` live registry surface now shows worktree behavior, chain position, median runtime, and role-specific mandatory rules for routing (unitAI-5ad59543)
@@ -1632,6 +1785,7 @@ Bead: unitAI-z8uli.10.** ([62af1ee](https://github.com/xtrm-dev/specialists/comm
 ---
 
 ## [v3.11.0] — 2026-05-03
+
 
 ### Added
 - `changelog-keeper` specialist v1 for release-note synthesis from curated xt reports (unitAI-znkgi.2)
@@ -1674,6 +1828,7 @@ Bead: unitAI-z8uli.10.** ([62af1ee](https://github.com/xtrm-dev/specialists/comm
 
 ## [3.10.0] - 2026-04-27
 
+
 Reviewer traceability, hook DB migration, `/lib` export, `list-rules` CLI, and the `serena-cheatsheet` mandatory rule.
 
 ### Added
@@ -1699,6 +1854,7 @@ Reviewer traceability, hook DB migration, `/lib` export, `list-rules` CLI, and t
 ---
 
 ## [3.9.0] - 2026-04-26
+
 
 `fln4q-epic` SQLite observability migration, `specialists-service` v1 (HTTP + CLI surfaces for script-class specialists), `sp script` CLI, and a strict 1:1 schema-to-runtime cut.
 
@@ -1740,6 +1896,7 @@ Reviewer traceability, hook DB migration, `/lib` export, `list-rules` CLI, and t
 ---
 
 ## [3.8.0] - 2026-04-26
+
 
 `specialists-service` v1 — HTTP and CLI surfaces for script-class specialists, plus a strict 1:1 schema cut so every JSON field maps to a runtime consumer.
 

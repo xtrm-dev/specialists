@@ -43,7 +43,10 @@
       "debugger"
     ],
     "coordinate": [
-      "chain-coordinator"
+      "chain-coordinator",
+      "lead",
+      "manager",
+      "worker"
     ],
     "docs": [
       "sync-docs",
