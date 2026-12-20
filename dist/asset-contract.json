@@ -90,6 +90,12 @@
       "path": "config/specialists/explorer.specialist.json"
     },
     {
+      "path": "config/specialists/lead.specialist.json"
+    },
+    {
+      "path": "config/specialists/manager.specialist.json"
+    },
+    {
       "path": "config/specialists/obligations-scanner.specialist.json"
     },
     {
@@ -136,6 +142,9 @@
     },
     {
       "path": "config/specialists/transcriber.specialist.json"
+    },
+    {
+      "path": "config/specialists/worker.specialist.json"
     },
     {
       "path": "config/specialists/xt-merge.specialist.json"
