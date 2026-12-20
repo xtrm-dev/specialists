@@ -183,6 +183,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Execute retry->resume attempt attribution + compaction leg tests (SPECIALISTS-139) ([bb1b4a6](https://github.com/xtrm-dev/specialists/commit/bb1b4a661bad495a3228f8553151e727b412a587))
 - Delete dead nativeAttemptIdForNo export; supersede stale telemetry doc lines (SPECIALISTS-140) ([2567d63](https://github.com/xtrm-dev/specialists/commit/2567d63adea8d1a45fd8337cd6764befdb1c288e))
 - Correct resume-entry uniqueness claim in canonical inventory header (SPECIALISTS-150) ([7762131](https://github.com/xtrm-dev/specialists/commit/7762131760ccbdbd7399a3df38993fb64080da89))
+### Known limitations and risks
+- Host-read isolation is still not provided. Operator decision on 2026-12-02T23:50Z: the bounded
+  host-read waiver (unitAI-641h0) is renewed for 4.2.1 on the same terms. It expires at 4.2.2 or on
+  2027-01-01, whichever comes first. The expiry date is unchanged, and the limitation, affected
+  surfaces, excluded uses, controls and publication_authorized=false are unchanged.
+
 ## [4.2.0] - 2026-11-11
 
 

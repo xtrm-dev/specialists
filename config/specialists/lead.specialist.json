@@ -44,7 +44,8 @@
     "skills": {
       "paths": [
         "~/.xtrm/skills/optional/project-management/project-management",
-        "using-specialists"
+        "using-specialists",
+        "codemode"
       ],
       "scripts": []
     },

@@ -41,7 +41,7 @@ const CANDIDATES = [
   ['test', ['test-engineer', 'test-runner']],
   ['security', ['security-auditor']],
   ['debug', ['debugger']],
-  ['coordinate', ['chain-coordinator']],
+  ['coordinate', ['chain-coordinator', 'lead', 'manager', 'worker']],
   ['docs', ['sync-docs', 'service-knowledge-sync']],
   ['changelog', ['changelog-keeper', 'changelog-drafter']],
   ['merge', ['xt-merge']],
