@@ -179,6 +179,38 @@ sp list
 
 `sp` is an alias for `specialists`.
 
+### Always current: install from the git checkouts instead of npm
+
+The npm packages above are release snapshots: they change only when a version is cut and
+published. If you want the most current `main` at all times, clone the XTRM repositories and
+install from the checkouts instead:
+
+```bash
+git clone git@github.com:xtrm-dev/core.git core
+git clone git@github.com:xtrm-dev/specialists.git specialists
+```
+
+Then let xtrm-tools install and keep them current. One surface clones/fast-forwards all four
+checkouts (`core`, `specialists`, plus `substrate` and `xtmux`), runs each repo's install step,
+links the binaries (`xt`, `sp`, `specialists`) to the checkouts, and reports which checkout and
+commit each binary resolved to:
+
+```bash
+xt update --from-checkouts   # machine already has xt
+xt init --from-checkouts     # first install on a new machine
+```
+
+A machine opts in by creating `~/.xtrm/config/checkouts.json` containing `{ "root": "~/dev" }`
+(adjust the directory to where the clones live). After that, `xt update --apply` keeps the
+checkouts current, `xt update` reports drift read-only, and `xt doctor` reports checkout drift.
+The phase never discards uncommitted work: a dirty or diverged checkout stops that repository
+and is reported. On a machine with no `xt` yet, core's `scripts/bootstrap.sh` clones `core` and
+then runs the same command. See the
+[core local-checkouts documentation](https://github.com/xtrm-dev/core/blob/main/docs/local-checkouts.md)
+for the full contract.
+
+Use the npm path above for pinned releases; use the checkouts path when you want `main`, today.
+
 ### Claude Code plugin (optional)
 
 Specialists ships two Claude Code plugins in the `xtrm` marketplace. `specialists` exposes
