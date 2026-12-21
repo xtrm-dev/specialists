@@ -120,8 +120,10 @@ import {
 import { execSync, spawnSync } from 'node:child_process';
 import {
   bridgedFallbackSkipEvent,
+  claudeBridgeRouteEnabled,
   claudeBridgeSessionOption,
   isBridgedModel,
+  normalizeClaudeBridgeOverride,
 } from '../pi/claude-bridge.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
@@ -1182,8 +1184,15 @@ export class SpecialistRunner {
     // before reaching here, so the cast is sound at runtime. tsc cannot prove it.
     const executionModel = execution.model as string;
 
-    const modelChain = options.backendOverride
-      ? [options.backendOverride]
+    // SPECIALISTS-4600: a bare `claude-…` backend override on a route-enabled Specialist is
+    // normalized to its bridged form before the chain (same rule as the native host) — verbatim,
+    // it resolves to the direct anthropic provider and dies on OAuth refresh at turn 1.
+    const backendOverride = normalizeClaudeBridgeOverride(
+      options.backendOverride,
+      claudeBridgeRouteEnabled(execution),
+    );
+    const modelChain = backendOverride
+      ? [backendOverride]
       : resolveModelChain({ ...execution, model: executionModel });
     const primaryModel = modelChain[0] ?? executionModel;
     const initialModel = selectAvailableModel(modelChain, circuitBreaker);

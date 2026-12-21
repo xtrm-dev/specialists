@@ -82,6 +82,7 @@ import {
   claudeBridgeOffSwitches,
   claudeBridgeRouteEnabled,
   isBridgedModel,
+  normalizeClaudeBridgeOverride,
   operatorClaudeBridgeEnabled,
 } from '../pi/claude-bridge.js';
 import { getPermissionGuardExtensionPath } from '../pi/permission-guard-extension.js';
@@ -2150,8 +2151,14 @@ export class NativeActivationHost {
       ? resolveModelChain({ ...execution, model: scrutinySelection.model })
       : configuredChain;
     const configuredModel = configuredChain[0];
-    const modelChain = request.modelOverride ? [request.modelOverride] : fullChain;
-    const requestedModel = request.modelOverride ?? fullChain[0];
+    // SPECIALISTS-4405 + SPECIALISTS-4600: the route decision is hoisted above the chain so an
+    // explicit override can be normalized before the gate sees it. A bare `claude-opus-5-5`
+    // override on a route-enabled Specialist otherwise resolves to the direct anthropic
+    // provider and dies on its stale OAuth refresh (invalid_grant) at turn 1.
+    const claudeBridge = claudeBridgeRouteEnabled(execution);
+    const effectiveModelOverride = normalizeClaudeBridgeOverride(request.modelOverride, claudeBridge);
+    const modelChain = effectiveModelOverride ? [effectiveModelOverride] : fullChain;
+    const requestedModel = effectiveModelOverride ?? fullChain[0];
     if (request.thinkingOverride !== undefined && !(THINKING_LEVELS as readonly string[]).includes(request.thinkingOverride)) {
       return reject('invalid_thinking_override', {
         thinkingOverride: request.thinkingOverride,
@@ -2175,7 +2182,7 @@ export class NativeActivationHost {
     // BOTH halves: the definition selects the route, the operator enables it on this machine.
     // A repository can write the definition layer but cannot write the global user config, which
     // is why the flag alone must never load the bridge (SPECIALISTS-4405 review finding 1).
-    const claudeBridge = claudeBridgeRouteEnabled(execution);
+    // (`claudeBridge` itself is computed above, beside the override normalization it feeds.)
     const claudeBridgePath = claudeBridge ? resolveClaudeBridgeExtensionPath() : undefined;
     if (claudeBridge && !claudeBridgePath) {
       return reject('claude_bridge_unavailable', {
@@ -3162,7 +3169,7 @@ export class NativeActivationHost {
         participantId,
         activationId,
         specialist: request.specialist,
-        override: request.modelOverride,
+        override: effectiveModelOverride ?? request.modelOverride,
         requestedBy: requestedByParticipantId,
         replacedModel: tablePick.kind === 'selected'
           ? { source: `${tablePick.level} model_by_scrutiny pick`, model: tablePick.model }
@@ -4672,7 +4679,7 @@ export class NativeActivationHost {
 
     // Validate an override BEFORE touching lease or snapshot: a refused model leaves the
     // activation failed-and-retryable rather than half-advanced.
-    const overrideName = opts?.modelOverride;
+    let overrideName = opts?.modelOverride;
     let overrideModel: { id?: string; provider?: string } | undefined;
     let overrideResolved: string | undefined;
     if (overrideName) {
@@ -4696,17 +4703,22 @@ export class NativeActivationHost {
       const retryBridge = retrySpecialist
         ? claudeBridgeRouteEnabled(retrySpecialist.specialist.execution)
         : false;
+      // SPECIALISTS-4600: a bare `claude-…` retry override on a route-enabled Specialist is
+      // normalized to its bridged form before the gate, exactly as at dispatch — otherwise the
+      // gate resolves it to the direct anthropic provider and turn 1 dies on OAuth refresh.
+      const effectiveOverrideName = normalizeClaudeBridgeOverride(overrideName, retryBridge) ?? overrideName;
       gateExtensionProviders.set(retryRuntime, claudeBridgeExtensionProviders(retryBridge));
-      const check = await checkModelForRuntime(sdk, retryRuntime, overrideName);
+      const check = await checkModelForRuntime(sdk, retryRuntime, effectiveOverrideName);
       if (!check.ok || !check.model) {
         throw new DispatchRejectedError('model_unavailable', {
           activationId,
-          requestedModel: overrideName,
+          requestedModel: effectiveOverrideName,
           note: check.reason,
         });
       }
       overrideModel = check.model;
-      overrideResolved = check.resolvedModel ?? overrideName;
+      overrideResolved = check.resolvedModel ?? effectiveOverrideName;
+      overrideName = effectiveOverrideName;
     }
 
     const attemptId = nextAttemptId(record.snapshot.attemptId);

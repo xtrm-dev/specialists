@@ -19,7 +19,7 @@ import { resolvePermissionGuardForSpawn } from '../pi/permission-guard-extension
 import { SpecialistLoader } from './loader.js';
 import { buildMandatoryRulesInjection } from './mandatory-rules.js';
 import { buildRequiredPlatformRulesBlock } from './required-platform-rules.js';
-import { isBridgedModel } from '../pi/claude-bridge.js';
+import { claudeBridgeRouteEnabled, isBridgedModel, normalizeClaudeBridgeOverride } from '../pi/claude-bridge.js';
 import { resolveModelChain } from './model-chain.js';
 import { ensureObservabilityDbFile, resolveObservabilityDbLocation } from './observability-db.js';
 import { createObservabilitySqliteClient, createObservabilitySqliteClientAtPath } from './observability-sqlite.js';
@@ -1099,7 +1099,14 @@ export async function runScriptSpecialist(input: ScriptGenerateRequest, options:
 
 export function collectModelCandidates(input: ScriptGenerateRequest, spec: Specialist, options: ScriptRunnerOptions): string[] {
   const executionChain = resolveModelChain(spec.specialist.execution);
-  const candidates = [input.model_override, ...executionChain, options.fallbackModel]
+  // SPECIALISTS-4600: same bare-override normalization as dispatch/retry/runner — a bare
+  // `claude-…` override on a route-enabled Specialist must not resolve to the direct
+  // anthropic provider (stale OAuth refresh, invalid_grant at turn 1).
+  const override = normalizeClaudeBridgeOverride(
+    input.model_override,
+    claudeBridgeRouteEnabled(spec.specialist.execution),
+  );
+  const candidates = [override, ...executionChain, options.fallbackModel]
     .filter((value): value is string => typeof value === 'string' && value.length > 0);
   return [...new Set(candidates)];
 }

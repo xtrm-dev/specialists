@@ -10,6 +10,8 @@ import {
   claudeBridgeExtensionProviders,
   claudeBridgeRouteEnabled,
   claudeBridgeSessionOption,
+  bridgedModelOverrideForm,
+  normalizeClaudeBridgeOverride,
   operatorClaudeBridgeEnabled,
 } from '../../../src/pi/claude-bridge.js';
 import {
@@ -541,6 +543,32 @@ describe('claude_bridge_unavailable note (stale-text fix)', () => {
     expect(note).toContain('set SPECIALISTS_CLAUDE_BRIDGE_PATH');
     for (const searched of claudeBridgeSearchPaths(deps)) expect(note).toContain(searched);
     expect(note).not.toContain('global package');
+  });
+});
+
+describe('bare override normalization (SPECIALISTS-4600)', () => {
+  // A bare `claude-opus-5-5` override on a route-enabled Specialist used to reach the model
+  // gate verbatim, resolve to anthropic/claude-opus-5-5, and die on the direct provider's
+  // stale OAuth refresh (invalid_grant at turn 1: act:4ec9515b-893, act:e381012b-6c5).
+  it('rewrites bare and anthropic/-prefixed claude ids to the bridged form', () => {
+    expect(bridgedModelOverrideForm('claude-opus-5-5')).toBe('claude-bridge/claude-opus-5-5');
+    expect(bridgedModelOverrideForm('anthropic/claude-opus-5-5')).toBe('claude-bridge/claude-opus-5-5');
+    expect(bridgedModelOverrideForm('  claude-sonnet-5-5  ')).toBe('claude-bridge/claude-sonnet-5-5');
+    expect(bridgedModelOverrideForm('claude-bridge/claude-opus-5-5')).toBe('claude-bridge/claude-opus-5-5');
+  });
+
+  it('leaves non-claude overrides and explicit other providers alone', () => {
+    expect(bridgedModelOverrideForm('opencode-go/muse-ember-1.1')).toBeNull();
+    expect(bridgedModelOverrideForm('gpt-6-luna')).toBeNull();
+    expect(bridgedModelOverrideForm('')).toBeNull();
+    expect(bridgedModelOverrideForm(undefined)).toBeNull();
+  });
+
+  it('normalizes only when the route is enabled', () => {
+    expect(normalizeClaudeBridgeOverride('claude-opus-5-5', true)).toBe('claude-bridge/claude-opus-5-5');
+    expect(normalizeClaudeBridgeOverride('claude-opus-5-5', false)).toBe('claude-opus-5-5');
+    expect(normalizeClaudeBridgeOverride('opencode-go/muse-ember-1.1', true)).toBe('opencode-go/muse-ember-1.1');
+    expect(normalizeClaudeBridgeOverride(undefined, true)).toBeUndefined();
   });
 });
 
