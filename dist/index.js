@@ -24433,6 +24433,25 @@ function claudeBridgeSessionOption(execution) {
 function isBridgedModel(model) {
   return typeof model === "string" && model.startsWith(`${CLAUDE_BRIDGE_PROVIDER}/`);
 }
+function bridgedModelOverrideForm(override) {
+  if (typeof override !== "string")
+    return null;
+  const trimmed = override.trim();
+  if (!trimmed)
+    return null;
+  if (trimmed.startsWith(`${CLAUDE_BRIDGE_PROVIDER}/`))
+    return trimmed;
+  const slash = trimmed.indexOf("/");
+  const id = slash === -1 ? trimmed : trimmed.slice(0, slash) === "anthropic" ? trimmed.slice(slash + 1) : null;
+  if (id === null || !/^claude-[a-z0-9][a-z0-9.-]*$/i.test(id))
+    return null;
+  return `${CLAUDE_BRIDGE_PROVIDER}/${id}`;
+}
+function normalizeClaudeBridgeOverride(override, routeEnabled) {
+  if (override === undefined || !routeEnabled)
+    return override;
+  return bridgedModelOverrideForm(override) ?? override;
+}
 function bridgedFallbackSkipEvent(args) {
   const { fromModel, toModel, errorClass, cause } = args;
   return {
@@ -32632,7 +32651,8 @@ ${buildBeadBoundaryInstruction(runCwd, options.worktreeBoundary)}`.trim();
     const spec = await loader.get(options.name, { modelOverride: options.backendOverride });
     const { metadata, execution, prompt, output_file } = spec.specialist;
     const executionModel = execution.model;
-    const modelChain = options.backendOverride ? [options.backendOverride] : resolveModelChain({ ...execution, model: executionModel });
+    const backendOverride = normalizeClaudeBridgeOverride(options.backendOverride, claudeBridgeRouteEnabled(execution));
+    const modelChain = backendOverride ? [backendOverride] : resolveModelChain({ ...execution, model: executionModel });
     const primaryModel = modelChain[0] ?? executionModel;
     const initialModel = selectAvailableModel(modelChain, circuitBreaker);
     const fallbackUsed = initialModel !== primaryModel;
@@ -34121,7 +34141,8 @@ ${mandatoryRulesBlock}`;
 }
 function collectModelCandidates(input, spec, options) {
   const executionChain = resolveModelChain(spec.specialist.execution);
-  const candidates = [input.model_override, ...executionChain, options.fallbackModel].filter((value) => typeof value === "string" && value.length > 0);
+  const override = normalizeClaudeBridgeOverride(input.model_override, claudeBridgeRouteEnabled(spec.specialist.execution));
+  const candidates = [override, ...executionChain, options.fallbackModel].filter((value) => typeof value === "string" && value.length > 0);
   return [...new Set(candidates)];
 }
 function appendExtensionArgs(args, spec, resolvedToolContract, extensionSources = [], guardTierEnv) {
@@ -102597,8 +102618,10 @@ class NativeActivationHost {
     const configuredChain = resolveModelChain(execution);
     const fullChain = scrutinySelection.kind === "selected" ? resolveModelChain({ ...execution, model: scrutinySelection.model }) : configuredChain;
     const configuredModel = configuredChain[0];
-    const modelChain = request.modelOverride ? [request.modelOverride] : fullChain;
-    const requestedModel = request.modelOverride ?? fullChain[0];
+    const claudeBridge = claudeBridgeRouteEnabled(execution);
+    const effectiveModelOverride = normalizeClaudeBridgeOverride(request.modelOverride, claudeBridge);
+    const modelChain = effectiveModelOverride ? [effectiveModelOverride] : fullChain;
+    const requestedModel = effectiveModelOverride ?? fullChain[0];
     if (request.thinkingOverride !== undefined && !THINKING_LEVELS.includes(request.thinkingOverride)) {
       return reject("invalid_thinking_override", {
         thinkingOverride: request.thinkingOverride,
@@ -102609,7 +102632,6 @@ class NativeActivationHost {
     if (!requestedModel)
       return reject("no_model_configured");
     const modelRuntime = await createGateModelRuntime(sdk);
-    const claudeBridge = claudeBridgeRouteEnabled(execution);
     const claudeBridgePath = claudeBridge ? resolveClaudeBridgeExtensionPath() : undefined;
     if (claudeBridge && !claudeBridgePath) {
       return reject("claude_bridge_unavailable", {
@@ -103202,7 +103224,7 @@ class NativeActivationHost {
           participantId,
           activationId,
           specialist: request.specialist,
-          override: request.modelOverride,
+          override: effectiveModelOverride ?? request.modelOverride,
           requestedBy: requestedByParticipantId,
           replacedModel: tablePick.kind === "selected" ? { source: `${tablePick.level} model_by_scrutiny pick`, model: tablePick.model } : { source: "specialist model", model: configuredModel },
           on: "dispatch"
@@ -104173,7 +104195,7 @@ class NativeActivationHost {
         note: `state is "${state}". retry only re-runs failed activations. ${hint}`
       });
     }
-    const overrideName = opts?.modelOverride;
+    let overrideName = opts?.modelOverride;
     let overrideModel;
     let overrideResolved;
     if (overrideName) {
@@ -104190,17 +104212,19 @@ class NativeActivationHost {
         return;
       });
       const retryBridge = retrySpecialist ? claudeBridgeRouteEnabled(retrySpecialist.specialist.execution) : false;
+      const effectiveOverrideName = normalizeClaudeBridgeOverride(overrideName, retryBridge) ?? overrideName;
       gateExtensionProviders.set(retryRuntime, claudeBridgeExtensionProviders(retryBridge));
-      const check = await checkModelForRuntime(sdk, retryRuntime, overrideName);
+      const check = await checkModelForRuntime(sdk, retryRuntime, effectiveOverrideName);
       if (!check.ok || !check.model) {
         throw new DispatchRejectedError("model_unavailable", {
           activationId,
-          requestedModel: overrideName,
+          requestedModel: effectiveOverrideName,
           note: check.reason
         });
       }
       overrideModel = check.model;
-      overrideResolved = check.resolvedModel ?? overrideName;
+      overrideResolved = check.resolvedModel ?? effectiveOverrideName;
+      overrideName = effectiveOverrideName;
     }
     const attemptId = nextAttemptId(record.snapshot.attemptId);
     if (record.snapshot.access === "write" || record.snapshot.leaseWaiver) {

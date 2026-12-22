@@ -2990,6 +2990,51 @@ function chainHost(opts: {
     }
   });
 
+  it('normalizes a bare claude override to the bridged form at dispatch (SPECIALISTS-4600)', async () => {
+    // Regression: a coordinator dispatching a route-enabled Specialist with the bare model id
+    // (`modelOverride: 'claude-opus-5-5'`) used to reach the gate verbatim, resolve to the
+    // direct anthropic provider, and die at turn 1 on OAuth refresh (invalid_grant) —
+    // act:4ec9515b-893 and act:e381012b-6c5 attempt 1 in the forensic record. The gate must
+    // see the bridged spelling, and the session must run on the bridged provider.
+    const bridge = withBridgeEntry();
+    const restore = withOperatorSwitch(true);
+    try {
+      const created: unknown[] = [];
+      const session = fakeSession({ record: {} });
+      const sdk = provisionalChainSdk(created, [session]);
+      const patterns: Array<string | undefined> = [];
+      const innerResolve = sdk.resolveModelScopeWithDiagnostics;
+      sdk.resolveModelScopeWithDiagnostics = (pats: string[]) => {
+        patterns.push(pats[0]);
+        return innerResolve(pats);
+      };
+      const spec = readOnlySpec({ model: 'claude-bridge/claude-sonnet-5-5', claude_bridge: true });
+      const host = new NativeActivationHost({
+            provisionWriterWorkspace: workspaceIdentityFor,
+            loader: loaderFor(spec),
+        workItems: fakeWorkItems(),
+        forensics: collectingSink(),
+        loadSdk: async () => sdk,
+        cwd: hostWorkspace(),
+      });
+
+      const handle = await host.start({
+        specialist: 'researcher', issueRef: 'ISSUE-1', requestedByParticipantId: 'coordinator',
+        modelOverride: 'claude-opus-5-5',
+      });
+      const result = await handle.result;
+
+      expect(result.status).toBe('completed');
+      expect(result.requestedModel).toBe('claude-bridge/claude-opus-5-5');
+      expect(patterns).toContain('claude-bridge/claude-opus-5-5');
+      expect(patterns).not.toContain('claude-opus-5-5');
+      expect(created[0]).toEqual(expect.objectContaining({ provider: 'claude-bridge' }));
+    } finally {
+      restore();
+      bridge.restore();
+    }
+  });
+
   it('holds a failed writer lease across the retry — no orphan, no contention with itself', async () => {
     // The thrown path never emits agent_settled, so the failed writer still holds its
     // lease — the exact case a naive retry would trip over as contention with itself.

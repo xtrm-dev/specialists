@@ -160,6 +160,50 @@ export function isBridgedModel(model: string | null | undefined): boolean {
 }
 
 /**
+ * The bridged form of an explicit override that NAMES a Claude model in a non-bridged spelling,
+ * or null when the override does not name one that way (SPECIALISTS-4600).
+ *
+ * A coordinator dispatching an allow-listed Specialist naturally writes the bare model id
+ * (`claude-opus-5-5`) — pi accepts bare ids everywhere else. Taken verbatim, the model gate
+ * resolves that bare id to `anthropic/claude-opus-5-5`: the direct Anthropic provider, whose
+ * OAuth refresh token is stale on this machine, so turn 1 dies with `invalid_grant` at
+ * platform.claude.com and the activation settles failed having run nothing (act:4ec9515b-893,
+ * act:e381012b-6c5 attempt 1; the same dispatch with the `claude-bridge/` prefix ran 49 turns).
+ * The bridge serves exactly the pi-ai anthropic catalog ids, so the bare and `anthropic/`
+ * spellings of a `claude-…` id name the same model the bridge would serve, and normalizing the
+ * spelling keeps the dispatcher's intent instead of silently changing provider.
+ */
+export function bridgedModelOverrideForm(override: string | null | undefined): string | null {
+  if (typeof override !== 'string') return null;
+  const trimmed = override.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith(`${CLAUDE_BRIDGE_PROVIDER}/`)) return trimmed;
+  const slash = trimmed.indexOf('/');
+  const id = slash === -1
+    ? trimmed
+    : (trimmed.slice(0, slash) === 'anthropic' ? trimmed.slice(slash + 1) : null);
+  if (id === null || !/^claude-[a-z0-9][a-z0-9.-]*$/i.test(id)) return null;
+  return `${CLAUDE_BRIDGE_PROVIDER}/${id}`;
+}
+
+/**
+ * The override a route-enabled dispatch must gate on: a Claude model named bare or under
+ * `anthropic/` is rewritten to its bridged form (SPECIALISTS-4600, see above). Any other
+ * override — another provider named in full, a non-Claude bare id — and every override when
+ * the route is off passes through unchanged: an explicit non-bridge provider is a deliberate
+ * escape (managers dispatch those on purpose), and the route-off refusal already exists at
+ * the gate. Shared by the native host (dispatch and retry) and the legacy runner so the two
+ * runtimes cannot drift on what an override means.
+ */
+export function normalizeClaudeBridgeOverride(
+  override: string | undefined,
+  routeEnabled: boolean,
+): string | undefined {
+  if (override === undefined || !routeEnabled) return override;
+  return bridgedModelOverrideForm(override) ?? override;
+}
+
+/**
  * The event a skipped fallback emits, shared by both runtimes. It carries the model that was NOT
  * started under its own key (`not_started_model`), so a reader cannot mistake it for a model that
  * ran, and `resolved_model` stays the bridged model that actually ran.
