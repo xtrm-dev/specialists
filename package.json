@@ -105,7 +105,7 @@
     }
   },
   "dependencies": {
-    "@earendil-works/pi-tui": "1.9.1",
+    "@earendil-works/pi-tui": "1.10.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@modelcontextprotocol/server": "2.5.0",
     "hono": "4.13.16",
@@ -118,9 +118,9 @@
     "@types/bun": "1.4.5",
     "@types/node": "26.6.12",
     "@vitest/coverage-v8": "5.1.2",
-    "tsx": "4.23.15",
+    "tsx": "4.23.16",
     "typescript": "7.0.2",
-    "vite": "8.4.2",
+    "vite": "8.4.3",
     "vitest": "5.1.2"
   },
   "engines": {
