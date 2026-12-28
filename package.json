@@ -105,9 +105,9 @@
     }
   },
   "dependencies": {
-    "@earendil-works/pi-tui": "1.9.1",
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "@modelcontextprotocol/server": "2.5.0",
+    "@earendil-works/pi-tui": "1.10.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@modelcontextprotocol/server": "2.6.0",
     "hono": "4.13.16",
     "qs": "6.17.2",
     "yaml": "2.9.1",
@@ -115,12 +115,12 @@
   },
   "devDependencies": {
     "@babel/parser": "7.29.14",
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "@types/node": "26.6.12",
     "@vitest/coverage-v8": "5.1.2",
-    "tsx": "4.23.15",
-    "typescript": "7.0.2",
-    "vite": "8.4.2",
+    "tsx": "4.23.16",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
     "vitest": "5.1.2"
   },
   "engines": {
